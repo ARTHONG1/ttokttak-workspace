@@ -1,7 +1,7 @@
 {
   "name": "@ttokttak/saenggibu",
   "productName": "TtokttakSaenggibu",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "license": "Apache-2.0",
   "private": true,
   "description": "똑딱생기부: a standalone desktop app for 생기부 (교과 세특, 행발, similarity check, NEIS entry) on the built-in 똑딱AI",
@@ -20,6 +20,7 @@
     "playwright-core": "^1.61.1"
   },
   "devDependencies": {
+    "@genoffice/school-transfer": "*",
     "@types/react": "^19.2.14",
     "@vitejs/plugin-react": "^5.0.4",
     "electron": "^43.7.6",

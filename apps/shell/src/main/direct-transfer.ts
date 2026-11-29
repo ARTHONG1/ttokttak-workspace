@@ -1,13 +1,18 @@
+import {
+  NEIS_DIRECT_UNVERIFIED,
+  parseNeisV2,
+  validateDirectRecords,
+  type NeisV2,
+} from '@genoffice/school-transfer'
+import {
+  acquireTransferLock,
+  sharedTransferLockDir,
+} from '@genoffice/school-transfer/transfer-lock'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserContext, Frame } from 'playwright-core'
 import { parsePumuiPackage, type PumuiPackage } from '@genoffice/ttokttak-extension/package'
-import {
-  neisBytes,
-  NEIS_BYTE_LIMIT,
-  parseRecordPackage,
-  type RecordPackage,
-} from '@genoffice/ttokttak-extension/record'
+import type { RecordPackage } from '@genoffice/ttokttak-extension/record'
 import { DEFAULT_SCREEN_MAP } from '@genoffice/ttokttak-extension/screen-map'
 import { UNIT_ALIASES } from '@genoffice/ttokttak-extension/units'
 import type {
@@ -22,7 +27,8 @@ import { TEACHER_CONTEXTS, connectTeacherBrowser } from './teacher-browser'
 
 export type { DirectFeature, DirectTransferResult }
 export type DriverResult =
-  { ok: true; written: number; next: number; startedFrom?: number } | { ok: false; reason: string }
+  | { ok: true; written: number; next: number; startedFrom?: number; alreadyApplied?: boolean }
+  | { ok: false; reason: string }
 export interface DirectSendOptions {
   signal?: AbortSignal
   onStage?: (stage: DirectTransferStage) => void
@@ -33,6 +39,7 @@ export interface DirectTransferDriver {
     payload: RecordPackage | PumuiPackage,
     options?: DirectSendOptions,
   ): Promise<DriverResult>
+  verify?(payload: NeisV2, options?: DirectSendOptions): Promise<DriverResult>
 }
 
 /** No AI, cookies, credentials or external queue cross this boundary. */
@@ -44,25 +51,45 @@ export async function directTransferRequest(
 ): Promise<DirectTransferResult> {
   const fail = (message: string): DirectTransferResult => ({ ok: false, route: 'direct', message })
   if (text.length > 100_000) return fail('보낼 내용이 너무 커요.')
-  let payload: RecordPackage | PumuiPackage
   if (feature === 'neis-record') {
-    const parsed = parseRecordPackage(text)
+    const parsed = parseNeisV2(text)
     if (!parsed.ok) return fail(parsed.reason)
-    payload = parsed.pkg
-    const names = payload.students.map((s) => s.name.replace(/\s/g, ''))
-    if (names.some((n) => !n) || new Set(names).size !== names.length)
-      return fail('직접 전송은 모든 학생의 이름이 필요해요. 동명이인은 한 명씩 나누어 보내 주세요.')
-    // 창체 is capped by the page per school level (초등 has no cap)
-    if (
-      payload.mode !== 'activity' &&
-      payload.students.some((s) => neisBytes(s.text) > NEIS_BYTE_LIMIT)
-    )
-      return fail('1,500바이트를 넘는 학생 글이 있어요. 줄인 뒤 보내 주세요.')
-  } else if (feature === 'edufine-pumui') {
-    const parsed = parsePumuiPackage(text)
-    if (!parsed.ok) return fail(parsed.reason)
-    payload = parsed.pkg
-  } else return fail('지원하지 않는 직접 전송 업무예요.')
+    const pkg = parsed.pkg
+    const mode = pkg.identity.record === 'elementary-subject' ? 'subject' : pkg.identity.record
+    const students = pkg.students.map((student) => ({ name: student.name, text: student.text }))
+    const invalid = validateDirectRecords(mode, students)
+    if (invalid === 'invalid-names')
+      return fail('나이스로 보내려면 모든 학생의 이름이 필요해요. 동명이인은 한 명씩 나누어 보내 주세요.')
+    if (invalid === 'byte-limit') return fail('1,500바이트를 넘는 학생 글이 있어요. 줄인 뒤 보내 주세요.')
+    const record: RecordPackage = {
+      kind: 'ttokttak.neis-record',
+      version: 1,
+      createdAt: new Date().toISOString(),
+      mode,
+      title: pkg.identity.item,
+      students,
+    }
+    try {
+      const result = await driver.send(feature, record, options)
+      if (!result.ok) return fail(result.reason)
+      return {
+        ok: true,
+        route: 'direct',
+        written: result.written,
+        next: result.next,
+        ...(result.startedFrom !== undefined ? { startedFrom: result.startedFrom } : {}),
+        message: `나이스 입력 화면에 ${result.written}명의 글을 채웠어요. 화면에서 내용을 확인한 뒤 저장하세요.`,
+      }
+    } catch {
+      return fail(
+        '브라우저 연결이 끊겼거나 입력을 확인하지 못했어요. 자동 재전송하지 말고 화면에 들어간 내용을 직접 확인해 주세요.',
+      )
+    }
+  }
+  if (feature !== 'edufine-pumui') return fail('지원하지 않는 직접 전송 업무예요.')
+  const parsed = parsePumuiPackage(text)
+  if (!parsed.ok) return fail(parsed.reason)
+  const payload = parsed.pkg
   try {
     const result = await driver.send(feature, payload, options)
     if (!result.ok) return fail(result.reason)
@@ -72,22 +99,20 @@ export async function directTransferRequest(
       written: result.written,
       next: result.next,
       ...(result.startedFrom !== undefined ? { startedFrom: result.startedFrom } : {}),
-      message:
-        feature === 'neis-record'
-          ? result.startedFrom
-            ? `나이스 입력 화면에 ${result.startedFrom + 1}번째 학생부터 ${result.written}명을 채웠어요. 화면을 확인한 뒤 저장하세요.`
-            : `나이스 입력 화면에 ${result.written}명을 채웠어요. 화면을 확인한 뒤 저장하세요.`
-          : `K-에듀파인 입력 화면에 ${result.written}개 품목을 채웠어요. 화면을 확인한 뒤 저장하세요.`,
+      message: result.alreadyApplied
+        ? '화면의 제목·개요와 품목이 이미 일치해 추가 입력하지 않았어요. 예산 연결과 금액을 확인한 뒤 저장하세요.'
+        : `K-에듀파인 입력 화면에 ${result.written}개 품목을 채웠어요. 예산 연결과 금액을 확인한 뒤 저장하세요.`,
     }
   } catch {
     return fail(
-      '브라우저 연결이 끊겼거나 입력을 확인하지 못했어요. 화면에 들어간 내용을 확인한 뒤 다시 보내 주세요.',
+      '브라우저 연결이 끊겼거나 입력을 확인하지 못했어요. 자동 재전송하지 말고 화면에 들어간 내용을 직접 확인해 주세요.',
     )
   }
 }
 
 export interface DirectTransferOptions {
   userDataDir: string
+  lockDir?: string
   neisUrl?: string
   edufineUrl?: string
   executablePath?: string
@@ -205,10 +230,13 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
   ) {}
 
   private trackCleanup(work: Promise<unknown>): Promise<void> {
-    const cleanup = work.then(
-      () => undefined,
-      () => undefined,
-    )
+    const cleanup = Promise.all([
+      this.cleanup,
+      work.then(
+        () => undefined,
+        () => undefined,
+      ),
+    ]).then(() => undefined)
     this.cleanup = cleanup
     void cleanup.then(() => {
       if (this.cleanup === cleanup) this.cleanup = null
@@ -270,8 +298,22 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
     payload: RecordPackage | PumuiPackage,
     options: DirectSendOptions = {},
   ): Promise<DriverResult> {
+    return this.run(feature, payload, options)
+  }
+
+  async verify(_payload: NeisV2, options: DirectSendOptions = {}): Promise<DriverResult> {
+    return this.run('neis-record', null, options)
+  }
+
+  private async run(
+    feature: DirectFeature,
+    payload: RecordPackage | PumuiPackage | null,
+    options: DirectSendOptions,
+  ): Promise<DriverResult> {
     if (this.busy)
       return { ok: false, reason: '다른 입력이 진행 중이에요. 끝난 뒤 다시 보내 주세요.' }
+    const lock = this.options.lockDir ? acquireTransferLock(this.options.lockDir) : undefined
+    if (lock && !lock.ok) return { ok: false, reason: lock.reason }
     this.busy = true
     const internalCancel = new AbortController()
     this.activeCancel = internalCancel
@@ -382,78 +424,81 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
       // Remember only its origin when they arrive, never a path or credential.
       const menuOpened = new WeakSet<Frame>()
       const until = Date.now() + (this.options.waitTimeoutMs ?? 600_000)
+      const inspect = async (
+        isActive: () => boolean,
+        allowMenu: boolean,
+      ): Promise<ReadyFrame[]> => {
+        const found: ReadyFrame[] = []
+        for (const page of context.pages()) {
+          for (const frame of page.frames()) {
+            if (!isActive()) return []
+            const url = effectiveFrameUrl(frame)
+            if (!isDirectTarget(feature, url)) continue
+            if (feature === 'neis-record') {
+              const selection = await frame.evaluate(readSelection).catch(() => null)
+              if (!isActive()) return []
+              if (selection?.ok) found.push({ frame })
+              else if (selection && (selection.hasGrid || selection.kind !== 'none')) {
+                found.push({
+                  frame,
+                  stage: 'waiting-selection',
+                  ...(selection.kind === 'multi-row'
+                    ? {
+                        reason:
+                          '나이스 표에서 여러 학생 줄이 선택돼 있어요. 한 줄만 선택해 주세요.',
+                      }
+                    : selection.kind === 'ambiguous-grid'
+                      ? { reason: '선택된 나이스 표가 여러 개예요. 하나만 선택해 주세요.' }
+                      : {}),
+                })
+              }
+              continue
+            }
+            const probe = await frame
+              .evaluate(edufineProbe, {
+                map: DEFAULT_SCREEN_MAP,
+                tryOpenMenu: false,
+              })
+              .catch(() => ({ state: 'no-app' as const }))
+            if (!isActive()) return []
+            if (probe.state === 'no-app') continue
+            if (probe.state === 'pumui') {
+              found.push({
+                frame,
+                ...(probe.ready ? {} : { stage: 'waiting-selection' as const }),
+              })
+            } else {
+              found.push({ frame, stage: 'finding-screen' })
+            }
+          }
+        }
+        const candidate = found.length === 1 ? found[0] : undefined
+        if (allowMenu && candidate?.stage === 'finding-screen' && isActive()) {
+          const frame = candidate.frame
+          if (!menuOpened.has(frame) && isDirectTarget(feature, effectiveFrameUrl(frame))) {
+            const opening = await frame
+              .evaluate(edufineProbe, {
+                map: DEFAULT_SCREEN_MAP,
+                tryOpenMenu: true,
+              })
+              .catch(() => null)
+            if (!isActive()) return []
+            if (opening?.state === 'other-screen' && opening.openedMenu) menuOpened.add(frame)
+          }
+        }
+        return found
+      }
       while (Date.now() < until) {
         const remaining = until - Date.now()
-        const ready = await waitForTransferFrame(
-          context,
-          async (isActive): Promise<ReadyFrame[]> => {
-            const found: ReadyFrame[] = []
-            for (const page of context.pages()) {
-              for (const frame of page.frames()) {
-                if (!isActive()) return []
-                const url = effectiveFrameUrl(frame)
-                if (!isDirectTarget(feature, url)) continue
-                this.rememberOrigin(feature, url)
-                if (feature === 'neis-record') {
-                  const selection = await frame.evaluate(readSelection).catch(() => null)
-                  if (!isActive()) return []
-                  if (selection?.ok) found.push({ frame })
-                  else if (selection && (selection.hasGrid || selection.kind !== 'none')) {
-                    found.push({
-                      frame,
-                      stage: 'waiting-selection',
-                      ...(selection.kind === 'multi-row'
-                        ? {
-                            reason:
-                              '나이스 표에서 여러 학생 줄이 선택돼 있어요. 한 줄만 선택해 주세요.',
-                          }
-                        : selection.kind === 'ambiguous-grid'
-                          ? { reason: '선택된 나이스 표가 여러 개예요. 하나만 선택해 주세요.' }
-                          : {}),
-                    })
-                  }
-                  continue
-                }
-                const probe = await frame
-                  .evaluate(edufineProbe, {
-                    map: DEFAULT_SCREEN_MAP,
-                    tryOpenMenu: false,
-                  })
-                  .catch(() => ({ state: 'no-app' as const }))
-                if (!isActive()) return []
-                if (probe.state === 'no-app') continue
-                if (probe.state === 'pumui') {
-                  found.push({
-                    frame,
-                    ...(probe.ready ? {} : { stage: 'waiting-selection' as const }),
-                  })
-                } else {
-                  found.push({ frame, stage: 'finding-screen' })
-                  if (!menuOpened.has(frame) && isActive()) {
-                    const opening = await frame
-                      .evaluate(edufineProbe, {
-                        map: DEFAULT_SCREEN_MAP,
-                        tryOpenMenu: true,
-                      })
-                      .catch(() => null)
-                    if (!isActive()) return []
-                    if (opening?.state === 'other-screen' && opening.openedMenu)
-                      menuOpened.add(frame)
-                  }
-                }
-              }
-            }
-            return found
-          },
-          {
-            signal,
-            timeoutMs: Math.max(0, remaining),
-            pollMs: this.options.pollMs ?? 350,
-            onStage: options.onStage,
-          },
-        )
+        const ready = await waitForTransferFrame(context, (isActive) => inspect(isActive, true), {
+          signal,
+          timeoutMs: Math.max(0, remaining),
+          pollMs: this.options.pollMs ?? 350,
+          onStage: options.onStage,
+        })
         if (!('frame' in ready)) return { ok: false, reason: ready.reason }
         if (cancelled()) return cancelResult()
+        const readyUrl = effectiveFrameUrl(ready.frame)
         preparingBrowser = true
         if (
           (await awaitPreparation(
@@ -467,7 +512,29 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
           return cancelResult()
         if (cancelled()) return cancelResult()
         preparingBrowser = false
-        if (!isDirectTarget(feature, effectiveFrameUrl(ready.frame))) continue
+        const confirmed = await waitForTransferFrame(
+          context,
+          (isActive) => inspect(isActive, false),
+          {
+            signal,
+            timeoutMs: Math.max(0, until - Date.now()),
+            pollMs: this.options.pollMs ?? 350,
+            onStage: options.onStage,
+          },
+        )
+        if (!('frame' in confirmed)) return { ok: false, reason: confirmed.reason }
+        if (cancelled()) return cancelResult()
+        if (
+          confirmed.frame !== ready.frame ||
+          effectiveFrameUrl(ready.frame) !== readyUrl ||
+          !isDirectTarget(feature, readyUrl)
+        )
+          continue
+        if (!payload) {
+          options.onStage?.('failed')
+          return { ok: false, reason: NEIS_DIRECT_UNVERIFIED }
+        }
+        this.rememberOrigin(feature, readyUrl)
         options.onStage?.('writing')
         if (feature === 'neis-record') {
           const result = await fillNeis(ready.frame, payload as RecordPackage, {
@@ -508,6 +575,8 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
         this.trackCleanup(context.close())
       }
       if (this.activeCancel === internalCancel) this.activeCancel = null
+      if (lock?.ok && this.cleanup) void this.cleanup.then(() => lock.release())
+      else lock?.release()
       this.busy = false
     }
   }
@@ -524,6 +593,7 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
 export function createDirectTransferDriver(userDataDir: string): PlaywrightDirectTransferDriver {
   return new PlaywrightDirectTransferDriver({
     userDataDir: join(userDataDir, 'direct-transfer-browser'),
+    lockDir: sharedTransferLockDir,
     neisUrl: process.env.TTOKTTAK_NEIS_URL,
     edufineUrl: process.env.TTOKTTAK_EDUFINE_URL,
   })

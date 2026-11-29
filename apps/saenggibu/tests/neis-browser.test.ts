@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { acquireTransferLock } from '@genoffice/school-transfer/transfer-lock'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { build } from 'esbuild'
@@ -79,6 +83,32 @@ async function neis(page: Page, stuck = false) {
 }
 
 describe.skipIf(!browserPath)('나이스로 보내기 실제 Chromium 시험 (학교 서버 아님)', () => {
+  it('화면 확인 전용 요청은 학생 셀을 변경하지 않는다', async () => {
+    const { page, driver } = await setup('https://sen.neis.go.kr/')
+    await neis(page)
+    const result = await driver.verify({
+      kind: 'ttokttak.neis-record',
+      version: 2,
+      requestId: '00000000-0000-4000-8000-000000000001',
+      identity: {
+        school: '가상초등학교',
+        year: 2026,
+        schoolLevel: 'elementary',
+        grade: 5,
+        classNo: 2,
+        term: 2,
+        record: 'elementary-subject',
+        item: '과학',
+      },
+      students: [
+        { number: 1, name: '김하늘', text: '관찰함.' },
+        { number: 2, name: '이바다', text: '탐구함.' },
+      ],
+    })
+    expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('입력 필드 검증') })
+    expect(await page.evaluate(() => (window as any).grid.edits())).toBe(0)
+  })
+
   it('동시 전송은 하나만 실행한다', async () => {
     const { page, driver } = await setup('https://sen.neis.go.kr/')
     await neis(page)
@@ -152,6 +182,85 @@ describe.skipIf(!browserPath)('나이스로 보내기 실제 Chromium 시험 (�
     expect(await sending).toMatchObject({ ok: false, reason: expect.stringContaining('닫았어요') })
     expect(await driver.readClass()).toMatchObject({ ok: false })
     expect(launches).toBe(2)
+  })
+
+  it('공통 잠금은 취소된 브라우저의 정리가 끝날 때까지 유지된다', async () => {
+    const lockDir = mkdtempSync(join(tmpdir(), 'school-transfer-'))
+    let finishLaunch!: (context: BrowserContext) => void
+    let finishClose!: () => void
+    const driver = new PlaywrightNeisDriver(
+      { userDataDir: 'unused', lockDir },
+      () =>
+        new Promise((resolve) => {
+          finishLaunch = resolve
+        }),
+    )
+    const controller = new AbortController()
+    const checkLocked = () => {
+      const probe = acquireTransferLock(lockDir)
+      if (probe.ok) probe.release()
+      expect(probe.ok).toBe(false)
+    }
+    try {
+      const sending = driver.send(record(), { signal: controller.signal })
+      controller.abort()
+      expect(await sending).toMatchObject({ ok: false, reason: expect.stringContaining('취소') })
+      checkLocked()
+      finishLaunch({
+        close: () =>
+          new Promise<void>((resolve) => {
+            finishClose = resolve
+          }),
+      } as unknown as BrowserContext)
+      await expect.poll(() => typeof finishClose).toBe('function')
+      checkLocked()
+      finishClose()
+      await driver.close()
+      const probe = acquireTransferLock(lockDir)
+      if (probe.ok) probe.release()
+      expect(probe.ok).toBe(true)
+    } finally {
+      finishLaunch?.({ close: async () => {} } as unknown as BrowserContext)
+      finishClose?.()
+      await driver.close()
+      rmSync(lockDir, { recursive: true, force: true })
+    }
+  })
+
+  it('화면 활성화 중 취소해도 늦은 작업이 끝날 때까지 공통 잠금을 유지한다', async () => {
+    const { page } = await setup('https://sen.neis.go.kr/')
+    await neis(page)
+    const lockDir = mkdtempSync(join(tmpdir(), 'school-transfer-'))
+    const driver = new PlaywrightNeisDriver(
+      { userDataDir: lockDir, lockDir, pollMs: 25 },
+      async () => context,
+    )
+    let finish!: () => void
+    let entered = false
+    page.bringToFront = () =>
+      new Promise<void>((resolve) => {
+        entered = true
+        finish = resolve
+      })
+    const controller = new AbortController()
+    try {
+      const sending = driver.send(record(), { signal: controller.signal })
+      await expect.poll(() => entered).toBe(true)
+      controller.abort()
+      expect(await sending).toMatchObject({ ok: false, reason: expect.stringContaining('취소') })
+      const probe = acquireTransferLock(lockDir)
+      if (probe.ok) probe.release()
+      expect(probe.ok).toBe(false)
+      finish()
+      await driver.close()
+      const next = acquireTransferLock(lockDir)
+      if (next.ok) next.release()
+      expect(next.ok).toBe(true)
+    } finally {
+      finish?.()
+      await driver.close()
+      rmSync(lockDir, { recursive: true, force: true })
+    }
   })
 
   it('시작 중 취소한 브라우저가 뒤늦게 열려도 다음 요청에서 사용하지 않는다', async () => {
@@ -379,6 +488,23 @@ describe.skipIf(!browserPath)('나이스로 보내기 실제 Chromium 시험 (�
       })
     expect(await driver.send(record())).toMatchObject({ ok: false })
     expect(await page.locator('.cl-selected [role=gridcell]').last().textContent()).toBe('기존 글')
+  })
+
+  it('화면 활성화 중 다른 탭에 같은 업무가 나타나면 입력하지 않는다', async () => {
+    const { page, driver } = await setup('https://sen.neis.go.kr/', 900)
+    await neis(page)
+    const second = await context.newPage()
+    await second.goto('https://sen.neis.go.kr/')
+    await second.addScriptTag({ content: script })
+    const foreground = page.bringToFront.bind(page)
+    let calls = 0
+    page.bringToFront = async () => {
+      await foreground()
+      if (++calls === 2) await neis(second)
+    }
+    expect(await driver.send(record())).toMatchObject({ ok: false })
+    expect(await page.evaluate(() => (window as any).grid.texts())).toEqual(['', ''])
+    expect(await second.evaluate(() => (window as any).grid.texts())).toEqual(['', ''])
   })
 
   it('같은 업무의 탭이 두 개면 한 화면만 남을 때까지 입력하지 않는다', async () => {

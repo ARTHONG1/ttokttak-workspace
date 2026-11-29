@@ -26,6 +26,7 @@ afterEach(() => {
   cleanup?.()
   cleanup = undefined
   localStorage.clear()
+  delete document.documentElement.dataset.edition
   askRecordAi.mockReset()
   sendRecord.mockReset()
   vi.unstubAllGlobals()
@@ -40,7 +41,8 @@ async function click(host: HTMLElement, selector: string) {
 
 describe('생기부 작성과 저장 작업 전환', () => {
   it('나이스 전송 중 글을 수정하면 과거 전송 안내를 현재 글에 표시하지 않는다', async () => {
-    let finish!: (outcome: { ok: true; route: 'direct'; message: string }) => void
+    document.documentElement.dataset.edition = 'web'
+    let finish!: (outcome: { ok: true; route: 'extension'; message: string }) => void
     sendRecord.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
     const host = document.createElement('div')
     document.body.append(host)
@@ -63,14 +65,14 @@ describe('생기부 작성과 저장 작업 전환', () => {
     await click(host, '[data-testid="record-send"]')
     expect(sendRecord).toHaveBeenCalledTimes(1)
     await setResult('나중에 수정한 내용')
-    await act(async () => finish({ ok: true, route: 'direct', message: '전송 성공' }))
+    await act(async () => finish({ ok: true, route: 'extension', message: '전송 성공' }))
     expect(host.querySelector('[data-testid="record-send-note"]')).toBeNull()
     expect(host.textContent).toContain('나이스에서 이전 내용의 전송 여부를 확인해 주세요.')
     expect(host.querySelector<HTMLTextAreaElement>('[data-testid="record-result"]')?.value).toBe(
       '나중에 수정한 내용',
     )
     await click(host, '[data-testid="record-send"]')
-    await act(async () => finish({ ok: true, route: 'direct', message: '두 번째 전송 성공' }))
+    await act(async () => finish({ ok: true, route: 'extension', message: '두 번째 전송 성공' }))
     expect(host.querySelector('[data-testid="record-send-note"]')).not.toBeNull()
     await setResult('전송 완료 후 다시 수정한 내용')
     expect(host.querySelector('[data-testid="record-send-note"]')).toBeNull()

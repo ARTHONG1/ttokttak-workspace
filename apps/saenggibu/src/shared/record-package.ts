@@ -7,13 +7,13 @@
  * its row is passed over, so the rows after it still get their own student's text.
  */
 
+export { NEIS_BYTE_LIMIT, neisBytes } from '@genoffice/school-transfer'
+
 export const RECORD_KIND = 'ttokttak.neis-record'
 export const RECORD_VERSION = 1
 /** larger input is refused before JSON.parse */
 export const RECORD_MAX_TEXT = 100_000
 export const RECORD_MAX_STUDENTS = 60
-/** NEIS takes 1,500 bytes for one entry */
-export const NEIS_BYTE_LIMIT = 1500
 
 export type RecordMode = 'subject' | 'behavior' | 'activity'
 
@@ -41,18 +41,6 @@ export interface RecordPackage {
 
 export type ParsedRecord =
   { ok: true; pkg: RecordPackage; ageHours: number } | { ok: false; reason: string }
-
-/** NEIS counts a Hangul syllable as 3 bytes, a line break as 2 and anything else as 1 */
-export function neisBytes(text: string): number {
-  let total = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (code === 0x0a) total += 2
-    else if (code >= 0xac00 && code <= 0xd7a3) total += 3
-    else total += 1
-  }
-  return total
-}
 
 /** NEIS keeps one entry on one line */
 const oneLine = (text: string): string => text.replace(/\s*\r?\n\s*/g, ' ').trim()

@@ -93,7 +93,9 @@ export function edufinePage({
   map,
   pkg,
   unitAliases,
-}: EdufinePageInput): { ok: true; written: number; next: number } | { ok: false; reason: string } {
+}: EdufinePageInput):
+  | { ok: true; written: number; next: number; alreadyApplied?: boolean }
+  | { ok: false; reason: string } {
   const path = (root: any, value: string): any =>
     value.split('.').reduce((cur, key) => cur?.[key], root)
   const normText = (value: unknown): string => String(value ?? '').replace(/\r\n/g, '\n')
@@ -124,125 +126,249 @@ export function edufinePage({
   const budgetPosition = Number(budget?.rowposition ?? -1)
   if (budgetRows <= 0 || budgetPosition < 0 || budgetPosition >= budgetRows)
     return { ok: false, reason: '예산 내역에서 사용할 예산 줄을 먼저 선택해 주세요.' }
-  const units: { code: string; name: string }[] = []
-  for (const unitPath of p.unitTables) {
-    const owner = unitPath.includes('.') ? path(form, unitPath.split('.')[0]) : null
-    if (owner?.visible === false) continue
-    const table = path(form, unitPath)
-    if (!table || typeof table.getColumn !== 'function') continue
-    for (let row = 0; row < Number(table.rowcount ?? 0); row++) {
-      const code = String(table.getColumn(row, p.unitCode) ?? '').trim()
-      const name = String(table.getColumn(row, p.unitName) ?? '').trim()
-      if (code && name) units.push({ code, name })
-    }
-    if (units.length) break
-  }
-  if (!units.length)
-    return { ok: false, reason: '단위 목록을 읽지 못했어요. 물품·용역 구분을 먼저 골라 주세요.' }
-  const unit = (wanted: string): string | undefined => {
-    const norm = (value: string) => value.replace(/\s/g, '').toUpperCase()
-    const w = norm(wanted)
-    for (const name of [w, ...(unitAliases[w] ?? [])]) {
-      const code = units.find((u) => norm(u.name) === name)?.code
-      if (code) return code
-    }
-    return undefined
-  }
-  const start = Number(ds.rowcount ?? 0)
-  const oldTitle = typeof title.value === 'string' ? title.value : ''
-  const oldSummary = typeof summary.value === 'string' ? summary.value : ''
-  if (
-    (oldTitle && normText(oldTitle) !== normText(pkg.title)) ||
-    (oldSummary && normText(oldSummary) !== normText(pkg.summary))
-  )
-    return {
-      ok: false,
-      reason: '화면에 다른 제목이나 개요가 있어요. 새 품의등록 화면에서 보내 주세요.',
-    }
-  const codes = pkg.items.map((item) => unit(item.unit))
-  if (codes.some((code) => !code))
-    return { ok: false, reason: '품목 단위를 화면에서 찾지 못했어요. 단위를 확인해 주세요.' }
-  // Detect retries even after the desktop app reconnects to this still-open form.
   const c = p.columns
-  for (let begin = 0; begin <= start - pkg.items.length; begin++) {
+  const fail = (reason: string) => ({ ok: false as const, reason })
+  const uncertain = (reason: string) =>
+    fail(reason + ' 화면을 직접 확인하고 복구해 주세요. 자동 재전송하지 마세요.')
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const cell = (value: unknown) => {
+    if (value === undefined) return ['undefined']
+    if (value === null) return ['null']
     if (
-      pkg.items.every(
-        (item, i) =>
-          String(ds.getColumn(begin + i, c.name) ?? '') === item.description &&
-          String(ds.getColumn(begin + i, c.spec) ?? '') === item.specification &&
-          String(ds.getColumn(begin + i, c.unit) ?? '') === codes[i] &&
-          Number(ds.getColumn(begin + i, c.qty)) === item.quantity &&
-          Number(ds.getColumn(begin + i, c.price)) === item.unitPrice,
-      )
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value))
     )
-      return { ok: false, reason: '같은 품목 내역이 이미 화면에 있어요. 중복 입력하지 않았어요.' }
+      return [typeof value, value]
+    throw Error('unsupported cell')
   }
-  let added = 0
-  let headingChanged = false
-  const fail = (reason: string): { ok: false; reason: string } => {
-    try {
-      for (let row = Number(ds.rowcount ?? 0) - 1; row >= start; row--) ds.deleteRow(row)
-      if (headingChanged) {
-        title.set_value(oldTitle)
-        summary.set_value(oldSummary)
-      }
-      if (
-        Number(ds.rowcount) !== start ||
-        (typeof title.value === 'string' && normText(title.value) !== normText(oldTitle)) ||
-        (typeof summary.value === 'string' && normText(summary.value) !== normText(oldSummary))
-      )
-        throw new Error('rollback failed')
-      return { ok: false, reason: reason + ' 이번 입력은 되돌렸어요.' }
-    } catch {
-      return {
-        ok: false,
-        reason: reason + ' 일부 입력을 되돌리지 못했어요. 화면을 확인하고 직접 복구해 주세요.',
-      }
+  const snapshot = (table: any) => {
+    const count = table?.getColCount?.()
+    const rows = table?.rowcount
+    if (!Number.isSafeInteger(count) || count <= 0 || !Number.isSafeInteger(rows) || rows < 0)
+      throw Error('invalid dataset')
+    const keys: string[] = Array.from({ length: count }, (_, i) => table.getColID(i))
+    if (keys.some((key) => typeof key !== 'string' || !key) || new Set(keys).size !== keys.length)
+      throw Error('invalid columns')
+    return {
+      keys,
+      rows: Array.from({ length: rows }, (_, i) =>
+        keys.map((key) => cell(table.getColumn(i, key))),
+      ),
     }
   }
+  const readUnits = () => {
+    for (const unitPath of p.unitTables) {
+      const owner = unitPath.includes('.') ? path(form, unitPath.split('.')[0]) : null
+      if (owner?.visible === false) continue
+      const table = path(form, unitPath)
+      if (!table || typeof table.getColumn !== 'function') continue
+      const units: { code: string; name: string }[] = []
+      for (let row = 0; row < Number(table.rowcount ?? 0); row++) {
+        const code = String(table.getColumn(row, p.unitCode) ?? '').trim()
+        const name = String(table.getColumn(row, p.unitName) ?? '').trim()
+        if (code && name) units.push({ code, name })
+      }
+      if (units.length) return { table, units, data: snapshot(table) }
+    }
+    throw Error('missing units')
+  }
+  const heading = () =>
+    [title.value, summary.value].map((value) => {
+      if (value !== null && value !== undefined && typeof value !== 'string')
+        throw Error('invalid heading')
+      return value ?? ''
+    }) as [string, string]
+  const validAmounts =
+    pkg.items.length > 0 &&
+    pkg.items.every(
+      (item) =>
+        Number.isFinite(item.quantity) &&
+        item.quantity > 0 &&
+        Number.isFinite(item.unitPrice) &&
+        item.unitPrice >= 0 &&
+        Number.isSafeInteger(item.amount) &&
+        item.amount >= 0 &&
+        Math.round(item.quantity * item.unitPrice) === item.amount,
+    )
+  if (
+    !validAmounts ||
+    !Number.isSafeInteger(pkg.total) ||
+    pkg.total < 0 ||
+    pkg.items.reduce((sum, item) => sum + item.amount, 0) !== pkg.total
+  )
+    return fail('품목 수량·단가·금액 또는 합계를 확인해 주세요.')
   try {
-    for (const [index, item] of pkg.items.entries()) {
-      const code = codes[index]!
-      const before = Number(ds.rowcount ?? 0)
-      add.call(form, button, {})
-      if (Number(ds.rowcount ?? 0) !== before + 1) {
-        if (added === 0) return { ok: false, reason: '예산 내역에서 예산 줄을 먼저 골라 주세요.' }
-        return fail(`${index + 1}번째 품목 행을 추가하지 못했어요.`)
-      }
-      const row = Number(ds.rowcount) - 1
-      const c = p.columns
-      ds.setColumn(row, c.name, item.description)
-      ds.setColumn(row, c.spec, item.specification)
-      ds.setColumn(row, c.unit, code)
-      ds.setColumn(row, c.qty, item.quantity)
-      ds.setColumn(row, c.price, item.unitPrice)
-      if (
-        String(ds.getColumn(row, c.name)) !== item.description ||
-        String(ds.getColumn(row, c.spec) ?? '') !== item.specification ||
-        String(ds.getColumn(row, c.unit)) !== code ||
-        Number(ds.getColumn(row, c.qty)) !== item.quantity ||
-        Number(ds.getColumn(row, c.price)) !== item.unitPrice
-      ) {
-        return fail(`${index + 1}번째 품목의 입력값을 화면에서 다시 확인하지 못했어요.`)
-      }
-      added++
-    }
-    let total = 0
-    for (let row = start; row < Number(ds.rowcount); row++)
-      total += Math.round(
-        Number(ds.getColumn(row, p.columns.qty)) * Number(ds.getColumn(row, p.columns.price)),
+    const original = snapshot(ds)
+    if (Object.values(c).some((key) => !original.keys.includes(key)))
+      return fail('품목 열 구성을 확인하지 못했어요.')
+    const originalBudget = snapshot(budget)
+    const originalUnits = readUnits()
+    const oldHeading = heading()
+    const targetHeading = [pkg.title, pkg.summary].map(normText)
+    if (oldHeading.some((value, i) => value && normText(value) !== targetHeading[i]))
+      return fail('화면에 다른 제목이나 개요가 있어요. 새 품의등록 화면에서 보내 주세요.')
+    const norm = (value: string) => value.replace(/\s/g, '').toUpperCase()
+    const codes = pkg.items.map((item) => {
+      const wanted = norm(item.unit)
+      const names = [wanted, ...(unitAliases[wanted] ?? []).map(norm)]
+      const matches = new Set(
+        originalUnits.units.filter((u) => names.includes(norm(u.name))).map((u) => u.code),
       )
-    if (total !== Number(pkg.total)) return fail('화면에 들어간 금액 합계가 품의 합계와 달라요.')
-    headingChanged = true
-    title.set_value(pkg.title)
-    summary.set_value(pkg.summary)
+      return matches.size === 1 ? [...matches][0] : undefined
+    })
+    if (codes.some((code) => !code)) return fail('품목 단위를 유일하게 확인하지 못했어요.')
+    const start = original.rows.length
+    let expected = original
+    let expectedHeading = oldHeading
+    const contextMatches = () => {
+      const currentApp = (window as any).nexacro?.getApplication?.()
+      const currentForm = path(
+        path(currentApp, map.workFramePath)?.getActiveFrame?.(),
+        map.workFormPath,
+      )
+      if (
+        currentApp !== app ||
+        currentForm !== form ||
+        path(form, p.grid)?.getBindDataset?.() !== ds ||
+        path(form, p.budget) !== budget ||
+        path(form, p.title) !== title ||
+        path(form, p.summary) !== summary ||
+        path(form, p.rowAddHandler) !== add ||
+        path(form, p.rowAddButton) !== button ||
+        Number(budget.rowposition) !== budgetPosition ||
+        !same(snapshot(budget), originalBudget)
+      )
+        return false
+      const currentUnits = readUnits()
+      return (
+        currentUnits.table === originalUnits.table && same(currentUnits.data, originalUnits.data)
+      )
+    }
+    const stateMatches = () =>
+      contextMatches() && same(snapshot(ds), expected) && same(heading(), expectedHeading)
+    const matchesItem = (row: number, index: number) => {
+      const item = pkg.items[index]!
+      return (
+        String(ds.getColumn(row, c.name) ?? '') === item.description &&
+        String(ds.getColumn(row, c.spec) ?? '') === item.specification &&
+        String(ds.getColumn(row, c.unit) ?? '') === codes[index] &&
+        ds.getColumn(row, c.qty) != null &&
+        ds.getColumn(row, c.price) != null &&
+        String(ds.getColumn(row, c.qty)).trim() !== '' &&
+        String(ds.getColumn(row, c.price)).trim() !== '' &&
+        Number(ds.getColumn(row, c.qty)) === item.quantity &&
+        Number(ds.getColumn(row, c.price)) === item.unitPrice
+      )
+    }
+    if (!stateMatches()) return fail('입력 준비 중 화면이 바뀌었어요.')
     if (
-      (typeof title.value === 'string' && normText(title.value) !== normText(pkg.title)) ||
-      (typeof summary.value === 'string' && normText(summary.value) !== normText(pkg.summary))
+      start === pkg.items.length &&
+      same(oldHeading.map(normText), targetHeading) &&
+      pkg.items.every((_, i) => matchesItem(i, i))
     )
-      return fail('제목과 개요를 화면에서 다시 확인하지 못했어요.')
-    return { ok: true, written: added, next: added }
+      return { ok: true, written: 0, next: start, alreadyApplied: true }
+    const names = new Set(pkg.items.map((item) => item.description.trim()))
+    for (let row = 0; row < start; row++) {
+      if (names.has(String(ds.getColumn(row, c.name) ?? '').trim()))
+        return fail('같거나 일부 일치하는 품목이 있어요. 중복 입력을 중지했어요.')
+    }
+    const rollback = (reason: string) => {
+      try {
+        if (!stateMatches()) return uncertain(reason)
+        while (expected.rows.length > start) {
+          const remaining = { keys: expected.keys, rows: expected.rows.slice(0, -1) }
+          ds.deleteRow(expected.rows.length - 1)
+          if (
+            !contextMatches() ||
+            !same(snapshot(ds), remaining) ||
+            !same(heading(), expectedHeading)
+          )
+            return uncertain(reason)
+          expected = remaining
+        }
+        for (const [i, field] of [title, summary].entries()) {
+          if (expectedHeading[i] === oldHeading[i]) continue
+          const restored = [...expectedHeading] as [string, string]
+          restored[i] = oldHeading[i]!
+          field.set_value(restored[i])
+          if (!contextMatches() || !same(snapshot(ds), expected) || !same(heading(), restored))
+            return uncertain(reason)
+          expectedHeading = restored
+        }
+        return fail(reason + ' 이번 입력을 되돌렸어요.')
+      } catch {
+        return uncertain(reason)
+      }
+    }
+    try {
+      for (const [index, item] of pkg.items.entries()) {
+        if (!stateMatches()) return uncertain('입력 전 화면이 바뀌었어요.')
+        add.call(form, button, {})
+        const appended = snapshot(ds)
+        if (!contextMatches() || !same(heading(), expectedHeading))
+          return uncertain('행 추가 중 화면이나 예산이 바뀌었어요.')
+        if (same(appended, expected))
+          return rollback('품목 행을 추가하지 못했어요. 예산 선택 여부를 확인해 주세요.')
+        if (
+          !same(appended.keys, expected.keys) ||
+          appended.rows.length !== expected.rows.length + 1 ||
+          !same(appended.rows.slice(0, -1), expected.rows)
+        )
+          return uncertain('추가된 행을 안전하게 식별하지 못했어요.')
+        expected = appended
+        const row = expected.rows.length - 1
+        for (const [key, value] of [
+          [c.name, item.description],
+          [c.spec, item.specification],
+          [c.unit, codes[index]!],
+          [c.qty, item.quantity],
+          [c.price, item.unitPrice],
+        ] as const) {
+          if (!stateMatches()) return uncertain('품목 입력 전 화면이 바뀌었어요.')
+          ds.setColumn(row, key, value)
+          const changed = snapshot(ds)
+          if (
+            !contextMatches() ||
+            !same(heading(), expectedHeading) ||
+            !same(changed.keys, expected.keys) ||
+            changed.rows.length !== expected.rows.length ||
+            !same(changed.rows.slice(0, row), expected.rows.slice(0, row))
+          )
+            return uncertain('품목 입력 중 다른 행이나 예산이 바뀌었어요.')
+          expected = changed
+        }
+        if (!matchesItem(row, index)) return rollback('품목 입력값을 다시 확인하지 못했어요.')
+      }
+      for (const [i, field] of [title, summary].entries()) {
+        if (!stateMatches()) return uncertain('제목·개요 입력 전 화면이 바뀌었어요.')
+        const desired = [pkg.title, pkg.summary][i]!
+        const changed = [...expectedHeading] as [string, string]
+        field.set_value(desired)
+        const observed = heading()
+        changed[i] = observed[i]!
+        if (!contextMatches() || !same(snapshot(ds), expected) || !same(observed, changed))
+          return uncertain('제목·개요 입력 중 다른 값이 바뀌었어요.')
+        expectedHeading = changed
+        if (normText(observed[i]) !== targetHeading[i])
+          return rollback('제목·개요 입력값이 달라요.')
+      }
+      if (!stateMatches() || !pkg.items.every((_, i) => matchesItem(start + i, i)))
+        return uncertain('최종 입력값을 다시 확인하지 못했어요.')
+      const total = pkg.items.reduce(
+        (sum, _, i) =>
+          sum +
+          Math.round(
+            Number(ds.getColumn(start + i, c.qty)) * Number(ds.getColumn(start + i, c.price)),
+          ),
+        0,
+      )
+      if (total !== pkg.total) return rollback('입력 금액 합계가 달라요.')
+      return { ok: true, written: pkg.items.length, next: pkg.items.length }
+    } catch {
+      return rollback('K-에듀파인 입력 중 오류가 났어요.')
+    }
   } catch {
-    return fail('K-에듀파인 입력 중 오류가 났어요.')
+    return fail('입력 전에 화면 데이터나 단위 목록을 안전하게 읽지 못했어요.')
   }
 }

@@ -2,18 +2,20 @@ name: 똑딱생기부 CI
 
 # 똑딱생기부 (apps/saenggibu) is a standalone app with its own checks: typecheck and its unit
 # tests, including 나이스로 보내기 in a real Chromium against a fake NEIS grid. It runs only
-# when the app's folder changes; 똑딱작업실's CI does not include it.
+# when the app or shared validation package changes; 똑딱작업실's CI does not include it.
 
 on:
   push:
     branches: [main]
     paths:
       - apps/saenggibu/**
+      - packages/school-transfer/**
       - .github/workflows/saenggibu-ci.yml
   pull_request:
     branches: [main]
     paths:
       - apps/saenggibu/**
+      - packages/school-transfer/**
       - .github/workflows/saenggibu-ci.yml
   workflow_dispatch:
 
@@ -45,7 +47,7 @@ jobs:
         run: npm ci
 
       - name: Typecheck
-        run: npm run typecheck -w @ttokttak/saenggibu
+        run: npm run typecheck -w @genoffice/school-transfer && npm run typecheck -w @ttokttak/saenggibu
 
       - name: Unit tests
-        run: npm run test -w @ttokttak/saenggibu
+        run: npm run test -w @genoffice/school-transfer && npm run test -w @ttokttak/saenggibu

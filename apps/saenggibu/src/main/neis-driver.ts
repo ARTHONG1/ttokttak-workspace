@@ -1,3 +1,13 @@
+import {
+  NEIS_DIRECT_UNVERIFIED,
+  parseNeisV2,
+  validateDirectRecords,
+  type NeisV2,
+} from '@genoffice/school-transfer'
+import {
+  acquireTransferLock,
+  sharedTransferLockDir,
+} from '@genoffice/school-transfer/transfer-lock'
 /**
  * 나이스로 보내기 without an extension: the app opens its own Chrome or Edge window (a
  * dedicated profile under the app's user-data folder), the teacher signs in there and selects
@@ -9,12 +19,7 @@ import { join } from 'node:path'
 import type { BrowserContext, Frame, Page } from 'playwright-core'
 import type { NeisResult, NeisStage } from '../shared/api'
 import { classResult, readClassInPage, type NeisClassResult } from '../shared/neis-class'
-import {
-  NEIS_BYTE_LIMIT,
-  neisBytes,
-  parseRecordPackage,
-  type RecordPackage,
-} from '../shared/record-package'
+import type { RecordPackage } from '../shared/record-package'
 import { fillNeis, pinNeis, probeNeis } from './neis-fill'
 import { TEACHER_CONTEXTS, connectTeacherBrowser } from './teacher-browser'
 
@@ -22,6 +27,7 @@ export type DriverResult =
   { ok: true; written: number; next: number; startedFrom?: number } | { ok: false; reason: string }
 export interface NeisDriver {
   send(payload: RecordPackage, options?: NeisSendOptions): Promise<DriverResult>
+  verify?(payload: NeisV2, options?: NeisSendOptions): Promise<DriverResult>
 }
 
 interface NeisSendOptions {
@@ -29,28 +35,30 @@ interface NeisSendOptions {
   onStage?: (stage: NeisStage, hint?: string) => void
 }
 
-/** the page's text checked as a 생기부 꾸러미, then filled by the driver */
+/** Parse the prepared class package and type it into the open NEIS record screen. */
 export async function neisRequest(
   text: string,
   driver: NeisDriver,
   options?: NeisSendOptions,
 ): Promise<NeisResult> {
+  const parsed = parseNeisV2(text)
   const fail = (message: string): NeisResult => ({ ok: false, route: 'direct', message })
-  if (text.length > 100_000) return fail('보낼 내용이 너무 커요.')
-  const parsed = parseRecordPackage(text)
   if (!parsed.ok) return fail(parsed.reason)
-  const payload = parsed.pkg
-  const names = payload.students.map((s) => s.name.replace(/\s/g, ''))
-  if (names.some((n) => !n) || new Set(names).size !== names.length)
-    return fail(
-      '나이스로 보내려면 모든 학생의 이름이 필요해요. 동명이인은 한 명씩 나누어 보내 주세요.',
-    )
-  // 창체 is capped by the page per school level (초등 has no cap)
-  if (
-    payload.mode !== 'activity' &&
-    payload.students.some((s) => neisBytes(s.text) > NEIS_BYTE_LIMIT)
-  )
-    return fail('1,500바이트를 넘는 학생 글이 있어요. 줄인 뒤 보내 주세요.')
+  const pkg = parsed.pkg
+  const mode = pkg.identity.record === 'elementary-subject' ? 'subject' : pkg.identity.record
+  const students = pkg.students.map((student) => ({ name: student.name, text: student.text }))
+  const invalid = validateDirectRecords(mode, students)
+  if (invalid === 'invalid-names')
+    return fail('나이스로 보내려면 모든 학생의 이름이 필요해요. 동명이인은 한 명씩 나누어 보내 주세요.')
+  if (invalid === 'byte-limit') return fail('1,500바이트를 넘는 학생 글이 있어요. 줄인 뒤 보내 주세요.')
+  const payload: RecordPackage = {
+    kind: 'ttokttak.neis-record',
+    version: 1,
+    createdAt: new Date().toISOString(),
+    mode,
+    title: pkg.identity.item,
+    students,
+  }
   try {
     const result = await driver.send(payload, options)
     if (!result.ok) return fail(result.reason)
@@ -59,19 +67,18 @@ export async function neisRequest(
       route: 'direct',
       written: result.written,
       next: result.next,
-      message: result.startedFrom
-        ? `나이스 입력 화면에 ${result.startedFrom + 1}번째 학생부터 ${result.written}명을 채웠어요. 화면을 확인한 뒤 저장하세요.`
-        : `나이스 입력 화면에 ${result.written}명을 채웠어요. 화면을 확인한 뒤 저장하세요.`,
+      message: `나이스 입력 화면에 ${result.written}명의 글을 채웠어요. 화면에서 내용을 확인한 뒤 저장하세요.`,
     }
   } catch {
     return fail(
-      '브라우저 연결이 끊겼거나 입력을 확인하지 못했어요. 화면에 들어간 내용을 확인한 뒤 다시 보내 주세요.',
+      '브라우저 연결이 끊겼거나 입력을 확인하지 못했어요. 자동 재전송하지 말고 화면에 들어간 내용을 직접 확인해 주세요.',
     )
   }
 }
 
 export interface NeisDriverOptions {
   userDataDir: string
+  lockDir?: string
   neisUrl?: string
   executablePath?: string
   waitTimeoutMs?: number
@@ -132,15 +139,16 @@ const MULTIPLE_ROWS =
 function interruptible<T>(
   work: Promise<T>,
   signal: AbortSignal,
-  disposeLate?: (value: T) => void,
+  disposeLate?: (value: T) => void | Promise<void>,
+  track?: (work: Promise<void>) => void,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const stop = () => reject(signal.reason)
     signal.addEventListener('abort', stop, { once: true })
-    work.then(
-      (value) => {
+    const settlement = work.then(
+      async (value) => {
         signal.removeEventListener('abort', stop)
-        if (signal.aborted) disposeLate?.(value)
+        if (signal.aborted) await disposeLate?.(value)
         else resolve(value)
       },
       (error) => {
@@ -148,6 +156,7 @@ function interruptible<T>(
         reject(error)
       },
     )
+    track?.(settlement.catch(() => undefined))
     if (signal.aborted) stop()
   })
 }
@@ -224,6 +233,7 @@ async function launchBrowser(options: NeisDriverOptions): Promise<BrowserContext
 export class PlaywrightNeisDriver implements NeisDriver {
   private context: BrowserContext | null = null
   private opening: Promise<OpenResult> | null = null
+  private readonly pending = new Set<Promise<void>>()
   private sending: AbortController | null = null
   private closed = false
   private busy = false
@@ -231,6 +241,20 @@ export class PlaywrightNeisDriver implements NeisDriver {
     private readonly options: NeisDriverOptions,
     private readonly launch: Launch = launchBrowser,
   ) {}
+
+  private track(work: Promise<void>): void {
+    const settled = work.catch(() => undefined)
+    this.pending.add(settled)
+    void settled.then(() => this.pending.delete(settled))
+  }
+
+  private prepare<T>(
+    work: Promise<T>,
+    signal: AbortSignal,
+    disposeLate?: (value: T) => void | Promise<void>,
+  ): Promise<T> {
+    return interruptible(work, signal, disposeLate, (settled) => this.track(settled))
+  }
 
   /** the NEIS origin the teacher used last time (no path or query: no tokens kept) */
   private readSavedOrigin(): string | undefined {
@@ -255,8 +279,24 @@ export class PlaywrightNeisDriver implements NeisDriver {
   }
 
   async send(payload: RecordPackage, options: NeisSendOptions = {}): Promise<DriverResult> {
+    return this.run(payload.mode, payload, options)
+  }
+
+  async verify(payload: NeisV2, options: NeisSendOptions = {}): Promise<DriverResult> {
+    const mode =
+      payload.identity.record === 'elementary-subject' ? 'subject' : payload.identity.record
+    return this.run(mode, null, options)
+  }
+
+  private async run(
+    mode: RecordPackage['mode'],
+    payload: RecordPackage | null,
+    options: NeisSendOptions,
+  ): Promise<DriverResult> {
     if (this.busy)
       return { ok: false, reason: '다른 입력이 진행 중이에요. 끝난 뒤 다시 보내 주세요.' }
+    const lock = this.options.lockDir ? acquireTransferLock(this.options.lockDir) : undefined
+    if (lock && !lock.ok) return { ok: false, reason: lock.reason }
     this.busy = true
     const controller = new AbortController()
     this.sending = controller
@@ -292,11 +332,14 @@ export class PlaywrightNeisDriver implements NeisDriver {
       await this.showNeis(signal)
 
       type Ready = Extract<Awaited<ReturnType<typeof probeNeis>>, { kind: 'ready' }>
-      const origins = new Set<string>()
-      while (true) {
+      const scan = async () => {
         signal.throwIfAborted()
-        const revision = browser.revision
-        const screens: { frame: Frame; state: Ready | { kind: 'selection' | 'multiple' } }[] = []
+        const revision = browser!.revision
+        const screens: {
+          frame: Frame
+          url: string
+          state: Ready | { kind: 'selection' | 'multiple' }
+        }[] = []
         let onNeis = false
         let scanFailed = false
         for (const page of context.pages()) {
@@ -306,25 +349,29 @@ export class PlaywrightNeisDriver implements NeisDriver {
             if (page.isClosed() || !isNeisTarget(url)) continue
             const host = new URL(url).hostname
             onNeis ||= host !== 'www.neis.go.kr' && host !== 'neis.go.kr'
-            const origin = new URL(url).origin
-            if (!origins.has(origin)) {
-              this.rememberOrigin(origin)
-              origins.add(origin)
-            }
-            const state = await interruptible(
-              probeNeis(frame, payload.mode).catch(() => null),
+            const state = await this.prepare(
+              probeNeis(frame, mode).catch(() => null),
               signal,
             )
             if (!state || state.kind === 'changed') {
               scanFailed = true
             } else if (state.kind === 'ready') {
-              screens.push({ frame, state })
+              screens.push({ frame, url, state })
             } else if (state.kind !== 'no-screen') {
-              screens.push({ frame, state: { kind: state.kind } })
+              screens.push({ frame, url, state: { kind: state.kind } })
             }
           }
         }
         signal.throwIfAborted()
+        return {
+          screens,
+          onNeis,
+          scanFailed: scanFailed || revision !== browser!.revision,
+          revision,
+        }
+      }
+      while (true) {
+        const { screens, onNeis, scanFailed, revision } = await scan()
         if (revision !== browser.revision) continue
         const [screen] = screens
         if (
@@ -334,16 +381,14 @@ export class PlaywrightNeisDriver implements NeisDriver {
           !screen.state.editing
         ) {
           const { frame, state } = screen
-          const grid = await interruptible(
-            pinNeis(frame, payload.mode, state.identity).catch(() => null),
+          const grid = await this.prepare(
+            pinNeis(frame, mode, state.identity).catch(() => null),
             signal,
-            (late) => {
-              void late?.dispose().catch(() => undefined)
-            },
+            (late) => late?.dispose().catch(() => undefined),
           )
           if (grid) {
             try {
-              const foreground = await interruptible(
+              const foreground = await this.prepare(
                 frame
                   .page()
                   .bringToFront()
@@ -355,6 +400,25 @@ export class PlaywrightNeisDriver implements NeisDriver {
               )
               signal.throwIfAborted()
               if (!foreground || revision !== browser.revision || frame.isDetached()) continue
+              const confirmed = await scan()
+              const [target] = confirmed.screens
+              if (
+                confirmed.scanFailed ||
+                confirmed.revision !== revision ||
+                confirmed.screens.length !== 1 ||
+                target.frame !== frame ||
+                target.url !== screen.url ||
+                effectiveFrameUrl(frame) !== screen.url ||
+                target.state.kind !== 'ready' ||
+                target.state.editing ||
+                target.state.identity !== state.identity ||
+                target.state.name !== state.name ||
+                target.state.text !== state.text
+              )
+                continue
+              signal.throwIfAborted()
+              if (!payload) return fail(NEIS_DIRECT_UNVERIFIED)
+              this.rememberOrigin(new URL(target.url).origin)
               stage('writing')
               const result = await fillNeis(frame, grid, state, payload, {
                 signal,
@@ -394,6 +458,9 @@ export class PlaywrightNeisDriver implements NeisDriver {
       clearTimeout(timeout)
       options.signal?.removeEventListener('abort', cancel)
       this.sending = null
+      if (lock?.ok && (this.opening || this.pending.size))
+        void Promise.allSettled([this.opening, ...this.pending]).then(() => lock.release())
+      else lock?.release()
       this.busy = false
     }
   }
@@ -406,6 +473,8 @@ export class PlaywrightNeisDriver implements NeisDriver {
   async readClass(): Promise<NeisClassResult> {
     if (this.busy)
       return { ok: false, message: '다른 나이스 작업이 진행 중이에요. 끝난 뒤 다시 해 주세요.' }
+    const lock = this.options.lockDir ? acquireTransferLock(this.options.lockDir) : undefined
+    if (lock && !lock.ok) return { ok: false, message: lock.reason }
     this.busy = true
     try {
       const opened = await this.open()
@@ -450,6 +519,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
         message: '브라우저 연결이 끊겼거나 나이스 화면을 읽지 못했어요. 다시 해 주세요.',
       }
     } finally {
+      lock?.release()
       this.busy = false
     }
   }
@@ -458,6 +528,11 @@ export class PlaywrightNeisDriver implements NeisDriver {
   private async open(signal?: AbortSignal): Promise<OpenResult> {
     // A cancelled launch can still be starting at the OS level. Let it release the
     // persistent profile before another operation tries to acquire it.
+    if (this.pending.size) {
+      const pending = Promise.all([...this.pending])
+      if (signal) await interruptible(pending, signal)
+      else await pending
+    }
     if (this.opening) {
       if (signal) await interruptible(this.opening, signal)
       else await this.opening
@@ -516,9 +591,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
       if (!page) {
         const newPage = context.newPage()
         page = signal
-          ? await interruptible(newPage, signal, (late) => {
-              void late.close().catch(() => undefined)
-            })
+          ? await this.prepare(newPage, signal, (late) => late.close().catch(() => undefined))
           : await newPage
       }
       signal?.throwIfAborted()
@@ -528,7 +601,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
           waitUntil: signal ? 'commit' : 'domcontentloaded',
         })
         if (signal)
-          await interruptible(
+          await this.prepare(
             navigation.catch(() => undefined),
             signal,
           )
@@ -538,7 +611,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
     signal?.throwIfAborted()
     const foreground = page.bringToFront()
     if (signal)
-      await interruptible(
+      await this.prepare(
         foreground.catch(() => undefined),
         signal,
       )
@@ -552,7 +625,11 @@ export class PlaywrightNeisDriver implements NeisDriver {
       pages?.find((page) =>
         page.frames().some((frame) => isNeisTarget(effectiveFrameUrl(frame))),
       ) ?? pages?.at(-1)
-    await page?.bringToFront().catch(() => undefined)
+    if (page) {
+      const foreground = page.bringToFront().catch(() => undefined)
+      this.track(foreground)
+      await foreground
+    }
   }
 
   async close(): Promise<void> {
@@ -560,14 +637,20 @@ export class PlaywrightNeisDriver implements NeisDriver {
     this.sending?.abort(WINDOW_CLOSED)
     const context = this.context
     this.context = null
-    await context?.close()
+    if (context) {
+      const closing = context.close()
+      this.track(closing)
+      await closing
+    }
     await this.opening
+    await Promise.all([...this.pending])
   }
 }
 
 export function createNeisDriver(userDataDir: string): PlaywrightNeisDriver {
   return new PlaywrightNeisDriver({
     userDataDir: join(userDataDir, 'neis-browser'),
+    lockDir: sharedTransferLockDir,
     ...(process.env.SAENGGIBU_NEIS_URL ? { neisUrl: process.env.SAENGGIBU_NEIS_URL } : {}),
   })
 }

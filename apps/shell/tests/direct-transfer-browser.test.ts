@@ -23,7 +23,7 @@ beforeAll(async () => {
   const result = await build({
     stdin: {
       contents: `export { mountFakeNeis } from './fake-neis-grid'; export { makeFakeEdufine } from './fake-nexacro'`,
-      resolveDir: resolve('../../packages/ttokttak-extension/tests/fixtures'),
+      resolveDir: resolve(__dirname, '../../../packages/ttokttak-extension/tests/fixtures'),
     },
     bundle: true,
     write: false,
@@ -108,6 +108,32 @@ async function edufine(page: Page, failAddAt?: number) {
 }
 
 describe.skipIf(!browserPath)('직접 전송 실제 Chromium 시험 (학교 서버 아님)', () => {
+  it('화면 확인 전용 요청은 학생 셀을 변경하지 않는다', async () => {
+    const { page, driver } = await setup('https://sen.neis.go.kr/')
+    await neis(page)
+    const result = await driver.verify({
+      kind: 'ttokttak.neis-record',
+      version: 2,
+      requestId: '00000000-0000-4000-8000-000000000001',
+      identity: {
+        school: '가상초등학교',
+        year: 2026,
+        schoolLevel: 'elementary',
+        grade: 5,
+        classNo: 2,
+        term: 2,
+        record: 'elementary-subject',
+        item: '과학',
+      },
+      students: [
+        { number: 1, name: '김하늘', text: '관찰함.' },
+        { number: 2, name: '이바다', text: '탐구함.' },
+      ],
+    })
+    expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('입력 필드 검증') })
+    expect(await page.evaluate(() => (window as any).grid.edits())).toBe(0)
+  })
+
   it('K-에듀파인 주소가 없는 첫 요청은 브라우저를 띄우지 않는다', async () => {
     let launches = 0
     const stages: string[] = []
@@ -261,14 +287,19 @@ describe.skipIf(!browserPath)('직접 전송 실제 Chromium 시험 (학교 서�
     expect(await driver.send('neis-record', record())).toMatchObject({ ok: false })
     expect(await page.locator('.cl-selected [role=gridcell]').last().textContent()).toBe('기존 글')
   })
-  it('K-에듀파인 바인딩 데이터셋에 단위까지 입력하고 재전송을 차단한다', async () => {
+  it('K-에듀파인 바인딩 데이터셋에 단위까지 입력하고 동일 요청의 중복 입력을 막는다', async () => {
     const { page, driver } = await setup('https://klef.ice.go.kr/keris_ui/main.do')
     await edufine(page)
     expect(await driver.send('edufine-pumui', pumui())).toEqual({ ok: true, written: 1, next: 1 })
     expect(await page.evaluate(() => (window as any).edu.dataset('dsPrdlstDtl').rows)).toEqual([
       { prdlstCn: '비커', stndrd: '100ml', thngUnitSeCd: '001', qty: 2, expectUntpc: 1000 },
     ])
-    expect(await driver.send('edufine-pumui', pumui())).toMatchObject({ ok: false })
+    expect(await driver.send('edufine-pumui', pumui())).toEqual({
+      ok: true,
+      written: 0,
+      next: 1,
+      alreadyApplied: true,
+    })
     expect(await page.evaluate(() => (window as any).edu.dataset('dsPrdlstDtl').rowcount)).toBe(1)
     expect(await page.evaluate(() => (window as any).edu.forbiddenCalls())).toBe(0)
   })
@@ -448,6 +479,30 @@ describe.skipIf(!browserPath)('직접 전송 실제 Chromium 시험 (학교 서�
     ])
   })
 
+  it('K-에듀파인 후보 화면이 두 개면 어느 쪽의 메뉴도 열지 않는다', async () => {
+    const { page, driver } = await setup('https://klef.ice.go.kr/')
+    const second = await context.newPage()
+    await second.goto('https://klef.sen.go.kr/')
+    await second.addScriptTag({ content: script })
+    for (const candidate of [page, second]) {
+      await candidate.evaluate(
+        (spec) => {
+          const w = window as any
+          w.edu = w.fixture.makeFakeEdufine(spec)
+          w.nexacro = w.edu.nx
+        },
+        pumuiScreen(DEFAULT_SCREEN_MAP, { startOn: 'other' }),
+      )
+    }
+    expect(await driver.send('edufine-pumui', pumui())).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('여러 개'),
+    })
+    for (const candidate of [page, second]) {
+      expect(await candidate.evaluate(() => (window as any).edu.writes)).toEqual([])
+    }
+  })
+
   it('K-에듀파인 다른 화면에 있으면 품의등록 메뉴를 자동으로 열고, 개행 정규화(\r\n)에도 롤백하지 않는다', async () => {
     const { page } = await setup('https://evpn.sen.go.kr/portal/main.do')
     const driver = new PlaywrightDirectTransferDriver(
@@ -489,7 +544,7 @@ describe.skipIf(!browserPath)('직접 전송 실제 Chromium 시험 (학교 서�
     expect(await page.evaluate(() => (window as any).edu.dataset('dsPrdlstDtl').rowcount)).toBe(1)
   })
 
-  it('K-에듀파인에서 예산 미선택이면 www.neis.go.kr로 이동하지 않고 예산 선택 안내를 그대로 돌려준다', async () => {
+  it('K-에듀파인에서 예산 미선택으로 행 추가가 실패하면 원상복구하고 예산 확인을 안내한다', async () => {
     const { page, driver } = await setup('https://klef.ice.go.kr/keris_ui/main.do')
     await page.evaluate(
       (spec) => {
@@ -504,8 +559,11 @@ describe.skipIf(!browserPath)('직접 전송 실제 Chromium 시험 (학교 서�
     const res = await driver.send('edufine-pumui', pumui())
     expect(res).toEqual({
       ok: false,
-      reason: '예산 내역에서 예산 줄을 먼저 골라 주세요.',
+      reason:
+        '품목 행을 추가하지 못했어요. 예산 선택 여부를 확인해 주세요. 이번 입력을 되돌렸어요.',
     })
+    expect(await page.evaluate(() => (window as any).edu.dataset('dsPrdlstDtl').rowcount)).toBe(0)
+    expect(await page.evaluate(() => (window as any).edu.forbiddenCalls())).toBe(0)
     expect(page.url()).toBe('https://klef.ice.go.kr/keris_ui/main.do')
   })
 

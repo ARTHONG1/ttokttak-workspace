@@ -6,6 +6,9 @@
  * part in it, one AI turn per student. A student's name never goes into a request.
  */
 
+import { NEIS_BYTE_LIMIT } from '@genoffice/school-transfer'
+export { NEIS_BYTE_LIMIT, neisBytes } from '@genoffice/school-transfer'
+
 export type RecordMode = 'subject' | 'behavior' | 'activity'
 
 export const MODES: { id: RecordMode; label: string; long: string }[] = [
@@ -66,9 +69,6 @@ const isArea = (value: string): value is ActivityArea => value in AREA_LABEL
 /** the subject select's value for a subject the teacher types */
 export const CUSTOM_SUBJECT = 'custom'
 
-/** NEIS takes 1,500 bytes for one entry */
-export const NEIS_BYTE_LIMIT = 1500
-
 export const MAX_STUDENTS = 50
 
 /**
@@ -123,18 +123,6 @@ export interface Work {
   /** 교과 세특 and 창체 */
   info: CommonInfo
   students: Student[]
-}
-
-/** NEIS counts a Hangul syllable as 3 bytes, a line break as 2 and anything else as 1 */
-export function neisBytes(text: string): number {
-  let total = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (code === 0x0a) total += 2
-    else if (code >= 0xac00 && code <= 0xd7a3) total += 3
-    else total += 1
-  }
-  return total
 }
 
 export const subjectOf = (info: CommonInfo): string =>

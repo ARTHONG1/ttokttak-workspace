@@ -1,7 +1,7 @@
 {
   "name": "@genoffice/shell",
   "productName": "HangulAIWorkbench",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "license": "Apache-2.0",
   "homepage": "https://github.com/ARTHONG1/ttokttak-workspace",
   "private": true,
@@ -23,6 +23,7 @@
     "playwright-core": "^1.61.1"
   },
   "devDependencies": {
+    "@genoffice/school-transfer": "*",
     "@genoffice/agent-core": "*",
     "@genoffice/ai-provider": "*",
     "@genoffice/ai-search": "*",

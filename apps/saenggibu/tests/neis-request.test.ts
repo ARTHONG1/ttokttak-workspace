@@ -19,19 +19,54 @@ const driver = (seen: unknown[] = []): NeisDriver => ({
 })
 
 describe('나이스로 보내기', () => {
-  it("fills the students through the app's own browser driver", async () => {
-    const seen: unknown[] = []
-    const out = await neisRequest(
-      pkg([
-        { name: '김하늘', text: '친구를 잘 도와줌.' },
-        { name: '이바다', text: '발표를 잘함.' },
-      ]),
-      driver(seen),
-    )
-    expect(out).toMatchObject({ ok: true, route: 'direct', written: 2 })
-    expect(out.message).toContain('2명을 채웠어요')
-    expect(seen).toHaveLength(1)
-  })
+  it.each(['subject', 'behavior', 'activity'] as const)(
+    '미검증 %s 직접 전송은 브라우저를 호출하지 않는다',
+    async (mode) => {
+      const seen: unknown[] = []
+      const students = [{ name: '김하늘', text: '관찰함.' }]
+      const legacy = buildRecordPackage({ mode, title: '국어', students })
+      const modern = {
+        kind: 'ttokttak.neis-record',
+        version: 2,
+        requestId: '00000000-0000-4000-8000-000000000001',
+        identity: {
+          school: 'fixture',
+          year: 2026,
+          grade: 5,
+          classNo: 2,
+          schoolLevel: 'elementary',
+          term: 2,
+          record: mode === 'subject' ? 'elementary-subject' : mode,
+          item: mode === 'subject' ? '국어' : mode === 'activity' ? 'career' : '',
+        },
+        students: [{ number: 1, ...students[0] }],
+      }
+      for (const payload of [legacy, modern]) {
+        expect(await neisRequest(JSON.stringify(payload), driver(seen))).toMatchObject({
+          ok: false,
+          route: 'direct',
+          message: expect.stringContaining('입력 필드 검증'),
+        })
+      }
+      expect(seen).toEqual([])
+      const verified: unknown[] = []
+      const verifyingDriver = {
+        ...driver(seen),
+        verify: async (payload: unknown) => {
+          verified.push(payload)
+          return { ok: true as const, written: 1, next: 1 }
+        },
+      }
+      for (const payload of [JSON.stringify(legacy), '{', JSON.stringify(modern)]) {
+        expect(await neisRequest(payload, verifyingDriver)).toMatchObject({
+          ok: false,
+          route: 'direct',
+        })
+      }
+      expect(verified).toEqual([modern])
+      expect(seen).toEqual([])
+    },
+  )
 
   it('needs every name, once each, and NEIS-sized texts', async () => {
     const d = driver()
@@ -87,12 +122,12 @@ describe('나이스로 보내기: 창체', () => {
       students: [{ id: 'a', name: '김하늘', level: '상', notes: '', result }],
     }) as Work
 
-  it('sends a long 초등 창체 entry (no cap) and stops a 중·고 one over 1,500 bytes', async () => {
+  it('초등 창체 글자 생성 제한과 직접 전송 검증을 구별한다', async () => {
     const long = '가'.repeat(600)
     expect(recordSendProblem('activity', activityWork('elementary', long))).toBeNull()
     expect(recordSendProblem('activity', activityWork('high', long))).toContain('1,500바이트')
     const text = JSON.stringify(recordPackageFromWork('activity', activityWork('elementary', long)))
-    expect(await neisRequest(text, driver())).toMatchObject({ ok: true, written: 1 })
+    expect(await neisRequest(text, driver())).toMatchObject({ ok: false })
   })
 })
 

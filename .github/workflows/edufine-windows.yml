@@ -17,6 +17,7 @@ on:
     paths:
       - .github/workflows/edufine-windows.yml
       - packages/ttokttak-extension/**
+      - packages/school-transfer/**
       - packages/cli/src/edufine-*.ts
       - packages/cli/bin/edufine-host*
       - apps/shell/build/installer.nsh
@@ -50,7 +51,7 @@ jobs:
         run: npm ci
 
       - name: Unit tests
-        run: npx vitest run packages/ttokttak-extension packages/cli/tests/edufine-host.test.ts packages/cli/tests/edufine-register.test.ts
+        run: npx vitest run packages/school-transfer packages/ttokttak-extension packages/cli/tests/edufine-host.test.ts packages/cli/tests/edufine-register.test.ts
 
       - name: Install Chromium
         run: npx playwright install chromium

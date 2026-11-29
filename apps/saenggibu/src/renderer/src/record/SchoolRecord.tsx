@@ -1,3 +1,4 @@
+import { NeisPreparation } from '@genoffice/school-transfer/neis-preparation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { Modal, StudentProblem, ToastView, copyText, downloadBlob, useToast } from '../common'
@@ -30,6 +31,7 @@ import {
   decodeCsvBytes,
   emptyInfo,
   hasContent,
+  subjectOf,
   neisBytes,
   resizeStudents,
   rosterNames,
@@ -51,18 +53,10 @@ import {
   type StudentFields,
   type Work,
 } from './record-core'
-import {
-  createRecordSender,
-  recordPackageFromWork,
-  recordSendProblem,
-  type RecordSendProgress,
-} from './record-send'
 import { askRecordAi, cancelRecordAi, rewordWithAi } from './record-ai'
 import { NeisImport } from './NeisImport'
 import { applyNeisClass } from './record-neis'
 import type { NeisClassResult } from '../../../shared/neis-class'
-import type { NeisStage } from '../../../shared/api'
-import { RECORD_MODE_NAME } from '../../../shared/record-package'
 import { SimilarityCheck } from './SimilarityCheck'
 import {
   NOT_REWORDED,
@@ -80,7 +74,7 @@ import './school-record.css'
  * The teacher sets the length and any instruction, fills in the students (by hand, from
  * a class list or from a CSV), and the connected AI writes one student at a time. The
  * result stays editable, with NEIS's byte count beside it, and leaves as a copy, a CSV, or
- * straight into NEIS through the app's own browser.
+ * through the transfer preparation check.
  */
 
 const newId = (): string => crypto.randomUUID()
@@ -127,18 +121,6 @@ const RESULT_NAME: Record<RecordMode, string> = {
   subject: '세특',
   behavior: '행발',
   activity: '특기사항',
-}
-const NEIS_STAGE_TEXT: Record<NeisStage, string> = {
-  'browser-opening': '브라우저에 연결하고 있어요.',
-  'waiting-login':
-    '업무포털에 로그인하고 나이스를 열어 주세요. 이미 로그인한 크롬을 쓰려면 크롬 주소창에 chrome://inspect/#remote-debugging 을 열고 원격 디버깅 허용을 켜 주세요.',
-  'finding-screen': '나이스에서 보낼 글을 입력하는 화면을 열어 주세요.',
-  'waiting-selection': '나이스 표에서 입력을 시작할 학생 줄을 선택해 주세요.',
-  writing: '이름을 확인하며 학생 글을 입력하고 있어요.',
-  verifying: '입력한 값을 나이스 표에서 다시 확인하고 있어요.',
-  done: '나이스 입력을 확인했어요.',
-  failed: '나이스 전송을 멈췄어요.',
-  cancelled: '나이스 전송을 취소했어요.',
 }
 const NOTES_LABEL: Record<RecordMode, string> = {
   subject: '개별 관찰 및 특성 기록 (선택)',
@@ -293,25 +275,9 @@ export function SchoolRecord(): ReactElement {
   const [phrasesOf, setPhrasesOf] = useState<string | null>(null)
   /** a reworded text and what it was, by mode + ':' + id, to take the rewording back */
   const [reworded, setReworded] = useState<Record<string, { old: string; now: string }>>({})
-  const sender = useRef<ReturnType<typeof createRecordSender> | null>(null)
-  const [sending, setSending] = useState<RecordSendProgress | null>(null)
-  const [sendNote, setSendNote] = useState<{
-    mode: RecordMode
-    ok: boolean
-    text: string
-  } | null>(null)
-  useEffect(() => {
-    const task = createRecordSender(window.saenggibu, setSending, (sentMode, result) => {
-      setSendNote({ mode: sentMode, ok: result.ok, text: result.message })
-    })
-    sender.current = task
-    return () => {
-      sender.current = null
-      task.dispose()
-    }
-  }, [])
-
   const work = works[mode]
+  const [preparation, setPreparation] = useState<{ mode: RecordMode; work: Work } | null>(null)
+  useEffect(() => setPreparation(null), [mode, work])
   const resultName = RESULT_NAME[mode]
   const modeBusy = busy[mode]
   const anyBusy = modeBusy.length > 0
@@ -760,17 +726,9 @@ export function SchoolRecord(): ReactElement {
     saveCsv(studentsToCsv(work.students, mode), CSV_NAME[mode])
   }
 
-  // 나이스로 보내기: the app fills the NEIS grid in its own browser window
   const sendToNeis = () => {
-    if (sending) {
-      sender.current?.focus(mode)
-      return
-    }
-    const found = recordSendProblem(mode, work)
-    if (found) return say(found, true)
-    const pkgText = JSON.stringify(recordPackageFromWork(mode, work))
-    setSendNote(null)
-    sender.current?.start(mode, pkgText)
+    if (!work.students.some(hasContent)) return say('이름이나 내용이 있는 학생이 없어요.', true)
+    setPreparation({ mode, work })
   }
 
   /* ---------------------------------------------------------------- saved work */
@@ -1178,7 +1136,7 @@ export function SchoolRecord(): ReactElement {
                 type="button"
                 className="sf-secondary sf-sm"
                 data-testid="record-neis"
-                disabled={anyBusy || !!sending}
+                disabled={anyBusy}
                 onClick={() => setNeisOpen(true)}
               >
                 나이스에서 가져오기
@@ -1204,10 +1162,10 @@ export function SchoolRecord(): ReactElement {
                 type="button"
                 className="sf-secondary sf-sm"
                 data-testid="record-send"
-                disabled={sending ? sending.mode !== mode || sending.cancelling : anyBusy}
+                disabled={anyBusy}
                 onClick={sendToNeis}
               >
-                {sending?.mode === mode ? '전송용 창 보기' : '나이스로 보내기'}
+                나이스 전송 준비
               </button>
               {running[mode] ? (
                 <button
@@ -1231,43 +1189,6 @@ export function SchoolRecord(): ReactElement {
                 </button>
               )}
             </div>
-
-            {sending && (
-              <div className="sf-send-note" data-testid="record-send-progress">
-                <p role="status">
-                  <strong>{RECORD_MODE_NAME[sending.mode]} 나이스 전송</strong>{' '}
-                  {sending.cancelling
-                    ? '전송을 멈추고 있어요.'
-                    : (sending.hint ?? NEIS_STAGE_TEXT[sending.stage])}
-                </p>
-                <button
-                  type="button"
-                  className="sf-secondary sf-sm"
-                  disabled={sending.cancelling}
-                  onClick={() => sender.current?.cancel()}
-                >
-                  전송 취소
-                </button>
-              </div>
-            )}
-            {sendNote && sendNote.mode === mode && (
-              <div
-                className={sendNote.ok ? 'sf-send-note' : 'sf-send-note sf-send-warn'}
-                role="status"
-                data-testid="record-send-note"
-              >
-                <p>{sendNote.text}</p>
-                <p className="sr-send-sub">
-                  나이스 [저장]은 채운 내용을 확인한 뒤 선생님이 직접 눌러요. 똑딱생기부가 연 전용
-                  브라우저 창을 사용해 주세요. 기존 칸에 다른 글이 있으면 덮어쓰지 않고 멈춰요.
-                </p>
-                <div className="sf-btn-row">
-                  <button type="button" className="sf-text-btn" onClick={() => setSendNote(null)}>
-                    닫기
-                  </button>
-                </div>
-              </div>
-            )}
 
             {mode === 'subject' && (
               <div className="sr-bulk">
@@ -1519,6 +1440,28 @@ export function SchoolRecord(): ReactElement {
         />
       )}
 
+      {preparation?.mode === mode && preparation.work === work && (
+        <Modal title="나이스 전송 준비" onClose={() => setPreparation(null)} wide>
+          <NeisPreparation
+            verification={
+              window.saenggibu?.onNeisProgress && {
+                start: (text, id) => window.saenggibu.sendToNeis(text, id),
+                subscribe: (listener) => window.saenggibu.onNeisProgress(listener),
+                cancel: (id) => window.saenggibu.cancelNeisSend(id),
+              }
+            }
+            mode={mode}
+            schoolLevel={work.info.schoolLevel}
+            grade={work.info.grade}
+            item={
+              mode === 'subject' ? subjectOf(work.info) : mode === 'activity' ? work.info.area : ''
+            }
+            source={work.students
+              .filter(hasContent)
+              .map(({ id, name, result }) => ({ id, name, text: result }))}
+          />
+        </Modal>
+      )}
       {clearOpen && (
         <Modal title="학생 목록 비우기" onClose={() => setClearOpen(false)}>
           <div className="sr-modal-body">

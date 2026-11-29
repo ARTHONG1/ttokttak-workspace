@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { acquireTransferLock } from '@genoffice/school-transfer/transfer-lock'
 import { describe, expect, it } from 'vitest'
 import type { BrowserContext } from 'playwright-core'
 import { buildPumuiPackage } from '@genoffice/ttokttak-extension/package'
@@ -9,6 +13,57 @@ import {
 } from '../src/main/direct-transfer'
 
 describe('데스크톱 직접 전송', () => {
+  it('공통 잠금은 취소된 브라우저의 정리가 끝날 때까지 유지된다', async () => {
+    const lockDir = mkdtempSync(join(tmpdir(), 'school-transfer-'))
+    let finishLaunch!: (context: BrowserContext) => void
+    let finishClose!: () => void
+    const driver = new PlaywrightDirectTransferDriver(
+      { userDataDir: 'unused', lockDir },
+      () =>
+        new Promise((resolve) => {
+          finishLaunch = resolve
+        }),
+    )
+    const controller = new AbortController()
+    const checkLocked = () => {
+      const probe = acquireTransferLock(lockDir)
+      if (probe.ok) probe.release()
+      expect(probe.ok).toBe(false)
+    }
+    try {
+      const sending = driver.send(
+        'neis-record',
+        buildRecordPackage({
+          mode: 'subject',
+          title: '과학',
+          students: [{ name: '김하늘', text: '관찰함.' }],
+        }),
+        { signal: controller.signal },
+      )
+      controller.abort()
+      expect(await sending).toMatchObject({ ok: false, reason: expect.stringContaining('취소') })
+      checkLocked()
+      finishLaunch({
+        close: () =>
+          new Promise<void>((resolve) => {
+            finishClose = resolve
+          }),
+      } as unknown as BrowserContext)
+      await expect.poll(() => typeof finishClose).toBe('function')
+      checkLocked()
+      finishClose()
+      await driver.close()
+      const probe = acquireTransferLock(lockDir)
+      if (probe.ok) probe.release()
+      expect(probe.ok).toBe(true)
+    } finally {
+      finishLaunch?.({ close: async () => {} } as unknown as BrowserContext)
+      finishClose?.()
+      await driver.close()
+      rmSync(lockDir, { recursive: true, force: true })
+    }
+  })
+
   it('브라우저 시작 중 취소해도 즉시 돌아오고 늦게 열린 브라우저는 정리한다', async () => {
     let finishLaunch!: (context: BrowserContext) => void
     let launches = 0
@@ -129,34 +184,62 @@ describe('데스크톱 직접 전송', () => {
     expect(result.ok).toBe(false)
     expect(result.message).not.toContain('private-token')
   })
-  it('생기부 패키지를 AI 호출 없이 나이스 전송 요청으로 검증한다', async () => {
-    const calls: unknown[] = []
-    const driver: DirectTransferDriver = {
-      async send(feature, payload) {
-        calls.push([feature, payload])
-        return { ok: true, written: 2, next: 2 }
-      },
-    }
-    const payload = JSON.stringify(
-      buildRecordPackage({
-        mode: 'subject',
-        title: '과학 세특',
-        students: [
-          { name: '김하늘', text: '탐구에 참여함.' },
-          { name: '이바다', text: '관찰함.' },
-        ],
-      }),
-    )
-
-    await expect(directTransferRequest('neis-record', payload, driver)).resolves.toEqual({
-      ok: true,
-      route: 'direct',
-      written: 2,
-      next: 2,
-      message: '나이스 입력 화면에 2명을 채웠어요. 화면을 확인한 뒤 저장하세요.',
-    })
-    expect(calls[0]).toEqual(['neis-record', JSON.parse(payload)])
-  })
+  it.each(['subject', 'behavior', 'activity'] as const)(
+    '미검증 %s 직접 전송은 브라우저를 호출하지 않는다',
+    async (mode) => {
+      const calls: unknown[] = []
+      const driver: DirectTransferDriver = {
+        async send(feature, payload) {
+          calls.push([feature, payload])
+          return { ok: true, written: 1, next: 1 }
+        },
+      }
+      const students = [{ name: '김하늘', text: '관찰함.' }]
+      const legacy = buildRecordPackage({ mode, title: '국어', students })
+      const modern = {
+        kind: 'ttokttak.neis-record',
+        version: 2,
+        requestId: '00000000-0000-4000-8000-000000000001',
+        identity: {
+          school: 'fixture',
+          year: 2026,
+          grade: 5,
+          classNo: 2,
+          schoolLevel: 'elementary',
+          term: 2,
+          record: mode === 'subject' ? 'elementary-subject' : mode,
+          item: mode === 'subject' ? '국어' : mode === 'activity' ? 'career' : '',
+        },
+        students: [{ number: 1, ...students[0] }],
+      }
+      for (const payload of [legacy, modern]) {
+        await expect(
+          directTransferRequest('neis-record', JSON.stringify(payload), driver),
+        ).resolves.toMatchObject({
+          ok: false,
+          route: 'direct',
+          message: expect.stringContaining('입력 필드 검증'),
+        })
+      }
+      expect(calls).toEqual([])
+      const verified: unknown[] = []
+      const verifyingDriver = {
+        ...driver,
+        verify: async (payload: unknown) => {
+          verified.push(payload)
+          return { ok: true as const, written: 1, next: 1 }
+        },
+      }
+      for (const payload of [JSON.stringify(legacy), '{', JSON.stringify(modern)]) {
+        expect(await directTransferRequest('neis-record', payload, verifyingDriver)).toMatchObject({
+          ok: false,
+          route: 'direct',
+        })
+      }
+      expect(verified).toEqual([modern])
+      expect(calls).toEqual([])
+    },
+  )
 
   it('품의 패키지는 K-에듀파인 어댑터로만 보내고 AI나 확장 경로를 호출하지 않는다', async () => {
     const seen: string[] = []
@@ -188,6 +271,27 @@ describe('데스크톱 직접 전송', () => {
       route: 'direct',
     })
     expect(seen).toEqual(['edufine-pumui'])
+    await expect(
+      directTransferRequest('edufine-pumui', payload, {
+        async send() {
+          return { ok: true, written: 0, next: 1, alreadyApplied: true }
+        },
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      written: 0,
+      message: expect.stringContaining('이미 일치'),
+    })
+    await expect(
+      directTransferRequest('edufine-pumui', payload, {
+        async send() {
+          throw Error('connection lost')
+        },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: expect.stringContaining('자동 재전송하지 말고'),
+    })
   })
 
   it('지원하지 않는 업무나 손상된 패키지는 브라우저를 열지 않는다', async () => {

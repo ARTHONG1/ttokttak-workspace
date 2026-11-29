@@ -17,6 +17,9 @@
     "test": "vitest run",
     "build": "node build.mjs"
   },
+  "dependencies": {
+    "@genoffice/school-transfer": "*"
+  },
   "devDependencies": {
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"
