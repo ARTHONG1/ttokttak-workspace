@@ -1,10 +1,11 @@
 # 진행 현황
 
-## 2026-11-29 학교 전송 배포 인계
+## 2026-11-30 학교 전송 배포 완료
 
 - 완료한 변경: 작업실·생기부의 나이스 요청을 전송 드라이버에 연결하고 공통 준비 화면의 전송 버튼·안내·취소 문구를 실제 동작에 맞췄다. 작업실 K-에듀파인 변경도 같은 배포 대상이다.
 - 현장 확인: 행발·평어·창체와 품의의 실제 입력 결과는 학교 환경에서 사용자가 확인한다. 나이스에서 학교·학급·항목·첫 입력 칸 선택은 교사가 한다.
-- 배포 대상은 똑딱작업실 0.21.0과 똑딱생기부 0.6.0이다. 사용자 요청에 따라 이번 배포 준비에서 로컬 시험은 생략한다.
+- 똑딱작업실 0.21.0은 Apple Silicon Mac·Intel Mac·Windows용으로 공개했다. 공개 웹에는 리비전 `hangul-ai-workbench-00016-lrq`를 적용했다. 똑딱생기부 0.6.0은 Apple Silicon Mac·Windows용으로 공개했다. [작업실 다운로드](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.21.0) · [생기부 다운로드](https://github.com/ARTHONG1/ttokttak-saenggibu/releases/tag/v0.6.0)
+- 이 Mac에 두 버전을 설치했다. 사용자 요청에 따라 이번 배포 준비의 로컬 시험은 생략했다.
 
 0.20.0 (2026-11-26, 똑딱정리 한 화면 · 알림·홍보 목록): 똑딱정리를 카드 고르기 없이 탭 하나의 화면으로 바꿨다(`TtokOrganize.tsx`). 한 문서는 쪽 고르기 탭에서 열리고 같은 고른 쪽으로 빼기(`remove`)와 남기기(`split` `pick`)를 함께 내며, 실행 줄은 화면 아래에 붙는다. 본체가 마지막 결과를 미리보기용으로 들고 있어(`OrganizeService`의 `result`, `previewId`) 화면이 결과의 쪽을 기존 쪽 그림 경로로 그리고, ZIP은 파일 이름(`pieces`)을 보인다. [저장하고 열기]는 저장한 경로를 `openPath`로 연다. 알림·홍보 목록: 팝업과 홈 홍보 칸을 공개 저장소 `ARTHONG1/ttokttak-notice`(`notices.json`·`media/`)에 두고, 데스크톱 본체가 켤 때와 1시간마다 ETag로 묻고 마지막 목록과 그림을 `userData/notices`에 둔다(`main/notices.ts`, 검사는 `shared/notices.ts`). 공개 웹 게이트웨이는 5분 캐시로 받아 `/__web/notices.json`·`/__web/announcements.json`·`/__web/popup-media/`로 낸다(`notice-feed.mjs`). 입력은 로컬 미리보기의 알림·홍보 관리 화면(`web/dev/popups`)이 받아 둔 저장소(`~/Documents/ttokttak-notice`)에 저장하고 [게시하기]가 commit·push한다. 홈 맨 아래는 만든 사람 칸과 홍보 두 칸, 열 때마다 다음 순서, 보이는 동안 8초마다 넘김(마우스·포커스·동작 줄이기에서 멈춤). 데스크톱 팝업이 새로 생겼다. 그림·YouTube·https 동영상을 팝업과 홍보 칸 모두 받고, 데스크톱 홈의 YouTube 재생이 Referer 없음(오류 153)으로 막히던 것을 `onBeforeSendHeaders`로 `classddok.com`을 붙여 고쳤다. 앱에 묶여 있던 빈 `announcements.json`은 지웠다. 확인: 똑딱정리 화면 시험 2개·홈 소식 화면 시험 1개(설치본), 웹 관리·게시 시험 5개, 목록 검사·받기 단위 시험.
 
