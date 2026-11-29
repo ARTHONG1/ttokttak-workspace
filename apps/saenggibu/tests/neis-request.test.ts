@@ -20,7 +20,7 @@ const driver = (seen: unknown[] = []): NeisDriver => ({
 
 describe('나이스로 보내기', () => {
   it.each(['subject', 'behavior', 'activity'] as const)(
-    '미검증 %s 직접 전송은 브라우저를 호출하지 않는다',
+    '%s 전송은 학급과 학생 번호가 있는 자료만 입력기로 넘긴다',
     async (mode) => {
       const seen: unknown[] = []
       const students = [{ name: '김하늘', text: '관찰함.' }]
@@ -41,30 +41,29 @@ describe('나이스로 보내기', () => {
         },
         students: [{ number: 1, ...students[0] }],
       }
-      for (const payload of [legacy, modern]) {
-        expect(await neisRequest(JSON.stringify(payload), driver(seen))).toMatchObject({
-          ok: false,
-          route: 'direct',
-          message: expect.stringContaining('입력 필드 검증'),
-        })
-      }
-      expect(seen).toEqual([])
-      const verified: unknown[] = []
-      const verifyingDriver = {
-        ...driver(seen),
-        verify: async (payload: unknown) => {
-          verified.push(payload)
-          return { ok: true as const, written: 1, next: 1 }
-        },
-      }
-      for (const payload of [JSON.stringify(legacy), '{', JSON.stringify(modern)]) {
-        expect(await neisRequest(payload, verifyingDriver)).toMatchObject({
+      for (const payload of [JSON.stringify(legacy), '{']) {
+        expect(await neisRequest(payload, driver(seen))).toMatchObject({
           ok: false,
           route: 'direct',
         })
       }
-      expect(verified).toEqual([modern])
       expect(seen).toEqual([])
+      const payload = JSON.stringify(modern)
+      expect(await neisRequest(payload, driver(seen))).toMatchObject({
+        ok: true,
+        route: 'direct',
+        written: 1,
+        next: 1,
+      })
+      const expected = expect.objectContaining({
+        kind: 'ttokttak.neis-record',
+        version: 1,
+        mode,
+        title: modern.identity.item,
+        students,
+        createdAt: expect.any(String),
+      })
+      expect(seen).toEqual([expected])
     },
   )
 

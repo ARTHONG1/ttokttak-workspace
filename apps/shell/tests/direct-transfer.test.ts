@@ -185,7 +185,7 @@ describe('데스크톱 직접 전송', () => {
     expect(result.message).not.toContain('private-token')
   })
   it.each(['subject', 'behavior', 'activity'] as const)(
-    '미검증 %s 직접 전송은 브라우저를 호출하지 않는다',
+    '%s 전송은 학급과 학생 번호가 있는 자료만 입력기로 넘긴다',
     async (mode) => {
       const calls: unknown[] = []
       const driver: DirectTransferDriver = {
@@ -212,32 +212,29 @@ describe('데스크톱 직접 전송', () => {
         },
         students: [{ number: 1, ...students[0] }],
       }
-      for (const payload of [legacy, modern]) {
-        await expect(
-          directTransferRequest('neis-record', JSON.stringify(payload), driver),
-        ).resolves.toMatchObject({
-          ok: false,
-          route: 'direct',
-          message: expect.stringContaining('입력 필드 검증'),
-        })
-      }
-      expect(calls).toEqual([])
-      const verified: unknown[] = []
-      const verifyingDriver = {
-        ...driver,
-        verify: async (payload: unknown) => {
-          verified.push(payload)
-          return { ok: true as const, written: 1, next: 1 }
-        },
-      }
-      for (const payload of [JSON.stringify(legacy), '{', JSON.stringify(modern)]) {
-        expect(await directTransferRequest('neis-record', payload, verifyingDriver)).toMatchObject({
+      for (const payload of [JSON.stringify(legacy), '{']) {
+        expect(await directTransferRequest('neis-record', payload, driver)).toMatchObject({
           ok: false,
           route: 'direct',
         })
       }
-      expect(verified).toEqual([modern])
       expect(calls).toEqual([])
+      const payload = JSON.stringify(modern)
+      expect(await directTransferRequest('neis-record', payload, driver)).toMatchObject({
+        ok: true,
+        route: 'direct',
+        written: 1,
+        next: 1,
+      })
+      const expected = expect.objectContaining({
+        kind: 'ttokttak.neis-record',
+        version: 1,
+        mode,
+        title: modern.identity.item,
+        students,
+        createdAt: expect.any(String),
+      })
+      expect(calls).toEqual([['neis-record', expected]])
     },
   )
 

@@ -49,8 +49,11 @@ export async function neisRequest(
   const students = pkg.students.map((student) => ({ name: student.name, text: student.text }))
   const invalid = validateDirectRecords(mode, students)
   if (invalid === 'invalid-names')
-    return fail('나이스로 보내려면 모든 학생의 이름이 필요해요. 동명이인은 한 명씩 나누어 보내 주세요.')
-  if (invalid === 'byte-limit') return fail('1,500바이트를 넘는 학생 글이 있어요. 줄인 뒤 보내 주세요.')
+    return fail(
+      '나이스로 보내려면 모든 학생의 이름이 필요해요. 동명이인은 한 명씩 나누어 보내 주세요.',
+    )
+  if (invalid === 'byte-limit')
+    return fail('1,500바이트를 넘는 학생 글이 있어요. 줄인 뒤 보내 주세요.')
   const payload: RecordPackage = {
     kind: 'ttokttak.neis-record',
     version: 1,

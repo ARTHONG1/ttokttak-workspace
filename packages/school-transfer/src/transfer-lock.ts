@@ -23,7 +23,8 @@ export function acquireTransferLock(directory: string): TransferLock {
   } catch {
     return {
       ok: false,
-      reason: '다른 전송이 진행 중이거나 이전 전송이 비정상 종료되었어요. 두 앱의 전송 상태와 실제 입력 내용을 확인해 주세요. 잠금 확인이 필요하면 관리자에게 문의해 주세요.',
+      reason:
+        '다른 전송이 진행 중이거나 이전 전송이 비정상 종료되었어요. 두 앱의 전송 상태와 실제 입력 내용을 확인해 주세요. 잠금 확인이 필요하면 관리자에게 문의해 주세요.',
     }
   }
   let released = false

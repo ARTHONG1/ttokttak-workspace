@@ -111,7 +111,7 @@ describe('데스크톱 나이스 전송 준비', () => {
     expect(transfer).not.toHaveBeenCalled()
     expect(start).not.toHaveBeenCalled()
     const checkButton = Array.from(form.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === '나이스 화면 확인',
+      (button) => button.textContent?.trim() === '나이스로 보내기',
     )!
     expect(checkButton).toBeTruthy()
     await act(async () => checkButton.click())

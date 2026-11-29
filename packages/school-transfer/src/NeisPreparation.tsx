@@ -69,11 +69,11 @@ export function NeisPreparation({
       'waiting-login': '나이스 로그인 대기 중',
       'finding-screen': '기록 입력 화면을 찾는 중',
       'waiting-selection': '입력 화면 선택 대기 중',
-    verifying: '입력 화면을 확인하는 중',
-    writing: '나이스에 입력하는 중',
-    done: '나이스 입력 완료',
-    failed: '나이스 전송 종료',
-    cancelled: '나이스 전송 취소',
+      verifying: '입력 화면을 확인하는 중',
+      writing: '나이스에 입력하는 중',
+      done: '나이스 입력 완료',
+      failed: '나이스 전송 종료',
+      cancelled: '나이스 전송 취소',
     }
     const request = {
       cancel: () => {
@@ -96,7 +96,7 @@ export function NeisPreparation({
     } catch {
       if (active.current === request)
         setVerificationMessage(
-          '나이스 전송을 멈췄어요. 일부 학생이 입력됐을 수 있으니 나이스 화면에서 입력 결과를 확인해 주세요.'
+          '나이스 전송을 멈췄어요. 일부 학생이 입력됐을 수 있으니 나이스 화면에서 입력 결과를 확인해 주세요.',
         )
     } finally {
       if (active.current === request) {
@@ -162,8 +162,8 @@ export function NeisPreparation({
         {item && ` · ${mode === 'activity' ? (activityNames[item] ?? item) : item}`}
       </p>
       <p>
-        전체 학급 명단과 학생별 글을 대조해 주세요. 나이스에 연결하면 선택한 학생의 글을
-        입력합니다. 학교 환경에서의 실제 입력은 아직 검증 전입니다.
+        전체 학급 명단과 학생별 글을 대조해 주세요. 나이스에 연결하면 선택한 학생의 글을 입력합니다.
+        학교 환경에서의 실제 입력은 아직 검증 전입니다.
       </p>
       <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className="sr-two">
