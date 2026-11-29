@@ -4,6 +4,10 @@
 
 <!-- GITHUB-RELEASES:START -->
 
+### [v0.21.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.21.0) · 2026-11-29
+
+생기부에서 작성한 학생별 글을 나이스 입력 화면으로 보낼 수 있습니다.
+
 ### [v0.20.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.20.0) · 2026-11-26
 
 똑딱작업실 0.20.0은 똑딱정리를 한 화면에서 끝나게 바꾸고, 홈 맨 아래에 새 소식과 책 소개를 보여 주는 업데이트입니다. 정리한 결과는 저장하기 전에 쪽마다 미리 보고, 저장하면 바로 편집기에서 열 수 있습니다. 모델 파일은 0.18.0과 같아서 새로 받지 않습니다.
