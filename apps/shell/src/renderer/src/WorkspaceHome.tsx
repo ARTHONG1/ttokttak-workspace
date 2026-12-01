@@ -9,6 +9,7 @@ import { useSubscriptionConnection } from './subscription-client'
 import { DesktopWelcome } from './DesktopWelcome'
 import { DesktopConnectionPage } from './DesktopConnectionPage'
 import {
+  GO_HOME_EVENT,
   SHOW_INTRO_EVENT,
   desktopConnectionState,
   startDestination,
@@ -44,6 +45,11 @@ export function WorkspaceHome() {
     const show = () => setPage('welcome')
     window.addEventListener(SHOW_INTRO_EVENT, show)
     return () => window.removeEventListener(SHOW_INTRO_EVENT, show)
+  }, [])
+  useEffect(() => {
+    const goHome = () => setPage('workspace')
+    window.addEventListener(GO_HOME_EVENT, goHome)
+    return () => window.removeEventListener(GO_HOME_EVENT, goHome)
   }, [])
   return (
     <>

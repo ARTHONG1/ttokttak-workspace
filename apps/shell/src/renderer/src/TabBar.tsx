@@ -6,6 +6,7 @@ import { TEAR_OFF_SLACK, insertionIndexForX, isBeyondBand } from '../../shared/t
 import { notifyFilesChanged } from './file-events'
 import { productName } from '@genoffice/i18n'
 import { isWebEdition } from './edition'
+import { GO_HOME_EVENT } from './desktop-start'
 import { useI18n } from './locale'
 import iconDocx from './assets/file-docx.svg'
 import iconXlsx from './assets/file-xlsx.svg'
@@ -466,7 +467,13 @@ export function TabBar({ split }: TabBarProps) {
               className={`tab-item ${tab.kind === 'home' ? 'tab-home' : ''} ${tab.active ? 'active' : ''} ${dragVisual?.id === tab.id ? 'drag-source' : ''}${pane}`}
               // long file names ellipsize in the strip — hover reveals the
               // full title and where the file is (the close button's own tooltip still wins there)
-              title={tab.kind === 'home' ? productName(lang) : formatTabTooltip(tab)}
+              title={
+                tab.kind === 'home'
+                  ? lang === 'ko'
+                    ? '처음 화면'
+                    : productName(lang)
+                  : formatTabTooltip(tab)
+              }
               style={dragStyle}
               onContextMenu={(event) => {
                 event.preventDefault()
@@ -508,6 +515,9 @@ export function TabBar({ split }: TabBarProps) {
                 // Chrome-style: pressing a tab activates it immediately, so
                 // activation never depends on the click that a drag would eat
                 if (!tab.active) void window.aiOfficeTabs.activate(tab.id)
+                // the home tab pressed again leaves 똑딱업무, 똑딱수업 or the intro for the home's first screen
+                if (tab.kind === 'home' && tab.active)
+                  window.dispatchEvent(new Event(GO_HOME_EVENT))
                 if (tab.id === 'home') return
                 const strip = stripRef.current
                 if (!strip) return
@@ -595,30 +605,6 @@ export function TabBar({ split }: TabBarProps) {
               strokeLinejoin="round"
             />
           </svg>
-        </button>
-        {/* Keep the file entry beside the new-tab button in both editions. */}
-        <button
-          className="tab-open-btn"
-          data-testid="tab-open-file"
-          title={lang === 'ko' ? '내 컴퓨터의 문서 불러오기' : t('open')}
-          onClick={() => void window.aiOffice.browse()}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.4l2 2h8.6A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M12 16v-5m0 0-2.2 2.2M12 11l2.2 2.2"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span>{lang === 'ko' ? '불러오기' : t('open')}</span>
         </button>
       </div>
       {splitHint && (

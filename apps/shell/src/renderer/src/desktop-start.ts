@@ -6,6 +6,9 @@ export type DesktopPage = 'welcome' | 'connection' | 'workspace'
  */
 export const SHOW_INTRO_EVENT = 'ttokttak:show-intro'
 
+/** Pressing the home tab while it is already open: back to the home's first screen. */
+export const GO_HOME_EVENT = 'ttokttak:go-home'
+
 /**
  * Where "시작하기" on the welcome page goes: straight into the workspace,
  * whatever the AI connection is doing. Waiting for the connection check (it

@@ -93,30 +93,8 @@
 .trial-hero {
   text-align: center;
 }
-.trial-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: var(--t-card);
-  box-shadow:
-    0 0 0 1px var(--t-line) inset,
-    var(--t-shadow-sm);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--t-ink-2);
-}
-.trial-eyebrow i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--t-yellow);
-  box-shadow: 0 0 0 3px var(--t-yellow-soft);
-}
 .trial-hero h1 {
-  margin: 20px 0 0;
+  margin: 0;
   font-size: clamp(36px, 6.2vw, 64px);
   line-height: 1.12;
   font-weight: 800;

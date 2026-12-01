@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import './hub-tiles.css'
 
 /**
- * The three ways into the app, side by side on both homes: 문서 업로드 (open a document and
+ * The three ways into the app, side by side on both homes: 내 문서 열기 (open a document and
  * edit it with the AI), 똑딱업무 (the 특화 기능 work tools) and 똑딱수업 (class tools, coming).
  */
 
@@ -80,9 +80,8 @@ function Tile({
   hub,
   icon,
   title,
-  badge,
   sub,
-  chips,
+  list,
   go,
   onClick,
   dragging,
@@ -91,9 +90,9 @@ function Tile({
   hub: 'upload' | HubPage
   icon: ReactNode
   title: string
-  badge?: string
   sub: string
-  chips: string[]
+  /** what the tile leads to, as plain text (nothing in it is a button of its own) */
+  list?: string
   go: string
   onClick: () => void
   dragging?: boolean
@@ -107,22 +106,12 @@ function Tile({
       data-testid={testId}
       onClick={onClick}
     >
-      <span className="hub-mark" aria-hidden="true">
-        {icon}
-      </span>
       <span className="hub-top">
         <span className="hub-icon">{icon}</span>
-        {badge && <span className="hub-badge">{badge}</span>}
       </span>
       <span className="hub-title">{title}</span>
       <span className="hub-sub">{sub}</span>
-      <span className="hub-chips" aria-hidden="true">
-        {chips.map((c) => (
-          <span key={c} className="hub-chip">
-            {c}
-          </span>
-        ))}
-      </span>
+      {list && <span className="hub-list">{list}</span>}
       <span className="hub-go" aria-hidden="true">
         {go}
         <Arrow />
@@ -135,8 +124,8 @@ export function HubTiles({
   onUpload,
   onOpen,
   dragging = false,
-  uploadTitle = '문서 업로드',
-  uploadSub = '한글·워드·엑셀·PPT·PDF를 열고, AI에게 말해서 고쳐요.',
+  uploadTitle = '내 문서 열기',
+  uploadSub = '한글·워드·엑셀·PPT·PDF 파일을 고르거나 이 화면에 끌어다 놓으세요.',
   uploadGo = '파일 고르기',
   testIds = { upload: 'hub-upload', work: 'hub-work', class: 'hub-class' },
 }: {
@@ -156,7 +145,6 @@ export function HubTiles({
           icon={<UploadIcon />}
           title={dragging ? '여기에 놓으세요' : uploadTitle}
           sub={dragging ? '놓으면 바로 열려요.' : uploadSub}
-          chips={['HWP', 'DOCX', 'XLSX', 'PDF', '+7']}
           go={uploadGo}
           onClick={onUpload}
           dragging={dragging}
@@ -166,9 +154,8 @@ export function HubTiles({
           hub="work"
           icon={<WorkIcon />}
           title="똑딱업무"
-          badge="NEW"
-          sub="품의서, 퀴즈, 서명, 문서 변환·정리, 생기부처럼 학교 업무를 빠르게 끝내요."
-          chips={['품의서 생성', '똑딱퀴즈', '똑딱서명', '문서 변환', '똑딱정리', '생기부']}
+          sub="학교 업무를 빠르게 끝내는 도구예요."
+          list="품의서 생성 · 똑딱퀴즈 · 똑딱서명 · 문서 변환 · 똑딱정리 · 생기부"
           go="업무 도구 열기"
           onClick={() => onOpen('work')}
           testId={testIds.work}
@@ -177,9 +164,8 @@ export function HubTiles({
           hub="class"
           icon={<ClassIcon />}
           title="똑딱수업"
-          badge="NEW"
-          sub="그림을 관찰하고 글을 쓰며 AI와 함께 작품을 완성하는 참여형 수업 도구예요."
-          chips={['ACE 명화']}
+          sub="AI와 함께 관찰하고 표현하는 참여형 수업 도구예요."
+          list="ACE 명화 · 반짝 은하"
           go="수업 도구 열기"
           onClick={() => onOpen('class')}
           testId={testIds.class}

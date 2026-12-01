@@ -13,7 +13,7 @@ import iconEpub from './assets/file-epub.svg'
 import { ClassTools } from './ClassTools'
 import { HubTiles, type HubPage } from './HubTiles'
 import { SpecialFeatures } from './SpecialFeatures'
-import { SHOW_INTRO_EVENT } from './desktop-start'
+import { GO_HOME_EVENT, SHOW_INTRO_EVENT } from './desktop-start'
 import { isWebEdition } from './edition'
 import { DesktopPopups, HomePromos, useNotices } from './notice/HomeNotices'
 import './trial-home.css'
@@ -129,7 +129,10 @@ function ago(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
   if (s < 60) return '방금'
   if (s < 3600) return Math.floor(s / 60) + '분 전'
-  return Math.floor(s / 3600) + '시간 전'
+  if (s < 86400) return Math.floor(s / 3600) + '시간 전'
+  if (s < 7 * 86400) return Math.floor(s / 86400) + '일 전'
+  const date = new Date(ms)
+  return date.getMonth() + 1 + '월 ' + date.getDate() + '일'
 }
 
 export function TrialHome(): ReactElement {
@@ -137,6 +140,12 @@ export function TrialHome(): ReactElement {
   const notices = useNotices()
   const [dragging, setDragging] = useState(false)
   const [page, setPage] = useState<HubPage | null>(null)
+
+  useEffect(() => {
+    const goHome = () => setPage(null)
+    window.addEventListener(GO_HOME_EVENT, goHome)
+    return () => window.removeEventListener(GO_HOME_EVENT, goHome)
+  }, [])
 
   useEffect(() => {
     let depth = 0
@@ -196,10 +205,6 @@ export function TrialHome(): ReactElement {
       )}
       <main className="trial-main">
         <header className="trial-hero">
-          <span className="trial-eyebrow">
-            <i aria-hidden="true" />
-            한글 · 워드 · 엑셀 · PPT · PDF 모두 AI로
-          </span>
           <h1>
             말 한마디면
             <br />
@@ -213,17 +218,33 @@ export function TrialHome(): ReactElement {
 
         <HubTiles
           dragging={dragging}
-          uploadTitle="문서 업로드"
-          uploadSub="내 문서를 열고 AI에게 말하면 고쳐 줘요. 이 화면에 끌어다 놓아도 돼요."
           testIds={{ upload: 'trial-open', work: 'trial-features', class: 'trial-class' }}
           onUpload={() => void window.aiOffice.browse()}
           onOpen={setPage}
         />
 
+        {recents.length > 0 && (
+          <section className="trial-section" aria-labelledby="trial-recent">
+            <div className="trial-section-head">
+              <h2 id="trial-recent">최근 문서</h2>
+            </div>
+            <ul className="trial-recent">
+              {recents.map((e) => (
+                <li key={e.path}>
+                  <button type="button" onClick={() => void window.aiOffice.openPath(e.path)}>
+                    <Icon ext={e.ext} size={24} />
+                    <span className="trial-recent-name">{e.name}</span>
+                    <span className="trial-recent-time">{ago(e.mtimeMs)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="trial-section" aria-labelledby="trial-new">
           <div className="trial-section-head">
             <h2 id="trial-new">새 문서 만들기</h2>
-            <p>빈 문서를 열고 AI에게 초안을 부탁해 보세요</p>
           </div>
           <div className="trial-tiles">
             {NEW_ITEMS.map((n) => (
@@ -244,31 +265,12 @@ export function TrialHome(): ReactElement {
           </div>
         </section>
 
-        {recents.length > 0 && (
-          <section className="trial-section" aria-labelledby="trial-recent">
-            <div className="trial-section-head">
-              <h2 id="trial-recent">방금 연 문서</h2>
-            </div>
-            <ul className="trial-recent">
-              {recents.map((e) => (
-                <li key={e.path}>
-                  <button type="button" onClick={() => void window.aiOffice.openPath(e.path)}>
-                    <Icon ext={e.ext} size={24} />
-                    <span className="trial-recent-name">{e.name}</span>
-                    <span className="trial-recent-time">{ago(e.mtimeMs)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
         <footer className="trial-foot">
-          <p className="trial-note">
-            {isWebEdition()
-              ? '체험판은 문서를 잠시만 보관해요. 저장한 뒤 내려받아 두세요.'
-              : '작업을 마치면 문서를 저장해 주세요.'}
-          </p>
+          {isWebEdition() && (
+            <p className="trial-note">
+              체험판은 문서를 잠시만 보관해요. 저장한 뒤 내려받아 두세요.
+            </p>
+          )}
           <HomePromos promos={notices.promos} />
         </footer>
         {!isWebEdition() && <DesktopPopups popups={notices.popups} />}

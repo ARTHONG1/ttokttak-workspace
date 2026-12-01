@@ -33,7 +33,7 @@ test('desktop welcome opens the AI connection page', async () => {
       await codex.click()
       await expect(page.locator('p[role=status]')).toHaveText('Codex 연결됨')
       await page.getByRole('button', { name: '시작하기', exact: true }).click()
-      await expect(page.locator('.hub-title')).toHaveText(['문서 업로드', '똑딱업무', '똑딱수업'])
+      await expect(page.locator('.hub-title')).toHaveText(['내 문서 열기', '똑딱업무', '똑딱수업'])
     } else {
       await expect(page.getByRole('button', { name: '시작하기', exact: true })).toBeDisabled()
       await page.getByRole('button', { name: '← 뒤로 가기' }).click()

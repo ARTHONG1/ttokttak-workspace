@@ -47,13 +47,11 @@ it.each(['web', 'desktop'])(
       host.remove()
     }
     await act(async () => root.render(createElement(TrialHome)))
-    expect(host.textContent).toContain('문서 업로드')
+    expect(host.textContent).toContain('내 문서 열기')
     expect(host.textContent).toContain('똑딱업무')
     expect(host.textContent).toContain('똑딱수업')
     expect(host.querySelector('.trial-note')?.textContent).toBe(
-      edition === 'web'
-        ? '체험판은 문서를 잠시만 보관해요. 저장한 뒤 내려받아 두세요.'
-        : '작업을 마치면 문서를 저장해 주세요.',
+      edition === 'web' ? '체험판은 문서를 잠시만 보관해요. 저장한 뒤 내려받아 두세요.' : undefined,
     )
     // the promos from the 알림·홍보 목록 sit beside who made the app
     const cards = [...host.querySelectorAll('.home-promos .promo-card')]

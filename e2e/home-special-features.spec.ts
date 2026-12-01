@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, screenshotPath } from './helpers'
 
 /**
- * Home's three tiles: 문서 업로드, 똑딱업무 and 똑딱수업. 똑딱업무 opens the work tools in
+ * Home's three tiles: 내 문서 열기, 똑딱업무 and 똑딱수업. 똑딱업무 opens the work tools in
  * place of the home and their back button returns to it; the 품의서 생성 page checks its inputs before it calls the
  * AI, and 똑딱퀴즈 checks the question count. The AI turns themselves are not run here (no
  * provider in the test app).
@@ -16,13 +16,18 @@ test('special features open from the home tiles', async () => {
   const { page } = launched
   try {
     await expect(page.locator('.hub-tile')).toHaveCount(3)
-    await expect(page.locator('.hub-title')).toHaveText(['문서 업로드', '똑딱업무', '똑딱수업'])
+    await expect(page.locator('.hub-title')).toHaveText(['내 문서 열기', '똑딱업무', '똑딱수업'])
     await page.screenshot({ path: screenshotPath('home-hub') })
 
     // 똑딱수업, with the way over to 똑딱업무
     await page.getByTestId('trial-class').click()
     await expect(page.getByTestId('class-tools')).toBeVisible()
     await page.screenshot({ path: screenshotPath('home-class-tools') })
+    // the home tab, pressed again, returns to the home's first screen
+    await page.locator('.tab-item.tab-home').click()
+    await expect(page.getByTestId('class-tools')).toHaveCount(0)
+    await expect(page.locator('.hub-tile')).toHaveCount(3)
+    await page.getByTestId('trial-class').click()
     await page.getByTestId('class-to-work').click()
     await expect(page.getByTestId('special-features')).toBeVisible()
     await page.locator('.sf-back').first().click()

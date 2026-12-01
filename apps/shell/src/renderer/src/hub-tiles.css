@@ -13,8 +13,6 @@
   --hub-ink-3: var(--text-tertiary, #909499);
   /* the three hub colours, shared with the 똑딱업무 / 똑딱수업 pages */
   --hub-on-color: #ffffff;
-  --hub-new: #ffd84d;
-  --hub-new-ink: #3b2f00;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
@@ -72,31 +70,6 @@
   transform: scale(1.015);
   box-shadow: 0 0 0 6px var(--c-soft);
 }
-/* the tile's own icon, large and faint in the lower right corner */
-.hub-mark {
-  position: absolute;
-  right: -18px;
-  bottom: -22px;
-  color: var(--c);
-  opacity: 0.07;
-  pointer-events: none;
-  transition:
-    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 0.2s ease;
-}
-.hub-mark svg {
-  display: block;
-  width: 150px;
-  height: 150px;
-}
-/* the tile's content paints over the corner icon */
-.hub-tile > :not(.hub-mark) {
-  position: relative;
-}
-.hub-tile:hover .hub-mark {
-  opacity: 0.11;
-  transform: translate(-4px, -4px) rotate(-6deg);
-}
 .hub-top {
   display: flex;
   align-items: flex-start;
@@ -118,21 +91,6 @@
 .hub-tile:hover .hub-icon {
   transform: translateY(-2px) rotate(-4deg);
 }
-.hub-badge {
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--c) 14%, var(--hub-card));
-  color: var(--c);
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 22px;
-  letter-spacing: 0.03em;
-}
-.hub-tile[data-hub='work'] .hub-badge {
-  background: var(--hub-new);
-  color: var(--hub-new-ink);
-}
 .hub-title {
   font-size: 21px;
   font-weight: 800;
@@ -145,30 +103,19 @@
   line-height: 1.55;
   color: var(--hub-ink-2);
 }
-.hub-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: auto;
-  padding-top: 16px;
-}
-.hub-chip {
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 7px;
-  background: var(--hub-soft);
-  box-shadow: 0 0 0 1px var(--hub-line) inset;
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 22px;
-  letter-spacing: 0.01em;
-  color: var(--hub-ink-2);
+.hub-list {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--hub-ink-3);
 }
 .hub-go {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 14px;
+  /* the three links line up along the tiles' bottom edge */
+  margin-top: auto;
+  padding-top: 16px;
   font-size: 14px;
   font-weight: 750;
   color: var(--c);
@@ -198,12 +145,6 @@
     grid-row: 1 / span 3;
     margin: 0;
   }
-  .hub-top .hub-badge {
-    display: none;
-  }
-  .hub-mark {
-    display: none;
-  }
   .hub-title {
     font-size: 17px;
   }
@@ -211,11 +152,12 @@
     margin-top: 2px;
     font-size: 13px;
   }
-  .hub-chips {
+  .hub-list {
     display: none;
   }
   .hub-go {
     margin-top: 6px;
+    padding-top: 0;
     font-size: 13px;
   }
 }
@@ -223,7 +165,6 @@
 @media (prefers-reduced-motion: reduce) {
   .hub-tile,
   .hub-icon,
-  .hub-mark,
   .hub-go svg {
     transition: none;
   }
