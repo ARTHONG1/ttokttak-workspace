@@ -28,6 +28,8 @@ submit an approval, or send undocumented HTTP requests.
    K-Edufine, select the budget row and item type on the proposal registration
    form. Keep one matching work screen open. The app looks for the screen
    across tabs and popups in its dedicated browser.
+   The NEIS button sends the names and text already in the app's student list.
+   Confirm the class and record category in the NEIS screen.
 5. The pending request starts filling when the screen is ready. The desktop
    app shows its progress and offers cancellation. A pending request waits
    for screen readiness for up to ten minutes.

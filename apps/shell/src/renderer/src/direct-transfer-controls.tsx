@@ -165,43 +165,44 @@ export function DirectTransferControls({
       {feature === 'edufine-pumui' && !origin && !editing && (
         <p>전용 창에서 시작하려면 교육청 업무포털 주소를 등록해 주세요.</p>
       )}
-      {editing ? (
-        <div className="sf-btn-row">
-          <input
-            aria-label="업무포털 시작 주소"
-            value={origin}
-            onChange={(event) => setOrigin(event.target.value)}
-            placeholder="https://업무포털주소.go.kr"
-            disabled={sending}
-            style={{ flex: '1 1 250px', minWidth: 0 }}
-          />
+      {feature === 'edufine-pumui' &&
+        (editing ? (
+          <div className="sf-btn-row">
+            <input
+              aria-label="업무포털 시작 주소"
+              value={origin}
+              onChange={(event) => setOrigin(event.target.value)}
+              placeholder="https://업무포털주소.go.kr"
+              disabled={sending}
+              style={{ flex: '1 1 250px', minWidth: 0 }}
+            />
+            <button
+              type="button"
+              className="sf-secondary sf-sm"
+              disabled={sending}
+              onClick={() => void saveOrigin(origin.trim())}
+            >
+              주소 저장
+            </button>
+            <button
+              type="button"
+              className="sf-secondary sf-sm"
+              disabled={sending}
+              onClick={() => void saveOrigin(null)}
+            >
+              주소 삭제
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
             className="sf-secondary sf-sm"
             disabled={sending}
-            onClick={() => void saveOrigin(origin.trim())}
+            onClick={() => setEditing(true)}
           >
-            주소 저장
+            {origin ? '업무포털 시작 주소 변경' : '업무포털 시작 주소 등록'}
           </button>
-          <button
-            type="button"
-            className="sf-secondary sf-sm"
-            disabled={sending}
-            onClick={() => void saveOrigin(null)}
-          >
-            주소 삭제
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="sf-secondary sf-sm"
-          disabled={sending}
-          onClick={() => setEditing(true)}
-        >
-          {origin ? '업무포털 시작 주소 변경' : '업무포털 시작 주소 등록'}
-        </button>
-      )}
+        ))}
       {sending && progress && (
         <p role="status">
           {STAGE_TEXT[progress.stage]} · {Math.floor(elapsed / 1000)}초

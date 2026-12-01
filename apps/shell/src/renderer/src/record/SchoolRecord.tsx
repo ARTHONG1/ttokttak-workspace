@@ -1,4 +1,4 @@
-import { NeisPreparation } from '@genoffice/school-transfer/neis-preparation'
+import { DirectTransferControls, useDirectTransferProgress } from '../direct-transfer-controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { isWebEdition } from '../edition'
@@ -39,7 +39,6 @@ import {
   decodeCsvBytes,
   emptyInfo,
   hasContent,
-  subjectOf,
   neisBytes,
   resizeStudents,
   rosterNames,
@@ -296,6 +295,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
   /** a reworded text and what it was, by mode + ':' + id, to take the rewording back */
   const [reworded, setReworded] = useState<Record<string, { old: string; now: string }>>({})
   const [sending, setSending] = useState(false)
+  const direct = useDirectTransferProgress('neis-record')
   const [sendNote, setSendNote] = useState<{
     mode: RecordMode
     ok: boolean
@@ -304,8 +304,6 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
   } | null>(null)
 
   const work = works[mode]
-  const [preparation, setPreparation] = useState<{ mode: RecordMode; work: Work } | null>(null)
-  useEffect(() => setPreparation(null), [mode, work])
   const resultName = RESULT_NAME[mode]
   const modeBusy = busy[mode]
   const anyBusy = modeBusy.length > 0
@@ -855,26 +853,29 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
     saveCsv(studentsToCsv(work.students, mode), CSV_NAME[mode])
   }
 
-  // Desktop checks the transfer data; web uses the browser extension.
   const sendToNeis = async () => {
-    if (!isWebEdition()) {
-      if (!work.students.some(hasContent)) return say('이름이나 내용이 있는 학생이 없어요.', true)
-      setPreparation({ mode, work })
-      return
-    }
     if (sendingPending.current) return
     const found = recordSendProblem(mode, work)
     if (found) return say(found, true)
     const pkgText = JSON.stringify(recordPackageFromWork(mode, work))
     const currentRevision = revision.current[mode]
     const currentWorkRevision = workRevision.current[mode]
+    const web = isWebEdition()
+    const api = window.aiOffice
     sendingPending.current = true
     setSending(true)
+    setSendNote(null)
+    const requestId = !web && typeof api?.directTransfer === 'function' ? direct.start() : undefined
+    let ok = false
     try {
       const out = await sendRecord(pkgText, {
-        web: true,
+        web,
+        directTransfer: requestId
+          ? (feature, text) => api.directTransfer(feature, text, requestId)
+          : undefined,
         runtime: (window as unknown as { chrome?: { runtime?: never } }).chrome?.runtime,
       })
+      ok = out.ok
       if (currentRevision !== revision.current[mode]) return
       if (currentWorkRevision !== workRevision.current[mode]) {
         say('전송 중 글이 수정되었어요. 나이스에서 이전 내용의 전송 여부를 확인해 주세요.', true)
@@ -892,6 +893,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
         say(message, true)
       }
     } finally {
+      if (requestId) direct.finish(requestId, ok)
       sendingPending.current = false
       setSending(false)
     }
@@ -1305,7 +1307,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                 onClick={() => void sendToNeis()}
               >
                 {sending && <span className="sf-spinner" aria-hidden="true" />}
-                {isWebEdition() ? '나이스로 보내기' : '나이스 전송 준비'}
+                나이스로 보내기
               </button>
               {running[mode] ? (
                 <button
@@ -1330,6 +1332,14 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
               )}
             </div>
 
+            {sending && !isWebEdition() && direct.progress && (
+              <DirectTransferControls
+                feature="neis-record"
+                sending={sending}
+                progress={direct.progress}
+                onCancel={direct.cancel}
+              />
+            )}
             {sendNote && sendNote.mode === mode && (
               <div
                 className={sendNote.ok ? 'sf-send-note' : 'sf-send-note sf-send-warn'}
@@ -1609,28 +1619,6 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
         }}
       />
 
-      {preparation?.mode === mode && preparation.work === work && (
-        <Modal title="나이스 전송 준비" onClose={() => setPreparation(null)} wide>
-          <NeisPreparation
-            verification={
-              window.aiOffice?.onDirectTransferProgress && {
-                start: (text, id) => window.aiOffice.directTransfer('neis-record', text, id),
-                subscribe: (listener) => window.aiOffice.onDirectTransferProgress(listener),
-                cancel: (id) => window.aiOffice.cancelDirectTransfer(id),
-              }
-            }
-            mode={mode}
-            schoolLevel={work.info.schoolLevel}
-            grade={work.info.grade}
-            item={
-              mode === 'subject' ? subjectOf(work.info) : mode === 'activity' ? work.info.area : ''
-            }
-            source={work.students
-              .filter(hasContent)
-              .map(({ id, name, result }) => ({ id, name, text: result }))}
-          />
-        </Modal>
-      )}
       {clearOpen && (
         <Modal title="학생 목록 비우기" onClose={() => setClearOpen(false)}>
           <div className="sr-modal-body">

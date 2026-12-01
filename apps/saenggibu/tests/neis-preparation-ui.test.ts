@@ -36,14 +36,17 @@ async function click(root: ParentNode, selector: string) {
   await act(async () => button.click())
 }
 
-describe('데스크톱 나이스 전송 준비', () => {
-  it.each([
-    ['subject', '평어'],
-    ['behavior', '행발'],
-    ['activity', '창체'],
-  ])('%s에서 %s 자료를 확인한다', async (mode, heading) => {
+describe('데스크톱 나이스 바로 보내기', () => {
+  it.each(['subject', 'behavior', 'activity'])('%s에서 버튼 한 번으로 전송한다', async (mode) => {
     let progressListener:
-      ((event: { requestId: string; stage: string; hint?: string }) => void) | undefined
+      | ((event: {
+          requestId: string
+          stage: string
+          elapsedMs: number
+          feature?: string
+          hint?: string
+        }) => void)
+      | undefined
     let finish!: (response: { ok: false; message: string }) => void
     const start = vi.fn(
       (_text: string, _id: string) =>
@@ -86,60 +89,32 @@ describe('데스크톱 나이스 전송 준비', () => {
     await value(host, '[data-testid="record-name"]', '가상학생')
     await value(host, '[data-testid="record-result"]', '친구의 의견을 존중함.')
     await click(host, '[data-testid="record-send"]')
-    const dialog = host.querySelector('[role="dialog"][aria-label="나이스 전송 준비"]')!
-    expect(dialog).toBeTruthy()
-    expect(dialog.textContent).toContain(`${heading} 전송 자료 확인`)
-    expect(dialog.textContent).toContain('가상학생 · 친구의 의견을 존중함.')
-    const form = dialog.querySelector('form')!
-    const fields = Array.from(form.querySelectorAll('input:not([type="checkbox"]), select'))
-    for (const [i, text] of ['가상초등학교', '2026', 'elementary', '5', '2', '2'].entries()) {
-      const field = fields[i] as HTMLInputElement | HTMLSelectElement
-      if (field.disabled || (field instanceof HTMLInputElement && field.readOnly)) continue
-      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!
-      await act(async () => {
-        setter.call(field, text)
-        field.dispatchEvent(
-          new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
-        )
-      })
-    }
-    await value(form, 'textarea', '1\t가상학생')
-    await value(form, '[aria-label="1번째 학생 번호"]', '1')
-    await click(form, 'input[type="checkbox"]')
-    await click(form, 'button[type="submit"]')
-    expect(form.querySelector('[role="status"]')?.textContent).toContain('전송 자료 확인 완료')
-    expect(transfer).not.toHaveBeenCalled()
-    expect(start).not.toHaveBeenCalled()
-    const checkButton = Array.from(form.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === '나이스로 보내기',
-    )!
-    expect(checkButton).toBeTruthy()
-    await act(async () => checkButton.click())
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
     expect(start).toHaveBeenCalledTimes(1)
-    const requestId = start.mock.calls[0]![1] as string
-    expect(checkButton.disabled).toBe(true)
-    await act(async () => {
-      progressListener?.({ requestId: 'other-request', stage: 'waiting-login', hint: '다른 요청' })
-      progressListener?.({ requestId, stage: 'waiting-login', hint: '로그인 대기' })
+    const [payload, requestId] = start.mock.calls[0]!
+    expect(JSON.parse(payload)).toMatchObject({
+      kind: 'ttokttak.neis-record',
+      mode,
+      students: [{ name: '가상학생', text: '친구의 의견을 존중함.' }],
     })
-    expect(form.textContent).toContain('로그인 대기')
-    expect(form.textContent).not.toContain('다른 요청')
-    const cancelButton = Array.from(form.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === '취소',
+    const sendButton = host.querySelector<HTMLButtonElement>('[data-testid="record-send"]')!
+    expect(sendButton.disabled).toBe(true)
+    await act(async () => {
+      progressListener?.({
+        requestId,
+        stage: 'waiting-login',
+        elapsedMs: 0,
+        hint: '로그인 대기 중',
+      })
+    })
+    expect(host.textContent).toContain('로그인')
+    const cancelButton = Array.from(host.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === '전송 취소',
     )!
+    expect(cancelButton).toBeTruthy()
     await act(async () => cancelButton.click())
     expect(cancel).toHaveBeenCalledWith(requestId)
-    expect(unsubscribe).toHaveBeenCalledTimes(1)
-    expect(form.textContent).toContain('확인을 취소했어요.')
-    expect(checkButton.disabled).toBe(false)
-    await value(form, '[aria-label="1번째 학생 번호"]', '2')
-    expect(form.querySelector('[role="status"]')).toBeNull()
-    expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true)
-    await click(form, 'input[type="checkbox"]')
-    await click(form, 'button[type="submit"]')
-    expect(form.querySelector('[role="status"]')?.textContent).not.toContain('전송 자료 확인 완료')
-    expect(transfer).not.toHaveBeenCalled()
-    await click(dialog, '[aria-label="닫기"]')
-    expect(host.querySelector('[aria-label="나이스 전송 준비"]')).toBeNull()
+    expect(host.textContent).toContain('확인을 취소했어요.')
+    expect(sendButton.disabled).toBe(false)
   })
 })

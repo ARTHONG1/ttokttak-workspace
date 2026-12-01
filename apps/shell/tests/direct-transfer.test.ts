@@ -185,7 +185,7 @@ describe('데스크톱 직접 전송', () => {
     expect(result.message).not.toContain('private-token')
   })
   it.each(['subject', 'behavior', 'activity'] as const)(
-    '%s 전송은 학급과 학생 번호가 있는 자료만 입력기로 넘긴다',
+    '%s 전송은 작성 목록과 기존 학급 자료를 모두 받는다',
     async (mode) => {
       const calls: unknown[] = []
       const driver: DirectTransferDriver = {
@@ -195,7 +195,7 @@ describe('데스크톱 직접 전송', () => {
         },
       }
       const students = [{ name: '김하늘', text: '관찰함.' }]
-      const legacy = buildRecordPackage({ mode, title: '국어', students })
+      const draft = buildRecordPackage({ mode, title: '국어', students })
       const modern = {
         kind: 'ttokttak.neis-record',
         version: 2,
@@ -212,13 +212,16 @@ describe('데스크톱 직접 전송', () => {
         },
         students: [{ number: 1, ...students[0] }],
       }
-      for (const payload of [JSON.stringify(legacy), '{']) {
+      for (const payload of ['{']) {
         expect(await directTransferRequest('neis-record', payload, driver)).toMatchObject({
           ok: false,
           route: 'direct',
         })
       }
       expect(calls).toEqual([])
+      expect(
+        await directTransferRequest('neis-record', JSON.stringify(draft), driver),
+      ).toMatchObject({ ok: true })
       const payload = JSON.stringify(modern)
       expect(await directTransferRequest('neis-record', payload, driver)).toMatchObject({
         ok: true,
@@ -234,7 +237,10 @@ describe('데스크톱 직접 전송', () => {
         students,
         createdAt: expect.any(String),
       })
-      expect(calls).toEqual([['neis-record', expected]])
+      expect(calls).toEqual([
+        ['neis-record', draft],
+        ['neis-record', expected],
+      ])
     },
   )
 

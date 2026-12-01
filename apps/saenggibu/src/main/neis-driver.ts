@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import type { BrowserContext, Frame, Page } from 'playwright-core'
 import type { NeisResult, NeisStage } from '../shared/api'
 import { classResult, readClassInPage, type NeisClassResult } from '../shared/neis-class'
-import type { RecordPackage } from '../shared/record-package'
+import { parseRecordPackage, type RecordPackage } from '../shared/record-package'
 import { fillNeis, pinNeis, probeNeis } from './neis-fill'
 import { TEACHER_CONTEXTS, connectTeacherBrowser } from './teacher-browser'
 
@@ -41,27 +41,32 @@ export async function neisRequest(
   driver: NeisDriver,
   options?: NeisSendOptions,
 ): Promise<NeisResult> {
-  const parsed = parseNeisV2(text)
   const fail = (message: string): NeisResult => ({ ok: false, route: 'direct', message })
-  if (!parsed.ok) return fail(parsed.reason)
-  const pkg = parsed.pkg
-  const mode = pkg.identity.record === 'elementary-subject' ? 'subject' : pkg.identity.record
-  const students = pkg.students.map((student) => ({ name: student.name, text: student.text }))
-  const invalid = validateDirectRecords(mode, students)
+  if (text.length > 100_000) return fail('보낼 내용이 너무 커요.')
+  const parsed = parseRecordPackage(text)
+  let payload: RecordPackage
+  if (parsed.ok) {
+    payload = parsed.pkg
+  } else {
+    const mapped = parseNeisV2(text)
+    if (!mapped.ok) return fail(parsed.reason)
+    const { identity, students } = mapped.pkg
+    payload = {
+      kind: 'ttokttak.neis-record',
+      version: 1,
+      createdAt: new Date().toISOString(),
+      mode: identity.record === 'elementary-subject' ? 'subject' : identity.record,
+      title: identity.item,
+      students: students.map(({ name, text }) => ({ name, text })),
+    }
+  }
+  const invalid = validateDirectRecords(payload.mode, payload.students)
   if (invalid === 'invalid-names')
     return fail(
       '나이스로 보내려면 모든 학생의 이름이 필요해요. 동명이인은 한 명씩 나누어 보내 주세요.',
     )
   if (invalid === 'byte-limit')
     return fail('1,500바이트를 넘는 학생 글이 있어요. 줄인 뒤 보내 주세요.')
-  const payload: RecordPackage = {
-    kind: 'ttokttak.neis-record',
-    version: 1,
-    createdAt: new Date().toISOString(),
-    mode,
-    title: pkg.identity.item,
-    students,
-  }
   try {
     const result = await driver.send(payload, options)
     if (!result.ok) return fail(result.reason)

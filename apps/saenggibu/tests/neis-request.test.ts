@@ -20,11 +20,11 @@ const driver = (seen: unknown[] = []): NeisDriver => ({
 
 describe('나이스로 보내기', () => {
   it.each(['subject', 'behavior', 'activity'] as const)(
-    '%s 전송은 학급과 학생 번호가 있는 자료만 입력기로 넘긴다',
+    '%s 전송은 작성 목록과 기존 학급 자료를 모두 받는다',
     async (mode) => {
       const seen: unknown[] = []
       const students = [{ name: '김하늘', text: '관찰함.' }]
-      const legacy = buildRecordPackage({ mode, title: '국어', students })
+      const draft = buildRecordPackage({ mode, title: '국어', students })
       const modern = {
         kind: 'ttokttak.neis-record',
         version: 2,
@@ -41,13 +41,14 @@ describe('나이스로 보내기', () => {
         },
         students: [{ number: 1, ...students[0] }],
       }
-      for (const payload of [JSON.stringify(legacy), '{']) {
+      for (const payload of ['{']) {
         expect(await neisRequest(payload, driver(seen))).toMatchObject({
           ok: false,
           route: 'direct',
         })
       }
       expect(seen).toEqual([])
+      expect(await neisRequest(JSON.stringify(draft), driver(seen))).toMatchObject({ ok: true })
       const payload = JSON.stringify(modern)
       expect(await neisRequest(payload, driver(seen))).toMatchObject({
         ok: true,
@@ -63,7 +64,7 @@ describe('나이스로 보내기', () => {
         students,
         createdAt: expect.any(String),
       })
-      expect(seen).toEqual([expected])
+      expect(seen).toEqual([draft, expected])
     },
   )
 
@@ -126,7 +127,7 @@ describe('나이스로 보내기: 창체', () => {
     expect(recordSendProblem('activity', activityWork('elementary', long))).toBeNull()
     expect(recordSendProblem('activity', activityWork('high', long))).toContain('1,500바이트')
     const text = JSON.stringify(recordPackageFromWork('activity', activityWork('elementary', long)))
-    expect(await neisRequest(text, driver())).toMatchObject({ ok: false })
+    expect(await neisRequest(text, driver())).toMatchObject({ ok: true })
   })
 })
 
