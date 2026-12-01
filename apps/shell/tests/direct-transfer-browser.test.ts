@@ -108,6 +108,27 @@ async function edufine(page: Page, failAddAt?: number) {
 }
 
 describe.skipIf(!browserPath)('직접 전송 실제 Chromium 시험 (학교 서버 아님)', () => {
+  it('대국민 탭을 보존하고 교육청 선택에서 로딩 실패를 알린 뒤 새 탭으로 재시도한다', async () => {
+    const { page, driver } = await setup('https://www.neis.go.kr/nxuiPortal/index.html')
+    await context.route('https://ice.eduptl.kr/**', (route) =>
+      route.fulfill({ status: 503, body: 'unavailable' }),
+    )
+    const sending = driver.send('neis-record', record())
+    await expect.poll(() => context.pages().length).toBe(2)
+    const picker = context.pages()[1]
+    await picker.getByRole('link', { name: '인천', exact: true }).click()
+    expect(await sending).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('불러오지 못했어요'),
+    })
+    const cancel = new AbortController()
+    const retry = driver.send('neis-record', record(), { signal: cancel.signal })
+    await expect.poll(() => context.pages().length).toBe(3)
+    expect(page.url()).toBe('https://www.neis.go.kr/nxuiPortal/index.html')
+    cancel.abort()
+    await retry
+  })
+
   it('화면 확인 전용 요청은 학생 셀을 변경하지 않는다', async () => {
     const { page, driver } = await setup('https://sen.neis.go.kr/')
     await neis(page)

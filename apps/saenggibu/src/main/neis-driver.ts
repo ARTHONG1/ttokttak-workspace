@@ -1,4 +1,13 @@
 import {
+  NEIS_LOAD_ERROR,
+  NEIS_PORTAL_PICKER,
+  isNeisWorkUrl,
+  isOfficePortal,
+  hasFailedStart,
+  openNeisStart,
+  watchPortalChoice,
+} from '@genoffice/school-transfer/neis-portal'
+import {
   NEIS_DIRECT_UNVERIFIED,
   parseNeisV2,
   validateDirectRecords,
@@ -116,14 +125,7 @@ export function findBrowser(explicit?: string): string | undefined {
 
 /** an HTTPS NEIS work host (not the open-data one): the only place texts are typed into */
 export function isNeisTarget(address: string): boolean {
-  try {
-    const url = new URL(address)
-    if (url.protocol !== 'https:' || url.username || url.password) return false
-    const host = url.hostname.toLowerCase()
-    return host !== 'open.neis.go.kr' && (host === 'neis.go.kr' || host.endsWith('.neis.go.kr'))
-  } catch {
-    return false
-  }
+  return isNeisWorkUrl(address)
 }
 
 function effectiveFrameUrl(frame: Frame): string {
@@ -241,6 +243,7 @@ async function launchBrowser(
   return chromium.launchPersistentContext(options.userDataDir, {
     executablePath,
     headless: false,
+    chromiumSandbox: true,
     viewport: null,
     args: ['--no-first-run', '--no-default-browser-check'],
   })
@@ -324,6 +327,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
     const deadline = Date.now() + timeoutMs
     const timeout = setTimeout(() => controller.abort(TIMEOUT), timeoutMs)
     let browser: ReturnType<typeof observeBrowser> | undefined
+    let stopPortalWatch: (() => void) | undefined
     let lastStage: NeisStage | undefined
     let lastHint: string | undefined
     const stage = (value: NeisStage, hint?: string) => {
@@ -345,7 +349,9 @@ export class PlaywrightNeisDriver implements NeisDriver {
       const context = this.context
       if (!context) return fail(WINDOW_CLOSED)
       browser = observeBrowser(context, () => controller.abort(WINDOW_CLOSED))
-      await this.showNeis(signal)
+      const startPage = await this.showNeis(signal)
+      if (startPage?.url() === NEIS_PORTAL_PICKER)
+        stopPortalWatch = watchPortalChoice(startPage, () => controller.abort(NEIS_LOAD_ERROR))
 
       type Ready = Extract<Awaited<ReturnType<typeof probeNeis>>, { kind: 'ready' }>
       const scan = async () => {
@@ -435,6 +441,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
               signal.throwIfAborted()
               if (!payload) return fail(NEIS_DIRECT_UNVERIFIED)
               this.rememberOrigin(new URL(target.url).origin)
+              stopPortalWatch?.()
               stage('writing')
               const result = await fillNeis(frame, grid, state, payload, {
                 signal,
@@ -455,7 +462,8 @@ export class PlaywrightNeisDriver implements NeisDriver {
         else stage(onNeis ? 'finding-screen' : 'waiting-login')
         await browser.pause(this.options.pollMs ?? 500, signal)
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === NEIS_LOAD_ERROR) return fail(NEIS_LOAD_ERROR)
       if (signal.reason === TIMEOUT) {
         const hint =
           lastHint ??
@@ -470,6 +478,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
           : '브라우저 연결이 끊겼거나 나이스 화면이 바뀌었어요. 화면을 확인해 주세요.',
       )
     } finally {
+      stopPortalWatch?.()
       browser?.dispose()
       clearTimeout(timeout)
       options.signal?.removeEventListener('abort', cancel)
@@ -529,7 +538,9 @@ export class PlaywrightNeisDriver implements NeisDriver {
         }
       }
       return classResult({ ok: false, kind: 'no-class' })
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === NEIS_LOAD_ERROR)
+        return { ok: false, message: NEIS_LOAD_ERROR }
       return {
         ok: false,
         message: '브라우저 연결이 끊겼거나 나이스 화면을 읽지 못했어요. 다시 해 주세요.',
@@ -595,15 +606,21 @@ export class PlaywrightNeisDriver implements NeisDriver {
   }
 
   /** NEIS in the window, in front (the place used last time, or the national portal) */
-  private async showNeis(signal?: AbortSignal): Promise<void> {
+  private async showNeis(signal?: AbortSignal): Promise<Page | undefined> {
     signal?.throwIfAborted()
     const context = this.context
     if (!context) return
-    const url = this.options.neisUrl || this.readSavedOrigin() || 'https://www.neis.go.kr'
-    let page = context.pages().find((p) => isNeisTarget(p.url()))
+    const saved = this.options.neisUrl || this.readSavedOrigin() || ''
+    const url = isNeisWorkUrl(saved) || isOfficePortal(saved) ? saved : NEIS_PORTAL_PICKER
+    const pages = context.pages().filter((p) => !hasFailedStart(p))
+    let page =
+      pages.find((p) => p.frames().some((f) => isNeisTarget(effectiveFrameUrl(f)))) ??
+      pages.find((p) => isOfficePortal(p.url()) || p.url() === NEIS_PORTAL_PICKER)
     if (!page) {
       // the teacher's own browser gets a new tab: their open tabs are left as they are
-      page = TEACHER_CONTEXTS.has(context) ? undefined : context.pages()[0]
+      page = TEACHER_CONTEXTS.has(context)
+        ? undefined
+        : pages.find((p) => p.url() === 'about:blank')
       if (!page) {
         const newPage = context.newPage()
         page = signal
@@ -612,15 +629,8 @@ export class PlaywrightNeisDriver implements NeisDriver {
       }
       signal?.throwIfAborted()
       if (page.url() === 'about:blank') {
-        const navigation = page.goto(url, {
-          timeout: 20_000,
-          waitUntil: signal ? 'commit' : 'domcontentloaded',
-        })
-        if (signal)
-          await this.prepare(
-            navigation.catch(() => undefined),
-            signal,
-          )
+        const navigation = openNeisStart(page, url)
+        if (signal) await this.prepare(navigation, signal)
         else await navigation
       }
     }
@@ -632,6 +642,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
         signal,
       )
     else await foreground
+    return page
   }
 
   async focusSendWindow(): Promise<void> {

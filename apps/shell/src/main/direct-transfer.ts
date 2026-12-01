@@ -1,4 +1,13 @@
 import {
+  NEIS_LOAD_ERROR,
+  NEIS_PORTAL_PICKER,
+  isNeisWorkUrl,
+  isOfficePortal,
+  hasFailedStart,
+  openNeisStart,
+  watchPortalChoice,
+} from '@genoffice/school-transfer/neis-portal'
+import {
   NEIS_DIRECT_UNVERIFIED,
   parseNeisV2,
   validateDirectRecords,
@@ -154,9 +163,7 @@ export function isDirectTarget(feature: DirectFeature, address: string): boolean
     if (url.protocol !== 'https:' || url.username || url.password) return false
     const host = url.hostname.toLowerCase()
     const isNeis = host === 'neis.go.kr' || host.endsWith('.neis.go.kr')
-    return feature === 'neis-record'
-      ? host !== 'open.neis.go.kr' && isNeis
-      : host.endsWith('.go.kr') && !isNeis
+    return feature === 'neis-record' ? isNeisWorkUrl(address) : host.endsWith('.go.kr') && !isNeis
   } catch {
     return false
   }
@@ -164,7 +171,7 @@ export function isDirectTarget(feature: DirectFeature, address: string): boolean
 
 function startOrigin(feature: DirectFeature, address: string): string | null {
   if (isDirectTarget(feature, address)) return new URL(address).origin
-  if (feature !== 'edufine-pumui') return null
+  if (feature === 'neis-record') return isOfficePortal(address) ? new URL(address).origin : null
   try {
     const url = new URL(address)
     if (
@@ -214,6 +221,7 @@ async function launchBrowser(
   return chromium.launchPersistentContext(options.userDataDir, {
     executablePath,
     headless: false,
+    chromiumSandbox: true,
     viewport: null,
     args: ['--no-first-run', '--no-default-browser-check'],
   })
@@ -356,6 +364,7 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
     const signal = options.signal
       ? AbortSignal.any([options.signal, internalCancel.signal])
       : internalCancel.signal
+    let stopPortalWatch: (() => void) | undefined
     let preparingBrowser = true
     try {
       const cancelled = () => signal.aborted
@@ -374,8 +383,7 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
         return cancelResult()
       if (cancelled()) return cancelResult()
       const startUrl =
-        this.getStartOrigin(feature) ||
-        (feature === 'neis-record' ? 'https://www.neis.go.kr' : undefined)
+        this.getStartOrigin(feature) || (feature === 'neis-record' ? NEIS_PORTAL_PICKER : undefined)
       const probeEdufine = async (frame: Frame) => {
         const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(750)])
         const probe = await awaitPreparation(
@@ -389,7 +397,14 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
       const hasTargetPage = async (context: BrowserContext) => {
         const frames = context.pages().flatMap((page) => page.frames())
         const targets = frames.filter((frame) => isDirectTarget(feature, effectiveFrameUrl(frame)))
-        if (feature === 'neis-record') return targets.length > 0
+        if (feature === 'neis-record')
+          return frames.some(
+            (frame) =>
+              !hasFailedStart(frame.page()) &&
+              (isNeisWorkUrl(effectiveFrameUrl(frame)) ||
+                isOfficePortal(effectiveFrameUrl(frame)) ||
+                frame.url() === NEIS_PORTAL_PICKER),
+          )
         const hasPortal = frames.some((frame) => {
           const origin = startOrigin(feature, effectiveFrameUrl(frame))
           return origin && (origin === startUrl || new URL(origin).hostname.endsWith('.eduptl.kr'))
@@ -448,13 +463,22 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
       const context = this.context
       const hasWorkPage = await hasTargetPage(context)
       if (cancelled()) return cancelResult()
+      if (hasWorkPage && feature === 'neis-record') {
+        const picker = context
+          .pages()
+          .find((p) => p.url() === NEIS_PORTAL_PICKER && !hasFailedStart(p))
+        if (picker)
+          stopPortalWatch = watchPortalChoice(picker, () => internalCancel.abort(NEIS_LOAD_ERROR))
+      }
       if (!hasWorkPage) {
         if (!startUrl) return missingEdufineStart()
         // Open a new tab unless the app already owns an empty one.
         const page =
           (TEACHER_CONTEXTS.has(context)
             ? undefined
-            : context.pages().find((page) => page.url() === 'about:blank')) ??
+            : context
+                .pages()
+                .find((page) => !hasFailedStart(page) && page.url() === 'about:blank')) ??
           (await awaitPreparation(context.newPage(), signal, (late) => {
             void late.close().catch(() => undefined)
           }))
@@ -463,12 +487,26 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
         if (page.url() === 'about:blank') {
           try {
             await awaitPreparation(
-              page.goto(startUrl, { timeout: 20_000, waitUntil: 'domcontentloaded' }),
+              feature === 'neis-record'
+                ? openNeisStart(page, startUrl).then(() => true)
+                : page
+                    .goto(startUrl, { timeout: 20_000, waitUntil: 'domcontentloaded' })
+                    .then(() => true),
               signal,
             )
           } catch {
             if (cancelled()) return cancelResult()
+            options.onStage?.('failed')
+            return {
+              ok: false,
+              reason:
+                feature === 'neis-record'
+                  ? NEIS_LOAD_ERROR
+                  : '교육청 업무포털을 불러오지 못했어요. 주소와 연결 상태를 확인해 주세요.',
+            }
           }
+          if (startUrl === NEIS_PORTAL_PICKER && !cancelled())
+            stopPortalWatch = watchPortalChoice(page, () => internalCancel.abort(NEIS_LOAD_ERROR))
         }
         if (cancelled()) return cancelResult()
         if (
@@ -550,10 +588,16 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
           signal,
           timeoutMs: Math.max(0, remaining),
           pollMs: this.options.pollMs ?? 350,
-          onStage: options.onStage,
+          onStage: (stage) =>
+            options.onStage?.(signal.reason === NEIS_LOAD_ERROR ? 'failed' : stage),
         })
-        if (!('frame' in ready)) return { ok: false, reason: ready.reason }
+        if (!('frame' in ready))
+          return {
+            ok: false,
+            reason: signal.reason === NEIS_LOAD_ERROR ? NEIS_LOAD_ERROR : ready.reason,
+          }
         if (cancelled()) return cancelResult()
+        stopPortalWatch?.()
         const readyUrl = effectiveFrameUrl(ready.frame)
         preparingBrowser = true
         if (
@@ -575,7 +619,8 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
             signal,
             timeoutMs: Math.max(0, until - Date.now()),
             pollMs: this.options.pollMs ?? 350,
-            onStage: options.onStage,
+            onStage: (stage) =>
+              options.onStage?.(signal.reason === NEIS_LOAD_ERROR ? 'failed' : stage),
           },
         )
         if (!('frame' in confirmed)) return { ok: false, reason: confirmed.reason }
@@ -625,6 +670,7 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
         reason: '화면 준비 대기 시간이 지났어요. 화면을 확인한 뒤 다시 보내 주세요.',
       }
     } finally {
+      stopPortalWatch?.()
       if (preparingBrowser && signal.aborted && this.context) {
         const context = this.context
         this.context = null

@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./neis-preparation": "./src/NeisPreparation.tsx",
+    "./neis-portal": "./src/neis-portal.ts",
     "./transfer-lock": "./src/transfer-lock.ts"
   },
   "scripts": {
