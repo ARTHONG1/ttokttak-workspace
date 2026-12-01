@@ -135,7 +135,7 @@ export function DirectTransferControls({
           ? next === null
             ? '시작 주소를 삭제했어요.'
             : '시작 주소를 저장했어요.'
-          : 'HTTPS로 시작하는 교육청 업무포털 주소(*.go.kr)를 확인해 주세요.',
+          : 'HTTPS로 시작하는 교육청 업무포털 주소를 확인해 주세요.',
       )
       if (ok) {
         setEditing(false)
@@ -163,7 +163,7 @@ export function DirectTransferControls({
   return (
     <div className="sf-send-note" role="group" aria-label="직접 전송 설정과 진행 상황">
       {feature === 'edufine-pumui' && !origin && !editing && (
-        <p>첫 전송 전에 사용 중인 교육청 K-에듀파인 업무포털 시작 주소를 등록해 주세요.</p>
+        <p>전용 창에서 시작하려면 교육청 업무포털 주소를 등록해 주세요.</p>
       )}
       {editing ? (
         <div className="sf-btn-row">

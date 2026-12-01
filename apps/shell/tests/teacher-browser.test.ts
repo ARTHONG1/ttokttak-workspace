@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { findDirectBrowser } from '../src/main/direct-transfer'
+import { debuggingAddress as saenggibuDebuggingAddress } from '../../saenggibu/src/main/teacher-browser'
 import {
   TEACHER_CONTEXTS,
   connectTeacherBrowser,
@@ -12,6 +13,13 @@ import {
 } from '../src/main/teacher-browser'
 
 describe("the teacher's own browser", () => {
+  it('uses the browser endpoint without an ID when Chrome asks for user approval', () => {
+    const file = '9222\n/devtools/browser\n'
+    const endpoint = 'ws://127.0.0.1:9222/devtools/browser'
+    expect(debuggingAddress(file)).toBe(endpoint)
+    expect(saenggibuDebuggingAddress(file)).toBe(endpoint)
+  })
+
   it('reads the debugging address Chrome writes, and nothing else', () => {
     expect(debuggingAddress('9222\n/devtools/browser/0c1d-2e3f\n')).toBe(
       'ws://127.0.0.1:9222/devtools/browser/0c1d-2e3f',

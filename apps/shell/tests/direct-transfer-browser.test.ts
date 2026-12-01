@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
@@ -137,16 +137,91 @@ describe.skipIf(!browserPath)('직접 전송 실제 Chromium 시험 (학교 서�
   it('K-에듀파인 주소가 없는 첫 요청은 브라우저를 띄우지 않는다', async () => {
     let launches = 0
     const stages: string[] = []
-    const driver = new PlaywrightDirectTransferDriver({ userDataDir: 'unused' }, async () => {
-      launches++
-      return browser.newContext()
-    })
+    const driver = new PlaywrightDirectTransferDriver(
+      { userDataDir: 'unused' },
+      async (_options, allowDedicated) => {
+        if (!allowDedicated) return null
+        launches++
+        return browser.newContext()
+      },
+    )
     expect(
       await driver.send('edufine-pumui', pumui(), { onStage: (s) => stages.push(s) }),
     ).toMatchObject({ ok: false, reason: expect.stringContaining('주소') })
     expect(launches).toBe(0)
     expect(stages).toContain('failed')
   })
+
+  it('저장된 주소가 없어도 이미 열려 있는 K-에듀파인 품의 탭에 입력한다', async () => {
+    const { page } = await setup('https://klef.ice.go.kr/keris_ui/main.do')
+    await edufine(page)
+    const driver = new PlaywrightDirectTransferDriver(
+      { userDataDir: 'unused', waitTimeoutMs: 500, pollMs: 25 },
+      async () => context,
+    )
+    expect(await driver.send('edufine-pumui', pumui())).toMatchObject({ ok: true, written: 1 })
+    expect(await page.evaluate(() => (window as any).edu.dataset('dsPrdlstDtl').rowcount)).toBe(1)
+  })
+
+  it('공식 업무포털 주소로 이동하되 그 주소를 직접 입력 대상으로 쓰지 않는다', async () => {
+    const portal = 'https://ice.eduptl.kr'
+    context = await browser.newContext()
+    await context.route('**/*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<html><body>업무포털</body></html>' }),
+    )
+    const page = await context.newPage()
+    const driver = new PlaywrightDirectTransferDriver(
+      { userDataDir: 'unused', edufineUrl: portal, waitTimeoutMs: 200, pollMs: 25 },
+      async () => context,
+    )
+    expect(driver.getStartOrigin('edufine-pumui')).toBe(portal)
+    expect(isDirectTarget('edufine-pumui', portal)).toBe(false)
+    await driver.send('edufine-pumui', pumui())
+    expect(page.url()).toBe(portal + '/')
+  })
+
+  it('다른 정부 사이트가 열려 있으면 그대로 두고 업무포털을 따로 연다', async () => {
+    const portal = 'https://ice.eduptl.kr'
+    context = await browser.newContext()
+    await context.route('**/*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<html><body>페이지</body></html>' }),
+    )
+    const page = await context.newPage()
+    await page.goto('https://www.moe.go.kr/')
+    await page.evaluate(() => {
+      Object.assign(window, { nexacro: { getApplication: () => ({}) } })
+    })
+    const driver = new PlaywrightDirectTransferDriver(
+      { userDataDir: 'unused', edufineUrl: portal, waitTimeoutMs: 200, pollMs: 25 },
+      async () => context,
+    )
+    await driver.send('edufine-pumui', pumui())
+    expect(context.pages().map((tab) => tab.url())).toEqual([
+      'https://www.moe.go.kr/',
+      portal + '/',
+    ])
+  })
+
+  it('응답하지 않는 다른 탭이 있어도 열린 품의 탭에 입력한다', async () => {
+    const { page: otherTab } = await setup('https://www.moe.go.kr/')
+    const page = await context.newPage()
+    await page.goto('https://klef.ice.go.kr/keris_ui/main.do')
+    await page.addScriptTag({ content: script })
+    await edufine(page)
+    const probe = vi
+      .spyOn(otherTab.mainFrame(), 'evaluate')
+      .mockImplementation(() => new Promise(() => {}))
+    try {
+      const driver = new PlaywrightDirectTransferDriver(
+        { userDataDir: 'unused', waitTimeoutMs: 3_000 },
+        async () => context,
+      )
+      expect(await driver.send('edufine-pumui', pumui())).toMatchObject({ ok: true, written: 1 })
+    } finally {
+      probe.mockRestore()
+    }
+  })
+
   it('동시 전송은 하나만 실행한다', async () => {
     const { page, driver } = await setup('https://sen.neis.go.kr/')
     await neis(page)

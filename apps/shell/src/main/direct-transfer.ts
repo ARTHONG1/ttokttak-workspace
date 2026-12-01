@@ -158,6 +158,22 @@ export function isDirectTarget(feature: DirectFeature, address: string): boolean
   }
 }
 
+function startOrigin(feature: DirectFeature, address: string): string | null {
+  if (isDirectTarget(feature, address)) return new URL(address).origin
+  if (feature !== 'edufine-pumui') return null
+  try {
+    const url = new URL(address)
+    if (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      url.hostname.endsWith('.eduptl.kr')
+    )
+      return url.origin
+  } catch {}
+  return null
+}
+
 function effectiveFrameUrl(frame: Frame): string {
   let cur: Frame | null = frame
   while (cur && (!cur.url() || cur.url() === 'about:blank')) {
@@ -168,15 +184,29 @@ function effectiveFrameUrl(frame: Frame): string {
 
 const PLACES_FILE = 'ttokttak-places.json'
 
-type Launch = (options: DirectTransferOptions) => Promise<BrowserContext>
+type Launch = (
+  options: DirectTransferOptions,
+  allowDedicated: boolean,
+  signal: AbortSignal,
+) => Promise<BrowserContext | null>
 /** the teacher's logged-in Chrome or Edge when it allows remote debugging, else the app's own window */
-async function launchBrowser(options: DirectTransferOptions): Promise<BrowserContext> {
-  const teacher = await connectTeacherBrowser()
-  if (teacher) return teacher
+async function launchBrowser(
+  options: DirectTransferOptions,
+  allowDedicated: boolean,
+  signal: AbortSignal,
+): Promise<BrowserContext | null> {
+  const teacher = await awaitPreparation(
+    connectTeacherBrowser(undefined, signal),
+    signal,
+    (late) => void late?.close().catch(() => undefined),
+  )
+  signal.throwIfAborted()
+  if (teacher || !allowDedicated) return teacher
   const executablePath = findDirectBrowser(options.executablePath)
   if (!executablePath) throw new Error('Chrome 또는 Edge를 설치한 뒤 다시 보내 주세요.')
   mkdirSync(options.userDataDir, { recursive: true, mode: 0o700 })
   const { chromium } = await import('playwright-core')
+  signal.throwIfAborted()
   return chromium.launchPersistentContext(options.userDataDir, {
     executablePath,
     headless: false,
@@ -251,7 +281,7 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
     try {
       const raw = JSON.parse(readFileSync(join(this.options.userDataDir, PLACES_FILE), 'utf8'))
       const candidate = typeof raw?.[feature] === 'string' ? raw[feature] : undefined
-      return candidate && isDirectTarget(feature, candidate) ? new URL(candidate).origin : undefined
+      return candidate ? (startOrigin(feature, candidate) ?? undefined) : undefined
     } catch {
       return undefined
     }
@@ -259,14 +289,12 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
 
   getStartOrigin(feature: DirectFeature): string | null {
     const configured = feature === 'edufine-pumui' ? this.options.edufineUrl : this.options.neisUrl
-    return (
-      this.readSavedOrigin(feature) ??
-      (configured && isDirectTarget(feature, configured) ? new URL(configured).origin : null)
-    )
+    return this.readSavedOrigin(feature) ?? (configured ? startOrigin(feature, configured) : null)
   }
 
   setStartOrigin(feature: DirectFeature, address: string | null): boolean {
-    if (address !== null && !isDirectTarget(feature, address)) return false
+    const origin = address === null ? null : startOrigin(feature, address)
+    if (address !== null && origin === null) return false
     try {
       mkdirSync(this.options.userDataDir, { recursive: true, mode: 0o700 })
       const file = join(this.options.userDataDir, PLACES_FILE)
@@ -274,8 +302,8 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
       try {
         stored = JSON.parse(readFileSync(file, 'utf8')) ?? {}
       } catch {}
-      if (address === null) delete stored[feature]
-      else stored[feature] = new URL(address).origin
+      if (origin === null) delete stored[feature]
+      else stored[feature] = origin
       writeFileSync(file, JSON.stringify(stored), { mode: 0o600 })
       return true
     } catch {
@@ -285,6 +313,7 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
 
   private rememberOrigin(feature: DirectFeature, address: string): void {
     if (!isDirectTarget(feature, address) || !existsSync(this.options.userDataDir)) return
+    if (feature === 'edufine-pumui' && this.getStartOrigin(feature)) return
     try {
       const file = join(this.options.userDataDir, PLACES_FILE)
       let stored: Record<string, string> = {}
@@ -343,30 +372,50 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
       const startUrl =
         this.getStartOrigin(feature) ||
         (feature === 'neis-record' ? 'https://www.neis.go.kr' : undefined)
-      const hasTargetPage = (context: BrowserContext) =>
-        context
-          .pages()
-          .some((page) =>
-            page.frames().some((frame) => isDirectTarget(feature, effectiveFrameUrl(frame))),
-          )
-      if (!startUrl && (!this.context || !hasTargetPage(this.context))) {
+      const probeEdufine = async (frame: Frame) => {
+        const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(750)])
+        const probe = await awaitPreparation(
+          frame
+            .evaluate(edufineProbe, { map: DEFAULT_SCREEN_MAP, tryOpenMenu: false })
+            .catch(() => null),
+          probeSignal,
+        )
+        return probe ?? { state: 'no-app' as const }
+      }
+      const hasTargetPage = async (context: BrowserContext) => {
+        const frames = context.pages().flatMap((page) => page.frames())
+        const targets = frames.filter((frame) => isDirectTarget(feature, effectiveFrameUrl(frame)))
+        if (feature === 'neis-record') return targets.length > 0
+        const hasPortal = frames.some((frame) => {
+          const origin = startOrigin(feature, effectiveFrameUrl(frame))
+          return origin && (origin === startUrl || new URL(origin).hostname.endsWith('.eduptl.kr'))
+        })
+        if (hasPortal) return true
+        const probes = await Promise.all(targets.map(probeEdufine))
+        return probes.some((probe) => probe.state !== 'no-app')
+      }
+      const missingEdufineStart = (): DriverResult => {
         options.onStage?.('failed')
         return {
           ok: false,
           reason:
-            'K-에듀파인 업무포털 시작 주소를 먼저 등록해 주세요. HTTPS로 시작하는 교육청 주소가 필요해요.',
+            '연결한 브라우저에 K-에듀파인 탭이 없어요. 로그인한 탭을 열고 브라우저 연결을 허용하거나, 전용 창에서 시작할 업무포털 주소를 등록해 주세요.',
         }
       }
       options.onStage?.('browser-opening')
       if (!this.context) {
         try {
-          const launch = this.launch(this.options)
-          const launched = await awaitPreparation(launch, signal)
-          if (!launched) {
-            this.trackCleanup(launch.then((late) => late.close()))
+          const launch = this.launch(this.options, Boolean(startUrl), signal)
+          const opened = await awaitPreparation(
+            launch.then((context) => ({ context })),
+            signal,
+          )
+          if (!opened) {
+            this.trackCleanup(launch.then((late) => late?.close()))
             return cancelResult()
           }
-          this.context = launched
+          if (!opened.context) return missingEdufineStart()
+          this.context = opened.context
         } catch (err) {
           if (cancelled()) return cancelResult()
           const msg = String((err as Error)?.message ?? err)
@@ -393,16 +442,21 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
 
       if (cancelled()) return cancelResult()
       const context = this.context
-      if (!hasTargetPage(context)) {
-        // the teacher's own browser gets a new tab: their open tabs are left as they are
+      const hasWorkPage = await hasTargetPage(context)
+      if (cancelled()) return cancelResult()
+      if (!hasWorkPage) {
+        if (!startUrl) return missingEdufineStart()
+        // Open a new tab unless the app already owns an empty one.
         const page =
-          (TEACHER_CONTEXTS.has(context) ? undefined : context.pages()[0]) ??
+          (TEACHER_CONTEXTS.has(context)
+            ? undefined
+            : context.pages().find((page) => page.url() === 'about:blank')) ??
           (await awaitPreparation(context.newPage(), signal, (late) => {
             void late.close().catch(() => undefined)
           }))
         if (!page) return cancelResult()
         if (cancelled()) return cancelResult()
-        if (page.url() === 'about:blank' && startUrl && isDirectTarget(feature, startUrl)) {
+        if (page.url() === 'about:blank') {
           try {
             await awaitPreparation(
               page.goto(startUrl, { timeout: 20_000, waitUntil: 'domcontentloaded' }),
@@ -432,38 +486,33 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
         allowMenu: boolean,
       ): Promise<ReadyFrame[]> => {
         const found: ReadyFrame[] = []
-        for (const page of context.pages()) {
-          for (const frame of page.frames()) {
+        const frames = context.pages().flatMap((page) => page.frames())
+        const targets = frames.filter((frame) => isDirectTarget(feature, effectiveFrameUrl(frame)))
+        if (feature === 'neis-record') {
+          for (const frame of targets) {
             if (!isActive()) return []
-            const url = effectiveFrameUrl(frame)
-            if (!isDirectTarget(feature, url)) continue
-            if (feature === 'neis-record') {
-              const selection = await frame.evaluate(readSelection).catch(() => null)
-              if (!isActive()) return []
-              if (selection?.ok) found.push({ frame })
-              else if (selection && (selection.hasGrid || selection.kind !== 'none')) {
-                found.push({
-                  frame,
-                  stage: 'waiting-selection',
-                  ...(selection.kind === 'multi-row'
-                    ? {
-                        reason:
-                          '나이스 표에서 여러 학생 줄이 선택돼 있어요. 한 줄만 선택해 주세요.',
-                      }
-                    : selection.kind === 'ambiguous-grid'
-                      ? { reason: '선택된 나이스 표가 여러 개예요. 하나만 선택해 주세요.' }
-                      : {}),
-                })
-              }
-              continue
-            }
-            const probe = await frame
-              .evaluate(edufineProbe, {
-                map: DEFAULT_SCREEN_MAP,
-                tryOpenMenu: false,
+            const selection = await frame.evaluate(readSelection).catch(() => null)
+            if (!isActive()) return []
+            if (selection?.ok) found.push({ frame })
+            else if (selection && (selection.hasGrid || selection.kind !== 'none')) {
+              found.push({
+                frame,
+                stage: 'waiting-selection',
+                ...(selection.kind === 'multi-row'
+                  ? {
+                      reason: '나이스 표에서 여러 학생 줄이 선택돼 있어요. 한 줄만 선택해 주세요.',
+                    }
+                  : selection.kind === 'ambiguous-grid'
+                    ? { reason: '선택된 나이스 표가 여러 개예요. 하나만 선택해 주세요.' }
+                    : {}),
               })
-              .catch(() => ({ state: 'no-app' as const }))
-            if (!isActive()) return []
+            }
+          }
+        } else {
+          const probes = await Promise.all(targets.map(probeEdufine))
+          if (!isActive()) return []
+          for (const [index, frame] of targets.entries()) {
+            const probe = probes[index]
             if (probe.state === 'no-app') continue
             if (probe.state === 'pumui') {
               found.push({

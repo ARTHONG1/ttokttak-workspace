@@ -17,9 +17,10 @@ submit an approval, or send undocumented HTTP requests.
    allowed, other programs on the PC can control that browser too; turn it off
    there when you no longer send. Without it the app opens its own browser as
    described below.
-2. Install Chrome or Edge. For a first K-Edufine transfer, register the HTTPS
-   address of your education office's work portal in the proposal screen.
-   Press the transfer button once to open the dedicated browser.
+2. Install Chrome or Edge. You can send to an open K-Edufine tab without
+   registering an address. To start in the dedicated browser, register the HTTPS
+   address of your education office's work portal in the proposal screen and
+   press the transfer button once.
 3. In that window, navigate to the education office's work portal, sign in and
    complete certificate authentication yourself. Existing personal-browser
    sessions are not imported.
@@ -39,6 +40,7 @@ URLs can be provided through `TTOKTTAK_NEIS_URL` and
 browser, only its HTTPS origin (without paths or query tokens) is remembered for
 future launches. The driver writes only to HTTPS NEIS work hosts (excluding the
 open-data host) and HTTPS `*.go.kr` frames that host a live Nexacro K-Edufine app.
+An HTTPS `*.eduptl.kr` work portal can be used as a starting address.
 
 ## Failure behavior
 

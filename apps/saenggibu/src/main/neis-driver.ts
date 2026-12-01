@@ -216,15 +216,23 @@ function observeBrowser(context: BrowserContext, abort: () => void) {
   }
 }
 
-type Launch = (options: NeisDriverOptions) => Promise<BrowserContext>
+type Launch = (options: NeisDriverOptions, signal?: AbortSignal) => Promise<BrowserContext>
 /** the teacher's logged-in Chrome or Edge when it allows remote debugging, else the app's own window */
-async function launchBrowser(options: NeisDriverOptions): Promise<BrowserContext> {
-  const teacher = await connectTeacherBrowser()
+async function launchBrowser(
+  options: NeisDriverOptions,
+  signal?: AbortSignal,
+): Promise<BrowserContext> {
+  const connection = connectTeacherBrowser(undefined, signal)
+  const teacher = signal
+    ? await interruptible(connection, signal, (late) => late?.close())
+    : await connection
+  signal?.throwIfAborted()
   if (teacher) return teacher
   const executablePath = findBrowser(options.executablePath)
   if (!executablePath) throw new Error('Chrome 또는 Edge를 설치한 뒤 다시 보내 주세요.')
   mkdirSync(options.userDataDir, { recursive: true, mode: 0o700 })
   const { chromium } = await import('playwright-core')
+  signal?.throwIfAborted()
   return chromium.launchPersistentContext(options.userDataDir, {
     executablePath,
     headless: false,
@@ -553,7 +561,7 @@ export class PlaywrightNeisDriver implements NeisDriver {
   private async launchContext(signal?: AbortSignal): Promise<OpenResult> {
     let context: BrowserContext
     try {
-      context = await this.launch(this.options)
+      context = await this.launch(this.options, signal)
     } catch (err) {
       const msg = String((err as Error)?.message ?? err)
       if (/SingletonLock|ProcessSingleton|profile.*in use|already in use/i.test(msg)) {

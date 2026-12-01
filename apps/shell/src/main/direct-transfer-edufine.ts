@@ -23,6 +23,7 @@ export function edufineProbe({ map, tryOpenMenu }: EdufineProbeInput): EdufinePr
   }
   if (!app) return { state: 'no-app' }
   const frame = path(app, map.workFramePath)
+  if (typeof frame?.getActiveFrame !== 'function') return { state: 'no-app' }
   const form = path(frame?.getActiveFrame?.(), map.workFormPath)
   const p = map.pumui
   const ds = path(form, p.grid)?.getBindDataset?.()

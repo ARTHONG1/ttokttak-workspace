@@ -36,10 +36,13 @@ export function teacherBrowserFolders(
   return [join(home, '.config', 'google-chrome'), join(home, '.config', 'microsoft-edge')]
 }
 
-/** the debugging address in a DevToolsActivePort file ("9222\n/devtools/browser/<id>"), or null */
+/** Chrome can write the browser endpoint with or without an ID in approval mode. */
 export function debuggingAddress(file: string): string | null {
   const [port, path] = file.split(/\r?\n/)
-  return /^\d{2,5}$/.test(port ?? '') && /^\/devtools\/browser\/[\w-]+$/.test(path ?? '')
+  return /^\d{1,5}$/.test(port ?? '') &&
+    Number(port) > 0 &&
+    Number(port) <= 65535 &&
+    /^\/devtools\/browser(?:\/[\w-]+)?$/.test(path ?? '')
     ? 'ws://127.0.0.1:' + port + path
     : null
 }
@@ -50,9 +53,11 @@ export function debuggingAddress(file: string): string | null {
  */
 export async function connectTeacherBrowser(
   folders: readonly string[] = teacherBrowserFolders(),
+  signal?: AbortSignal,
 ): Promise<BrowserContext | null> {
   const { chromium } = await import('playwright-core')
   for (const folder of folders) {
+    if (signal?.aborted) return null
     let address: string | null
     try {
       address = debuggingAddress(readFileSync(join(folder, 'DevToolsActivePort'), 'utf8'))
@@ -62,9 +67,9 @@ export async function connectTeacherBrowser(
     if (!address) continue
     try {
       // Chrome may ask the teacher to allow the connection: there is time to answer
-      const browser = await chromium.connectOverCDP(address, { timeout: 60_000 })
+      const browser = await chromium.connectOverCDP(address, { timeout: 60_000, noDefaults: true })
       const context = browser.contexts()[0]
-      if (!context) {
+      if (!context || signal?.aborted) {
         await browser.close()
         continue
       }
