@@ -205,7 +205,7 @@ export function DirectTransferControls({
         ))}
       {sending && progress && (
         <p role="status">
-          {STAGE_TEXT[progress.stage]} · {Math.floor(elapsed / 1000)}초
+          {progress.hint || STAGE_TEXT[progress.stage]} · {Math.floor(elapsed / 1000)}초
           <button
             type="button"
             className="sf-secondary sf-sm"

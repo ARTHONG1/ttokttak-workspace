@@ -234,3 +234,47 @@ export function validateDirectRecords(
 }
 
 export * from './neis-v2'
+
+export type RecordDestination =
+  | { screen: 'behavior' | 'career' | 'club' | 'autonomy' | 'autonomy-club' }
+  | { screen: 'semester' | 'subject'; subject: string }
+
+export function parseRecordDestination(mode: string, raw: unknown): RecordDestination | null {
+  if (!raw || typeof raw !== 'object' || !('screen' in raw)) return null
+  const screen = raw.screen
+  if (mode === 'behavior' && screen === 'behavior') return { screen }
+  if (
+    mode === 'activity' &&
+    (screen === 'career' ||
+      screen === 'club' ||
+      screen === 'autonomy' ||
+      screen === 'autonomy-club')
+  )
+    return { screen }
+  if (
+    mode === 'subject' &&
+    (screen === 'semester' || screen === 'subject') &&
+    'subject' in raw &&
+    typeof raw.subject === 'string' &&
+    raw.subject.trim() &&
+    raw.subject.length <= 200
+  )
+    return { screen, subject: raw.subject.trim() }
+  return null
+}
+
+export function makeRecordDestination(mode: string, school: string, area: string, subject: string) {
+  if (mode === 'behavior') return { screen: 'behavior' } as const
+  if (!['elementary', 'middle', 'high'].includes(school)) return null
+  if (
+    mode === 'activity' &&
+    !(
+      school === 'elementary' ? ['career', 'autonomy-club'] : ['career', 'club', 'autonomy']
+    ).includes(area)
+  )
+    return null
+  return parseRecordDestination(mode, {
+    screen: mode === 'activity' ? area : school === 'elementary' ? 'semester' : 'subject',
+    subject,
+  })
+}

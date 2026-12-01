@@ -1,3 +1,4 @@
+import { sendAtDestination } from '@genoffice/school-transfer/neis-navigation'
 import {
   NEIS_LOAD_ERROR,
   NEIS_PORTAL_PICKER,
@@ -10,6 +11,7 @@ import {
 import {
   NEIS_DIRECT_UNVERIFIED,
   parseNeisV2,
+  makeRecordDestination,
   validateDirectRecords,
   type NeisV2,
 } from '@genoffice/school-transfer'
@@ -66,6 +68,13 @@ export async function neisRequest(
       createdAt: new Date().toISOString(),
       mode: identity.record === 'elementary-subject' ? 'subject' : identity.record,
       title: identity.item,
+      destination:
+        makeRecordDestination(
+          identity.record === 'elementary-subject' ? 'subject' : identity.record,
+          identity.schoolLevel,
+          identity.item,
+          identity.item,
+        ) ?? undefined,
       students: students.map(({ name, text }) => ({ name, text })),
     }
   }
@@ -353,6 +362,17 @@ export class PlaywrightNeisDriver implements NeisDriver {
       if (startPage?.url() === NEIS_PORTAL_PICKER)
         stopPortalWatch = watchPortalChoice(startPage, () => controller.abort(NEIS_LOAD_ERROR))
 
+      if (payload?.destination) {
+        const result = await sendAtDestination(context, payload, payload.destination, {
+          signal,
+          deadline,
+          onStage: stage,
+          pollMs: this.options.pollMs,
+        })
+        if (!result.ok) return fail(result.reason)
+        stage('done')
+        return result
+      }
       type Ready = Extract<Awaited<ReturnType<typeof probeNeis>>, { kind: 'ready' }>
       const scan = async () => {
         signal.throwIfAborted()

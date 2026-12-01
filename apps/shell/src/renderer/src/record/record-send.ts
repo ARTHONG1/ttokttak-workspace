@@ -1,3 +1,4 @@
+import { makeRecordDestination } from '@genoffice/school-transfer'
 /**
  * 생기부 → 나이스: turns the students' texts into a 생기부 꾸러미 and hands it on. The desktop
  * app holds it for the 똑딱작업실 extension (which takes it through native messaging) and
@@ -10,7 +11,14 @@ import {
   type RecordPackage,
 } from '@genoffice/ttokttak-extension/record'
 import { sendWorkToExtension, type ExtensionRuntime } from '../work-send'
-import { byteLimit, neisBytes, sessionTitle, type RecordMode, type Work } from './record-core'
+import {
+  byteLimit,
+  neisBytes,
+  subjectOf,
+  sessionTitle,
+  type RecordMode,
+  type Work,
+} from './record-core'
 
 /** this task's id in the 똑딱작업실 extension */
 export const NEIS_RECORD = 'neis-record'
@@ -25,12 +33,19 @@ export function recordPackageFromWork(
   work: Work,
   now: Date = new Date(),
 ): RecordPackage {
-  return buildRecordPackage({
+  const pkg = buildRecordPackage({
     mode,
     title: sessionTitle(mode, work),
     students: work.students.map((s) => ({ name: s.name, text: s.result })),
     now,
   })
+  const destination = makeRecordDestination(
+    mode,
+    work.info.schoolLevel,
+    work.info.area,
+    subjectOf(work.info),
+  )
+  return destination ? { ...pkg, destination } : pkg
 }
 
 /** why this work cannot be sent yet, or null */
@@ -39,6 +54,10 @@ export function recordSendProblem(mode: RecordMode, work: Work): string | null {
   if (writtenCount(pkg.students) === 0) {
     return '나이스로 보낼 글이 없어요. 먼저 글을 만들어 주세요.'
   }
+  if (!pkg.destination)
+    return mode === 'activity'
+      ? '학교급과 창체 영역을 골라 주세요.'
+      : '학교급과 과목을 골라 주세요.'
   // 초등 창체 has no cap
   const limit = byteLimit(mode, work.info)
   const over =

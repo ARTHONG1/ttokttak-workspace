@@ -671,3 +671,61 @@ describe.skipIf(!browserPath)('나이스로 보내기 실제 Chromium 시험 (�
     expect(await page.evaluate(() => (window as any).grid.texts())).toEqual(['', ''])
   })
 })
+
+describe.skipIf(!browserPath)('업무별 자동 이동', () => {
+  it.each([
+    ['behavior', 'behavior', '행동특성및종합의견', '행동특성 및 종합의견'],
+    ['subject', 'semester', '학기말종합의견', '학기말종합의견'],
+    ['subject', 'subject', '과목별세부능력및특기사항', '세부능력 및 특기사항'],
+    ['activity', 'career', '진로활동관리', '특기사항'],
+    ['activity', 'club', '동아리활동관리', '특기사항'],
+    ['activity', 'autonomy', '자율·자치활동관리', '특기사항'],
+    ['activity', 'autonomy-club', '자율·자치활동관리', '특기사항'],
+  ] as const)('%s %s 메뉴에서 해당 열에만 입력한다', async (mode, screen, title, heading) => {
+    const { page, driver } = await setup('https://sen.neis.go.kr/', 4000)
+    await page.evaluate(
+      ({ mode, title, heading }) => {
+        const w = window as any
+        const button = (label: string, callback: () => void) => {
+          const el = document.createElement('button')
+          el.textContent = label
+          el.onclick = callback
+          document.body.append(el)
+          return el
+        }
+        button(title, () => {
+          document.body.replaceChildren()
+          const h = document.createElement('h2')
+          h.textContent = title
+          document.body.append(h)
+          const showQuery = () =>
+            button('조회', () => {
+              w.grid = w.fixture.mountFakeNeis(document, [{ name: '김하늘' }, { name: '이바다' }], {
+                heading,
+              })
+            })
+          if (mode === 'subject') {
+            const select = document.createElement('select')
+            select.add(new Option('과학'))
+            document.body.append(select)
+            showQuery()
+          } else {
+            const tab = button('학생부자료기록', () => {
+              tab.setAttribute('aria-selected', 'true')
+              showQuery()
+            })
+            tab.setAttribute('role', 'tab')
+          }
+        })
+      },
+      { mode, title, heading },
+    )
+    const destination =
+      screen === 'semester' || screen === 'subject' ? { screen, subject: '과학' } : { screen }
+    expect(await driver.send({ ...record(), mode, destination })).toMatchObject({
+      ok: true,
+      written: 2,
+    })
+    expect(await page.evaluate(() => (window as any).grid.texts())).toEqual(['관찰함.', '탐구함.'])
+  })
+})

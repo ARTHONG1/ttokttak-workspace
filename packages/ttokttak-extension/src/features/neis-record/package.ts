@@ -1,3 +1,4 @@
+import { parseRecordDestination, type RecordDestination } from '@genoffice/school-transfer'
 /**
  * 생기부 꾸러미: one class's 교과 세특 or 행발 that 똑딱작업실 (web app, desktop app) hands to
  * the 똑딱작업실 extension, which types it into the NEIS grid row by row. The same JSON
@@ -38,6 +39,7 @@ export interface RecordPackage {
   mode: RecordMode
   title: string
   students: RecordStudent[]
+  destination?: RecordDestination
 }
 
 export type ParsedRecord =
@@ -103,7 +105,10 @@ export function parseRecordPackage(text: string, now: Date = new Date()): Parsed
   const made = Date.parse(createdAt)
   if (!Number.isFinite(made)) return fail(NOT_OURS)
   const title = typeof p.title === 'string' ? p.title.trim() : ''
+  const destination = parseRecordDestination(p.mode, p.destination)
+  if (p.destination !== undefined && !destination) return fail('전송할 기록 항목을 확인해 주세요.')
   const pkg: RecordPackage = {
+    ...(destination ? { destination } : {}),
     kind: RECORD_KIND,
     version: RECORD_VERSION,
     createdAt,

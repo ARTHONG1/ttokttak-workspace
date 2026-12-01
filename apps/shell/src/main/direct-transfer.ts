@@ -1,3 +1,4 @@
+import { sendAtDestination } from '@genoffice/school-transfer/neis-navigation'
 import {
   NEIS_LOAD_ERROR,
   NEIS_PORTAL_PICKER,
@@ -10,6 +11,7 @@ import {
 import {
   NEIS_DIRECT_UNVERIFIED,
   parseNeisV2,
+  makeRecordDestination,
   validateDirectRecords,
   type NeisV2,
 } from '@genoffice/school-transfer'
@@ -40,7 +42,7 @@ export type DriverResult =
   | { ok: false; reason: string }
 export interface DirectSendOptions {
   signal?: AbortSignal
-  onStage?: (stage: DirectTransferStage) => void
+  onStage?: (stage: DirectTransferStage, hint?: string) => void
 }
 export interface DirectTransferDriver {
   send(
@@ -75,6 +77,13 @@ export async function directTransferRequest(
         createdAt: new Date().toISOString(),
         mode: identity.record === 'elementary-subject' ? 'subject' : identity.record,
         title: identity.item,
+        destination:
+          makeRecordDestination(
+            identity.record === 'elementary-subject' ? 'subject' : identity.record,
+            identity.schoolLevel,
+            identity.item,
+            identity.item,
+          ) ?? undefined,
         students: students.map(({ name, text }) => ({ name, text })),
       }
     }
@@ -523,6 +532,16 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
       // Remember only its origin when they arrive, never a path or credential.
       const menuOpened = new WeakSet<Frame>()
       const until = Date.now() + (this.options.waitTimeoutMs ?? 600_000)
+      if (feature === 'neis-record' && payload && 'destination' in payload && payload.destination) {
+        const result = await sendAtDestination(context, payload, payload.destination, {
+          signal,
+          deadline: until,
+          onStage: options.onStage,
+          pollMs: this.options.pollMs,
+        })
+        options.onStage?.(result.ok ? 'done' : signal.aborted ? 'cancelled' : 'failed')
+        return result
+      }
       const inspect = async (
         isActive: () => boolean,
         allowMenu: boolean,

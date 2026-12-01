@@ -20,7 +20,7 @@ const student = (name: string, result: string): Student => ({
 const work = (students: Student[]): Work => ({
   length: 'medium',
   instructions: '',
-  info: { ...emptyInfo(), subject: '과학' },
+  info: { ...emptyInfo(), schoolLevel: 'elementary', subject: '과학' },
   students,
 })
 

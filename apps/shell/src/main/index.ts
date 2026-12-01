@@ -5813,19 +5813,25 @@ function registerHomeIpc(): void {
       directTransferControllers.set(trackingId, controller)
       const started = Date.now()
       let lastStage: import('../shared/direct-transfer-api').DirectTransferStage | undefined
-      const sendStage = (stage: import('../shared/direct-transfer-api').DirectTransferStage) => {
+      let lastHint: string | undefined
+      const sendStage = (
+        stage: import('../shared/direct-transfer-api').DirectTransferStage,
+        hint?: string,
+      ) => {
         if (
           !id ||
-          stage === lastStage ||
+          (stage === lastStage && hint === lastHint) ||
           directTransferControllers.get(trackingId) !== controller ||
           !canDirectTransfer(event)
         )
           return
         lastStage = stage
+        lastHint = hint
         event.sender.send(HOME_CHANNELS.directTransferProgress, {
           requestId: id,
           feature,
           stage,
+          hint,
           elapsedMs: Date.now() - started,
         })
       }

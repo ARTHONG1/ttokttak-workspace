@@ -13,6 +13,7 @@ export interface DirectTransferProgress {
   requestId: string
   feature: DirectFeature
   stage: DirectTransferStage
+  hint?: string
   elapsedMs: number
 }
 export type DirectTransferResult =
