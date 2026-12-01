@@ -70,7 +70,7 @@ test('품의서 생성 checks the amounts against the cart and asks again before
     await address.fill('https://example.org/')
     await page.getByRole('button', { name: '주소 저장' }).click()
     await expect(
-      page.getByText('HTTPS로 시작하는 교육청 업무포털 주소(*.go.kr)를 확인해 주세요.'),
+      page.getByText('HTTPS로 시작하는 교육청 업무포털 주소를 확인해 주세요.', { exact: true }),
     ).toBeVisible()
     await address.fill('https://fixture.go.kr/portal')
     await page.getByRole('button', { name: '주소 저장' }).click()
