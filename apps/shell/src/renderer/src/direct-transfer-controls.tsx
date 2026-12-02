@@ -148,9 +148,11 @@ export function DirectTransferControls({
   const copyDiagnostic = async () => {
     const current = view.current
     const diagnostic = {
+      appVersion: progress?.appVersion,
       feature,
       stage: progress?.stage ?? 'failed',
       elapsedMs: elapsed,
+      events: progress?.events ?? [],
     }
     try {
       await navigator.clipboard.writeText(JSON.stringify(diagnostic, null, 2))

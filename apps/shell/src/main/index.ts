@@ -5814,13 +5814,20 @@ function registerHomeIpc(): void {
       const started = Date.now()
       let lastStage: import('../shared/direct-transfer-api').DirectTransferStage | undefined
       let lastHint: string | undefined
+      const events: import('../shared/direct-transfer-api').DirectTransferEvent[] = []
       const sendStage = (
         stage: import('../shared/direct-transfer-api').DirectTransferStage,
         hint?: string,
+        step?: import('../shared/direct-transfer-api').DirectTransferEvent,
       ) => {
+        if (step) {
+          events.push(step)
+          // the latest 60 steps are enough to tell where the way stopped
+          if (events.length > 60) events.shift()
+        }
         if (
           !id ||
-          (stage === lastStage && hint === lastHint) ||
+          (stage === lastStage && hint === lastHint && !step) ||
           directTransferControllers.get(trackingId) !== controller ||
           !canDirectTransfer(event)
         )
@@ -5833,6 +5840,8 @@ function registerHomeIpc(): void {
           stage,
           hint,
           elapsedMs: Date.now() - started,
+          appVersion: app.getVersion(),
+          events: [...events],
         })
       }
       try {

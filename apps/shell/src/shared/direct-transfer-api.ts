@@ -15,6 +15,21 @@ export interface DirectTransferProgress {
   stage: DirectTransferStage
   hint?: string
   elapsedMs: number
+  appVersion?: string
+  /** the steps taken toward the input screen, for 진단 복사 (labels and counts only) */
+  events?: DirectTransferEvent[]
+}
+/**
+ * One step toward the input screen: which browser was used, a menu pressed, whether the
+ * expected screen followed. Never an account, a student, record text or page content.
+ */
+export interface DirectTransferEvent {
+  step: string
+  outcome: string
+  candidateCount?: number
+  clickAttempted?: boolean
+  method?: string
+  atMs: number
 }
 export type DirectTransferResult =
   | {

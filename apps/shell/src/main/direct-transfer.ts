@@ -28,6 +28,7 @@ import { DEFAULT_SCREEN_MAP } from '@genoffice/ttokttak-extension/screen-map'
 import { UNIT_ALIASES } from '@genoffice/ttokttak-extension/units'
 import type {
   DirectFeature,
+  DirectTransferEvent,
   DirectTransferResult,
   DirectTransferStage,
 } from '../shared/direct-transfer-api'
@@ -42,7 +43,7 @@ export type DriverResult =
   | { ok: false; reason: string }
 export interface DirectSendOptions {
   signal?: AbortSignal
-  onStage?: (stage: DirectTransferStage, hint?: string) => void
+  onStage?: (stage: DirectTransferStage, hint?: string, event?: DirectTransferEvent) => void
 }
 export interface DirectTransferDriver {
   send(
@@ -530,8 +531,21 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
       preparingBrowser = false
       // A new teacher can navigate to the school's portal while this request waits.
       // Remember only its origin when they arrive, never a path or credential.
-      const menuOpened = new WeakSet<Frame>()
+      // 품의등록 menu calls per K-에듀파인 frame: a call counts only once the screen follows
+      const menuOpened = new WeakMap<Frame, { at: number; tries: number }>()
+      let pumuiArrived = false
+      const navStarted = Date.now()
+      const navEvent = (event: Omit<DirectTransferEvent, 'atMs'>) =>
+        options.onStage?.('finding-screen', undefined, {
+          ...event,
+          atMs: Date.now() - navStarted,
+        })
       const until = Date.now() + (this.options.waitTimeoutMs ?? 600_000)
+      options.onStage?.('finding-screen', undefined, {
+        step: TEACHER_CONTEXTS.has(context) ? '연결한 기존 브라우저' : '앱 전용 창',
+        outcome: 'connected',
+        atMs: 0,
+      })
       if (feature === 'neis-record' && payload && 'destination' in payload && payload.destination) {
         const result = await sendAtDestination(context, payload, payload.destination, {
           signal,
@@ -576,6 +590,10 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
             const probe = probes[index]
             if (probe.state === 'no-app') continue
             if (probe.state === 'pumui') {
+              if (!pumuiArrived) {
+                pumuiArrived = true
+                navEvent({ step: '품의등록', outcome: 'arrived' })
+              }
               found.push({
                 frame,
                 ...(probe.ready ? {} : { stage: 'waiting-selection' as const }),
@@ -588,7 +606,15 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
         const candidate = found.length === 1 ? found[0] : undefined
         if (allowMenu && candidate?.stage === 'finding-screen' && isActive()) {
           const frame = candidate.frame
-          if (!menuOpened.has(frame) && isDirectTarget(feature, effectiveFrameUrl(frame))) {
+          const opened = menuOpened.get(frame)
+          const retry = opened && opened.tries < 3 && Date.now() - opened.at >= 8_000
+          if ((!opened || retry) && isDirectTarget(feature, effectiveFrameUrl(frame))) {
+            if (opened)
+              navEvent({
+                step: '품의등록',
+                outcome: 'expected-screen-not-seen',
+                clickAttempted: true,
+              })
             const opening = await frame
               .evaluate(edufineProbe, {
                 map: DEFAULT_SCREEN_MAP,
@@ -596,7 +622,11 @@ export class PlaywrightDirectTransferDriver implements DirectTransferDriver {
               })
               .catch(() => null)
             if (!isActive()) return []
-            if (opening?.state === 'other-screen' && opening.openedMenu) menuOpened.add(frame)
+            if (opening?.state === 'other-screen' && opening.openedMenu) {
+              const tries = (opened?.tries ?? 0) + 1
+              menuOpened.set(frame, { at: Date.now(), tries })
+              navEvent({ step: '품의등록', outcome: 'clicked', clickAttempted: true })
+            }
           }
         }
         return found
