@@ -2,6 +2,7 @@ import type { BrowserContext, Frame } from 'playwright-core'
 import type { RecordDestination } from './index'
 import { isNeisWorkUrl } from './neis-portal'
 import { probeNeis, pinNeis, fillNeis } from './neis-fill'
+import { surveyNeisScreen } from './neis-survey'
 
 interface Route {
   path: string[][]
@@ -298,10 +299,13 @@ export interface NavigationEvent {
     | 'gave-up'
     | 'ambiguous'
     | 'arrived'
+    | 'survey'
   candidateCount?: number
   clickAttempted?: boolean
   /** mouse: a real (trusted) click; events: the mouse events dispatched on the element */
   method?: 'mouse' | 'events' | 'failed'
+  /** 화면 조사 (surveyNeisScreen) of every NEIS frame, as JSON */
+  detail?: string
   atMs: number
 }
 
@@ -369,6 +373,7 @@ export async function sendAtDestination(
   const failedTries = new Map<string, number>()
   const gaveUp = new Set<string>()
   let lastAmbiguous = ''
+  let surveyed = false
   const report = (event: Omit<NavigationEvent, 'atMs'>) =>
     onStage?.('finding-screen', hint, { ...event, atMs: Date.now() - started })
   report({ step: destination.screen + ' ' + route.titles[0], outcome: 'started' })
@@ -494,6 +499,23 @@ export async function sendAtDestination(
       }
 
       const onScreen = states.some((s) => s.result?.onScreen)
+      // once the way stalls, record what the menus really look like for the next fix
+      if (!surveyed && (gaveUp.size > 0 || (!onScreen && Date.now() - started > 20_000))) {
+        surveyed = true
+        const labels = [...new Set([...route.path.flat(), ...route.tabs])]
+        const surveys = await readUntil(
+          Promise.all(
+            frames.map((frame) => frame.evaluate(surveyNeisScreen, labels).catch(() => null)),
+          ),
+          signal,
+          deadline,
+        )
+        report({
+          step: '화면 조사',
+          outcome: 'survey',
+          detail: JSON.stringify(surveys.filter(Boolean)).slice(0, 40_000),
+        })
+      }
       hint =
         (stuck && next
           ? next.result!.action!.label +

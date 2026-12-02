@@ -29,6 +29,8 @@ export interface DirectTransferEvent {
   candidateCount?: number
   clickAttempted?: boolean
   method?: string
+  /** 화면 조사 as JSON: menu labels, element kinds and screen-engine control names only */
+  detail?: string
   atMs: number
 }
 export type DirectTransferResult =
