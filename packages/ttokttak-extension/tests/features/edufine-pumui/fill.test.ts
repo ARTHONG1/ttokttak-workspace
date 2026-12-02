@@ -161,7 +161,7 @@ describe('applyFill', () => {
   })
 })
 
-describe('automatic 품의 input', () => {
+describe('protected 품의 input', () => {
   it('reads readiness without adding a row before the user selects the budget', () => {
     const { fake, form } = setup({ budgetSelected: false })
     expect(probePumui(form, map).state).toBe('waiting')

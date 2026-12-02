@@ -16,7 +16,7 @@ import { buildRecordPackage } from '../src/features/neis-record/package'
 
 /**
  * 생기부 나이스 입력 (task id neis-record) against a stand-in NEIS grid: the 똑딱 button on
- * the NEIS page, automatic input after an explicit web send, and the manual paste flow. It never presses NEIS's save.
+ * the NEIS page, a web send shown in the panel and filled with one press, and the manual paste flow. It never presses NEIS's save.
  */
 const HERE = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = join(HERE, 'dist')
@@ -124,15 +124,16 @@ async function previewPastedWork(neis: Page) {
 }
 
 for (const mode of ['subject', 'behavior', 'activity'] as const) {
-  test(`one web send picks the first ${mode} student row by itself and confirms every write`, async () => {
+  test(`a web send shows the ${mode} work; one press picks the first row and fills`, async () => {
     const neis = await openNeis('?mode=' + mode)
     const { page: sender, reply } = await sendFromWebApp(
       JSON.stringify({ ...JSON.parse(workText), mode }),
     )
     expect(reply).toMatchObject({ ok: true, moved: 'focused' })
     const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
+    await expect(panel.getByRole('heading', { name: '과학 세특 · 3명' })).toBeVisible()
+    await panel.getByRole('button', { name: '나이스에 채우기' }).click()
     await expect(panel.getByRole('heading', { name: '채웠어요' })).toBeVisible()
-    await expect(panel.getByText('3명의 입력값을 나이스 표에서 확인했어요.')).toBeVisible()
     expect(await texts(neis)).toEqual(expectedTexts)
     expect(await neis.evaluate(() => (window as any).__saved ?? 0)).toBe(0)
     expect(
@@ -148,18 +149,14 @@ for (const mode of ['subject', 'behavior', 'activity'] as const) {
   })
 }
 
-test('cancelling the wait leaves zero writes after row selection and offers a manual preview', async () => {
+test('a web send writes nothing until 나이스에 채우기 is pressed', async () => {
   const neis = await openNeis('?filled=1')
   const { page: sender } = await sendFromWebApp(workText)
   const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
-  await panel.getByRole('button', { name: '자동 입력 취소' }).click()
-  await expect(panel.getByRole('heading', { name: '자동 입력을 취소했어요' })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: '과학 세특 · 3명' })).toBeVisible()
   await row(neis, 0).click()
-  // Let more than two readiness polls pass after a newly eligible selection.
   await neis.waitForTimeout(1_800)
   expect(await texts(neis)).toEqual(['지난 학기 글.', '', '', ''])
-  await neis.getByRole('button', { name: '똑딱', exact: true }).click()
-  await expect(panel.getByRole('heading', { name: '과학 세특 · 3명' })).toBeVisible()
   await panel.getByLabel('새 글로 바꾸기').check()
   await panel.getByRole('button', { name: '나이스에 채우기' }).click()
   await expect(panel.getByRole('heading', { name: '채웠어요' })).toBeVisible()
@@ -214,8 +211,8 @@ test('the first send survives login without a remembered NEIS address', async ()
   await expect(neis.getByRole('button', { name: '똑딱', exact: true })).toHaveCount(0)
   await neis.getByRole('button', { name: '로그인' }).click()
   const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
-  await expect(panel.getByRole('heading', { name: '자동 입력 대기 중' })).toBeVisible()
-  await row(neis, 0).click()
+  await expect(panel.getByRole('heading', { name: '과학 세특 · 3명' })).toBeVisible()
+  await panel.getByRole('button', { name: '나이스에 채우기' }).click()
   await expect(panel.getByRole('heading', { name: '채웠어요' })).toBeVisible()
   expect(await texts(neis)).toEqual(expectedTexts)
   await neis.close()

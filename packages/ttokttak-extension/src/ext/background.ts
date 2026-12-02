@@ -12,26 +12,13 @@ import { featureInfo } from '../core/registry'
 import { parsePumuiPackage } from '../features/edufine-pumui/package'
 import { parseRecordPackage } from '../features/neis-record/package'
 import { DEFAULT_SCREEN_MAP, parseScreenMap, type ScreenMap } from '../sites/edufine/screen-map'
-import { isNeisHost } from '../sites/neis/grid'
-import {
-  PAGE_REQUESTS,
-  POPUP_REQUESTS,
-  type CandidateReply,
-  type CandidateState,
-  type Moved,
-  type NativeReply,
-  type TransferStatus,
-} from './messages'
+import { PAGE_REQUESTS, POPUP_REQUESTS, type Moved, type NativeReply } from './messages'
 
 /** how old the stored 화면 이름표 may get before the next page asks for a fresh one */
 const MAP_REFRESH_MS = 12 * 3_600_000
 /** after a send opens or brings K-에듀파인 forward, its page opens the 똑딱 panel by itself
  * when K-에듀파인 is ready within this time (a login can come first) */
 const AUTO_OPEN_MS = 15 * 60_000
-const TRANSFER_MS = 10 * 60_000
-const CANDIDATE_TTL_MS = 3_000
-const CANDIDATE_SETTLE_MS = 900
-const OWNER_LEASE_MS = 8_000
 
 type Sender = {
   url?: string
@@ -39,10 +26,6 @@ type Sender = {
   documentLifecycle?: string
   tab?: { id?: number; openerTabId?: number }
 }
-type Owner = NonNullable<NonNullable<InboxEntry['automatic']>['owner']>
-type Candidate = { state: CandidateState; seen: number; since: number; tabId: number }
-const candidates = new Map<string, Map<string, Candidate>>()
-
 // Chrome storage has no compare-and-swap. Funnel inbox checks and writes through one queue.
 let inboxQueue = Promise.resolve()
 function withInbox<T>(run: () => Promise<T>): Promise<T> {
@@ -108,138 +91,6 @@ async function inbox(task: string): Promise<InboxEntry | null> {
     await keep(task, entry)
   }
   return entry
-}
-
-function activeTransfer(entry: InboxEntry | null): InboxEntry['automatic'] {
-  const automatic = entry?.automatic
-  const now = Date.now()
-  return automatic &&
-    automatic.until > now &&
-    (!automatic.owner || automatic.owner.leaseUntil > now)
-    ? automatic
-    : undefined
-}
-
-async function disarm(task: string, entry: InboxEntry): Promise<void> {
-  if (entry.requestId) candidates.delete(entry.requestId)
-  delete entry.automatic
-  await keep(task, entry)
-}
-
-function transferOwner(
-  task: string,
-  sender: Sender,
-  automatic: NonNullable<InboxEntry['automatic']>,
-): Omit<Owner, 'leaseUntil'> | null {
-  const tabId = sender.tab?.id
-  if (tabId === undefined || tabId === automatic.sourceTabId || !sender.documentId) return null
-  if (sender.documentLifecycle && sender.documentLifecycle !== 'active') return null
-  if (
-    automatic.tabId !== undefined &&
-    tabId !== automatic.tabId &&
-    sender.tab?.openerTabId !== automatic.tabId
-  )
-    return null
-  const place = placeOf(sender.url)
-  if (!place) return null
-  const host = new URL(place.origin).hostname
-  const allowed =
-    (__DEV__ && host === '127.0.0.1') ||
-    (featureInfo(task)?.site === 'neis'
-      ? isNeisHost(host)
-      : host.startsWith('klef.') || /^\/keris_ui(?:\/|$)/i.test(place.path))
-  return allowed ? { tabId, documentId: sender.documentId } : null
-}
-
-async function transferMessage(
-  type: string,
-  task: string,
-  payload: { id?: unknown; state?: unknown; success?: unknown },
-  sender: Sender,
-): Promise<TransferStatus | CandidateReply | { ok: boolean; leaseUntil?: number } | null> {
-  const entry = await inbox(task)
-  const automatic = activeTransfer(entry)
-  const id = entry?.requestId
-  const owner = automatic && transferOwner(task, sender, automatic)
-  const popup = fromPopup(sender)
-  const owns =
-    owner &&
-    automatic?.owner?.documentId === owner.documentId &&
-    automatic.owner.tabId === owner.tabId
-  if (type === 'transfer:status') {
-    if (!id || !automatic || (!owner && !popup)) return null
-    const status: TransferStatus = { id, until: automatic.until, writing: !!automatic.owner }
-    if (owner && !automatic.owner && task === 'neis-record') {
-      const record = parseRecordPackage(entry.text)
-      if (record.ok)
-        status.record = { mode: record.pkg.mode, firstName: record.pkg.students[0].name }
-    }
-    return status
-  }
-  const current = entry && id && payload.id === id && automatic
-  if (type === 'transfer:renew') {
-    if (!current || !owns || !automatic.owner || automatic.owner.cancelled) return { ok: false }
-    automatic.owner.leaseUntil = Math.min(automatic.until, Date.now() + OWNER_LEASE_MS)
-    await keep(task, entry)
-    return { ok: true, leaseUntil: automatic.owner.leaseUntil }
-  }
-  if (type === 'transfer:cancel' || type === 'transfer:end') {
-    const permitted =
-      type === 'transfer:end' ? owns : owns || (!automatic?.owner && (popup || owner))
-    if (!current || !permitted) return { ok: false }
-    if (type === 'transfer:end' && payload.success === true && !automatic?.owner?.cancelled) {
-      candidates.delete(id)
-      await chrome.storage.local.remove(inboxKey(task))
-    } else if (type === 'transfer:cancel' && automatic?.owner) {
-      // Keep the writing lock until the owner exits its guarded loop and reports the result.
-      automatic.owner.cancelled = true
-      await keep(task, entry)
-      return { ok: true }
-    } else {
-      await disarm(task, entry)
-    }
-    return { ok: true }
-  }
-  if (!current || !owner || automatic.owner) return { state: 'inactive' }
-  const state = payload.state
-  if (
-    state !== 'absent' &&
-    state !== 'menu' &&
-    state !== 'waiting' &&
-    state !== 'blocked' &&
-    state !== 'ready'
-  )
-    return { state: 'inactive' }
-  const now = Date.now()
-  const tabs = candidates.get(id) ?? new Map<string, Candidate>()
-  candidates.set(id, tabs)
-  for (const [doc, candidate] of tabs) if (now - candidate.seen > CANDIDATE_TTL_MS) tabs.delete(doc)
-  const previous = tabs.get(owner.documentId)
-  if (state === 'absent') tabs.delete(owner.documentId)
-  else
-    tabs.set(owner.documentId, {
-      state,
-      seen: now,
-      since: previous?.state === state ? previous.since : now,
-      tabId: owner.tabId,
-    })
-  const screens = [...tabs.values()].filter((candidate) => candidate.state !== 'menu')
-  if (screens.length > 1 || screens.some((candidate) => candidate.state === 'blocked'))
-    return { state: 'ambiguous' }
-  if (
-    state === 'absent' ||
-    !previous ||
-    now - previous.since < CANDIDATE_SETTLE_MS ||
-    previous.state !== state
-  )
-    return { state: 'waiting' }
-  if (state === 'menu' && tabs.size === 1) return { state: 'menu' }
-  if (state !== 'ready') return { state: 'waiting' }
-  const leaseUntil = Math.min(automatic.until, now + OWNER_LEASE_MS)
-  automatic.owner = { ...owner, leaseUntil }
-  await keep(task, entry)
-  candidates.delete(id)
-  return { state: 'claimed', text: entry.text, leaseUntil }
 }
 
 async function placeFor(site: SiteId): Promise<Place | null> {
@@ -425,10 +276,7 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
     case 'inbox:peek': {
       const task = taskOf(payload?.feature)
       if (!task) return null
-      return withInbox(async () => {
-        const entry = await inbox(task)
-        return activeTransfer(entry) && !fromPopup(sender) ? null : entry
-      })
+      return withInbox(() => inbox(task))
     }
     case 'inbox:current':
     case 'inbox:clear': {
@@ -436,18 +284,10 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
       if (!task || typeof payload.id !== 'string') return { ok: false }
       return withInbox(async () => {
         const entry = await inbox(task)
-        const ok = entry?.requestId === payload.id && !activeTransfer(entry)
+        const ok = entry?.requestId === payload.id
         if (ok && msg.type === 'inbox:clear') await chrome.storage.local.remove(inboxKey(task))
         return { ok }
       })
-    }
-    case 'transfer:status':
-    case 'transfer:candidate':
-    case 'transfer:cancel':
-    case 'transfer:renew':
-    case 'transfer:end': {
-      const task = taskOf(payload.feature)
-      return task ? withInbox(() => transferMessage(msg.type, task, payload, sender)) : null
     }
     case 'work:take-desktop': {
       // 똑딱작업실 hands work over once (its queue drops it), so it is kept here like work
@@ -457,11 +297,7 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
       const task = taskOf(payload?.feature)
       if (!task) return { ok: false, state: 'off', reason: UNKNOWN_TASK }
       const before = await withInbox(() => inbox(task))
-      if (before) {
-        return activeTransfer(before)
-          ? { ok: false, state: 'busy' }
-          : { ok: true, text: before.text, requestId: before.requestId }
-      }
+      if (before) return { ok: true, text: before.text, requestId: before.requestId }
       const reply = await native({ type: 'take', feature: task })
       if (!reply.ok || !reply.text || !CHECKS[task](reply.text).ok)
         return reply.ok ? { ok: true } : reply
@@ -507,41 +343,15 @@ async function handleExternal(
     const text = String(msg.text ?? '')
     const checked = CHECKS[task](text)
     if (!checked.ok) return { ok: false, reason: checked.reason }
-    return withInbox(async () => {
-      const previous = await inbox(task)
-      const active = activeTransfer(previous)
-      if (active?.owner) {
-        return { ok: false, reason: '이 업무를 입력 중이에요. 업무 화면에서 결과를 확인해 주세요.' }
-      }
-      const site = featureInfo(task)!.site
-      const same = previous?.text === text && active
-      if (same && active.tabId !== undefined) {
-        const tab = await chrome.tabs.get(active.tabId).catch(() => undefined)
-        if (tab) {
-          await chrome.tabs.update(tab.id, { active: true })
-          await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined)
-          return { ok: true, moved: 'focused' }
-        }
-      }
-      if (previous?.requestId) candidates.delete(previous.requestId)
-      const route = await goToSite(site, sender.tab?.id, false).catch(() => ({
-        moved: 'unknown' as const,
-        tabId: undefined,
-      }))
-      const now = Date.now()
-      await keep(task, {
-        text,
-        from: 'web',
-        receivedAt: now,
-        requestId: same ? previous.requestId : crypto.randomUUID(),
-        automatic: {
-          until: same ? active.until : now + TRANSFER_MS,
-          tabId: route.tabId,
-          sourceTabId: sender.tab?.id,
-        },
-      })
-      return { ok: true, moved: route.moved }
-    })
+    // Kept before the move: the site's panel opens on the move and shows this work. The
+    // teacher fills it there with one press; nothing is typed until then.
+    await withInbox(() =>
+      keep(task, { text, from: 'web', receivedAt: Date.now(), requestId: crypto.randomUUID() }),
+    )
+    const route = await goToSite(featureInfo(task)!.site, sender.tab?.id, false, task).catch(
+      () => ({ moved: 'unknown' as const }),
+    )
+    return { ok: true, moved: route.moved }
   }
   // the desktop app's /go page (edufine:go from /edufine/go): the app holds the work, the
   // panel takes it from there
@@ -589,17 +399,3 @@ chrome.runtime.onInstalled.addListener(() => {
   void refreshMap()
 })
 chrome.runtime.onStartup.addListener(() => void refreshMapIfStale())
-chrome.tabs.onRemoved.addListener((tabId: number) => {
-  void withInbox(async () => {
-    for (const task of Object.keys(CHECKS)) {
-      const entry = await inbox(task)
-      const automatic = entry?.automatic
-      if (entry && automatic && (automatic.tabId === tabId || automatic.owner?.tabId === tabId)) {
-        await disarm(task, entry)
-      }
-    }
-    for (const group of candidates.values()) {
-      for (const [doc, candidate] of group) if (candidate.tabId === tabId) group.delete(doc)
-    }
-  }).catch(() => undefined)
-})

@@ -1,13 +1,13 @@
 /**
  * 생기부 나이스 입력 in the 똑딱 panel: takes the class's 세특 or 행발 waiting from the web app
- * or 똑딱작업실 and shows it. The teacher opens the NEIS entry screen and clicks the first
- * student's row; one press of [나이스에 채우기] then types every student's text into the
- * grid's right-end cell, row after row. It stops rather than write into the wrong row and
- * goes on from where it stopped. It never saves anything in NEIS.
+ * or 똑딱작업실 and shows it. The teacher opens the NEIS entry screen; one press of
+ * [나이스에 채우기] picks the first student's row (by the name shown in the grid) and types
+ * every student's text into the grid's right-end cell, row after row. It stops rather than
+ * write into the wrong row and goes on from where it stopped. It never saves anything in NEIS.
  */
 import type { FeatureContext } from '../../core/feature'
 import { h } from '../../ext/page-ui'
-import { gridSurvey, selectedRow } from '../../sites/neis/grid'
+import { gridSurvey, pressStudentRow, selectedRow, selectedRowHasName } from '../../sites/neis/grid'
 import { fillGrid, type FillOptions, type FillResult } from './fill'
 import {
   NEIS_BYTE_LIMIT,
@@ -216,7 +216,7 @@ async function preview(ctx: FeatureContext, text: string, source: Source): Promi
       { class: 'note' },
       '나이스에서 ' +
         SCREEN_NAME[pkg.mode] +
-        ' 입력 화면을 열고, 표에서 1번째 학생 줄을 누른 뒤 [나이스에 채우기]를 눌러 주세요. 각 줄의 맨 오른쪽 칸에 차례로 넣어요.',
+        ' 입력 화면을 연 뒤 [나이스에 채우기]를 눌러 주세요. 1번째 학생 줄을 찾아 고르고, 각 줄의 맨 오른쪽 칸에 차례로 넣어요.',
     ),
     h(
       'p',
@@ -300,6 +300,16 @@ async function run(
     )
   const target = pkg.students[options.from]
   const targetName = options.from + 1 + '번째 학생' + (target?.name ? '(' + target.name + ')' : '')
+  // the starting student's row, picked for the teacher when the grid shows the name once
+  if (
+    target?.name &&
+    !selectedRowHasName(document, target.name) &&
+    pressStudentRow(document, target.name)
+  ) {
+    step('학생 줄 고르기 ' + (options.from + 1))
+    await wait(400)
+    if (!panel.isOpen() || panel.shown !== previewShown) return
+  }
   if (!selectedRow(document)) {
     step('선택된 줄 없음')
     panel.show(

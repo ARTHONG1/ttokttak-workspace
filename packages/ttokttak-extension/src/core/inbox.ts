@@ -10,12 +10,6 @@ export interface InboxEntry {
   from: 'web' | 'desktop'
   receivedAt: number
   requestId?: string
-  automatic?: {
-    until: number
-    sourceTabId?: number
-    tabId?: number
-    owner?: { tabId: number; documentId: string; leaseUntil: number; cancelled?: boolean }
-  }
 }
 
 export const INBOX_MAX_MS = 24 * 3_600_000
@@ -38,7 +32,6 @@ function readEntry(entry: unknown): InboxEntry | null {
     from: e.from,
     receivedAt: e.receivedAt,
     ...(typeof e.requestId === 'string' ? { requestId: e.requestId } : {}),
-    ...(e.requestId && e.from === 'web' && e.automatic ? { automatic: e.automatic } : {}),
   }
 }
 

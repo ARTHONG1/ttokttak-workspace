@@ -385,32 +385,26 @@ test('the /go page asks for an extension update for a task it does not know', as
   await go.close()
 })
 
-test('from another K-에듀파인 screen, 똑딱 opens 품의등록 by itself and shows the 품의', async () => {
+test('from another K-에듀파인 screen, 똑딱 asks for 품의등록 and opens no menu', async () => {
   const page = await openEdufine('?screen=other')
   await page.getByRole('button', { name: '똑딱', exact: true }).click()
-  await page.getByText('복사했거나 파일로 받은 품의 넣기').click()
-  await page.getByLabel('품의 붙여 넣기').fill(pkgText)
-  await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible()
-  await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '품의등록 화면을 열어 주세요' })).toBeVisible()
   const opened = await page.evaluate(() =>
     (window as any).__fake.writes
       .filter((w: { op: string }) => w.op === 'openMenu')
       .map((w: { target: string }) => w.target),
   )
-  expect(opened).toEqual(['A00FAA0104001001'])
+  expect(opened).toEqual([])
   await page.close()
 })
 
-test('a send from the web app lands on 품의등록 even when another screen was in front', async () => {
+test('a send from the web app with another screen in front asks for 품의등록', async () => {
   for (const p of context.pages()) if (p.url().includes('fake-edufine')) await p.close()
   const page = await openEdufine('?screen=other')
   expect(await sendFromWebApp()).toEqual({ ok: true, moved: 'focused' })
-  await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '품의등록 화면을 열어 주세요' })).toBeVisible({
     timeout: 15_000,
   })
-  await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible()
   await page.close()
 })
 

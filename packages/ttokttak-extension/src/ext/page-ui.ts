@@ -67,7 +67,7 @@ export interface Panel {
   root: ShadowRoot
 }
 
-export function mountPanel(onOpen: () => void, onClose?: () => boolean): Panel {
+export function mountPanel(onOpen: () => void): Panel {
   const host = h('div', { id: 'ttok-edufine-host' })
   const root = host.attachShadow({ mode: 'open' })
   root.append(h('style', {}, STYLE))
@@ -109,7 +109,7 @@ export function mountPanel(onOpen: () => void, onClose?: () => boolean): Panel {
             type: 'button',
             'aria-label': '닫기',
             onclick: () => {
-              if (!onClose?.()) panel.hidden = true
+              panel.hidden = true
             },
           },
           '×',

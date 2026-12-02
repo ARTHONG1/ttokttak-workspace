@@ -43,6 +43,35 @@ export function selectedRowHasName(doc: Document, name: string): boolean {
   return !want || otherCells(doc).some((cell) => cell.includes(want))
 }
 
+/**
+ * Picks a student's row as a teacher does, with a press on the cell that shows the name.
+ * Only when exactly one visible cell of the page's grids shows exactly that name; false
+ * otherwise, and the teacher picks the row by hand.
+ */
+export function pressStudentRow(doc: Document, name: string): boolean {
+  const want = squash(name)
+  if (!want) return false
+  const cells = Array.from(doc.querySelectorAll<HTMLElement>('.cl-grid-row ' + ROW_CELL)).filter(
+    (cell) => cell.getClientRects().length > 0 && squash(cell.textContent) === want,
+  )
+  if (cells.length !== 1) return false
+  const cell = cells[0]
+  const box = cell.getBoundingClientRect()
+  const at = {
+    bubbles: true,
+    cancelable: true,
+    view: doc.defaultView,
+    clientX: box.x + box.width / 2,
+    clientY: box.y + box.height / 2,
+  }
+  cell.dispatchEvent(new PointerEvent('pointerdown', at))
+  cell.dispatchEvent(new MouseEvent('mousedown', at))
+  cell.dispatchEvent(new PointerEvent('pointerup', at))
+  cell.dispatchEvent(new MouseEvent('mouseup', at))
+  cell.dispatchEvent(new MouseEvent('click', at))
+  return true
+}
+
 /** what tells the selected student's row from another's */
 export function selectionMark(doc: Document): string {
   const row = selectedRow(doc)

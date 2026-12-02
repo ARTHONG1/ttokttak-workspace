@@ -61,7 +61,7 @@ export type SendOutcome =
 
 const TAKE_HINT = 'K-에듀파인 품의등록 화면 오른쪽 아래 [똑딱]을 누르면 바로 보여요'
 const CHECK_AND_FILL =
-  '품의등록 화면에서 예산 줄과 물품·용역 구분을 고르면 자동으로 채워요. 저장은 확인한 뒤 직접 눌러 주세요.'
+  '품의등록 화면에서 예산 줄과 물품·용역 구분을 고른 뒤, [똑딱] 창의 [K-에듀파인에 채우기]를 누르세요. 저장은 확인한 뒤 직접 눌러 주세요.'
 
 /** what the extension did with the browser after it took the 품의 (0.3.0+; older ones say nothing) */
 function movedMessage(moved: unknown): string {
