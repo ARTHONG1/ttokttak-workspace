@@ -11,11 +11,10 @@ import { featuresOf } from '../core/registry'
 import { applyFill, planFill, probePumui } from '../features/edufine-pumui/fill'
 import { edufinePumui } from '../features/edufine-pumui/index'
 import { parsePumuiPackage } from '../features/edufine-pumui/package'
-import { fillProtectedGrid, probeRecord } from '../features/neis-record/automatic'
+import { fillProtectedGrid, probeRecord, selectFirstRow } from '../features/neis-record/automatic'
 import { neisRecord } from '../features/neis-record/index'
 import { parseRecordPackage } from '../features/neis-record/package'
-import { openMenu } from '../sites/edufine/menu'
-import { findWorkForm, type WorkForm } from '../sites/edufine/screen'
+import { findWorkForm } from '../sites/edufine/screen'
 import type { ScreenMap } from '../sites/edufine/screen-map'
 import { FAKE_NEIS_MARK, isNeisHost } from '../sites/neis/grid'
 import { watchAutomaticTransfer } from './automatic-transfer'
@@ -59,17 +58,10 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 function automaticPumui(): Parameters<typeof watchAutomaticTransfer>[2] {
   let map: ScreenMap | undefined
   let loading = false
-  let menuRequest: string | undefined
-  let menuForms = new WeakSet<WorkForm>()
-  let menuWithoutForm = false
-  return (status) => {
+  // The teacher opens the 품의등록 screen; the extension does not move between screens.
+  return () => {
     const nx = localNexacro()
     if (!nx) return { state: 'absent' }
-    if (status.id !== menuRequest) {
-      menuForms = new WeakSet()
-      menuWithoutForm = false
-      menuRequest = status.id
-    }
     if (!map) {
       if (!loading) {
         loading = true
@@ -86,18 +78,6 @@ function automaticPumui(): Parameters<typeof watchAutomaticTransfer>[2] {
     const screenMap = map
     const form = findWorkForm(nx, screenMap)
     const target = probePumui(form, screenMap)
-    if (target.state === 'menu')
-      return {
-        state: 'menu',
-        openMenu: () => {
-          if (localNexacro() !== nx || findWorkForm(nx, screenMap) !== form) return
-          if (form ? menuForms.has(form) : menuWithoutForm) return
-          if (openMenu(nx, screenMap, screenMap.menu?.pumuiMenuId) !== 'not-ready') {
-            if (form) menuForms.add(form)
-            else menuWithoutForm = true
-          }
-        },
-      }
     if (target.state !== 'ready') return target
     return {
       state: 'ready',
@@ -142,9 +122,21 @@ function automaticPumui(): Parameters<typeof watchAutomaticTransfer>[2] {
 }
 
 function automaticRecord(): Parameters<typeof watchAutomaticTransfer>[2] {
-  return ({ record }) => {
+  // the first student's row is pressed for the teacher a few times at most, a moment apart
+  let pressed = { id: '', at: 0, times: 0 }
+  return ({ id, record }) => {
     if (!record) return { state: 'absent' }
-    const probe = probeRecord(document, record.mode, record.firstName)
+    let probe = probeRecord(document, record.mode, record.firstName)
+    if (pressed.id !== id) pressed = { id, at: 0, times: 0 }
+    if (
+      probe.state === 'waiting' &&
+      pressed.times < 3 &&
+      Date.now() - pressed.at > 2_000 &&
+      selectFirstRow(document, record.mode, record.firstName)
+    ) {
+      pressed = { id, at: Date.now(), times: pressed.times + 1 }
+      probe = probeRecord(document, record.mode, record.firstName)
+    }
     if (probe.state !== 'ready') return probe
     return {
       state: 'ready',

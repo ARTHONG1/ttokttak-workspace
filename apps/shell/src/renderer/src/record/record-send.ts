@@ -89,7 +89,7 @@ export type RecordSendOutcome =
   | { ok: false; route: 'direct' | 'none'; message: string }
 
 const HOW_TO_FILL =
-  '나이스 입력 화면의 표에서 첫 학생 줄을 누른 뒤, [똑딱] 창의 [나이스에 채우기]를 누르세요.'
+  '보낸 업무의 나이스 입력 화면을 열면 첫 학생 줄을 찾아 자동으로 채워요. 저장은 확인한 뒤 직접 눌러 주세요.'
 const TAKE_HINT = '나이스 화면 오른쪽 아래 [똑딱]을 누르면 보낸 내용이 보여요.'
 
 export const NO_RECORD_EXTENSION =

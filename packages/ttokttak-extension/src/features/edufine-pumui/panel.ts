@@ -1,13 +1,12 @@
 /**
  * 에듀파인 품의 in the 똑딱 panel: takes the 품의 waiting from the web app or 똑딱작업실 and
- * shows it; one press of [K-에듀파인에 채우기] fills the 품의등록 screen. It opens the
- * 품의등록 screen by itself and goes on by itself once a budget line is picked. A paste and
- * a file stay folded away. It never saves or submits anything in K-에듀파인.
+ * shows it; one press of [K-에듀파인에 채우기] fills the 품의등록 screen the teacher opened.
+ * It goes on by itself once a budget line is picked. A paste and a file stay folded away.
+ * It never moves between screens, and never saves or submits anything in K-에듀파인.
  */
 import type { FeatureContext } from '../../core/feature'
 import { edufineMap, nexacro } from '../../ext/edufine'
 import { h, won, type Panel } from '../../ext/page-ui'
-import { openMenu } from '../../sites/edufine/menu'
 import { detectScreen, findWorkForm } from '../../sites/edufine/screen'
 import type { ScreenMap } from '../../sites/edufine/screen-map'
 import { applyFill, budgetMark, planFill } from './fill'
@@ -44,38 +43,13 @@ const isPumuiScreen = (map: ScreenMap): boolean => {
   return !!form && detectScreen(form, map).kind === 'pumui'
 }
 
-/**
- * On another K-에듀파인 screen (or right after login), open the 품의등록 menu with
- * K-에듀파인's own menu function and wait for the screen; false when it does not come.
- */
-async function onPumuiScreen(ctx: FeatureContext, map: ScreenMap): Promise<boolean> {
-  if (isPumuiScreen(map)) return true
-  ctx.panel.show(
-    h('h2', {}, '품의등록 화면을 여는 중…'),
-    h('p', { class: 'sub' }, 'K-에듀파인 메뉴에서 품의등록을 열고 있어요.'),
-  )
-  const until = Date.now() + 20_000
-  let opened = false
-  while (Date.now() < until) {
-    if (!opened) {
-      const r = openMenu(nexacro(), map, map.menu?.pumuiMenuId)
-      if (r === 'unavailable') break
-      opened = r === 'opened'
-      if (opened) ctx.step('품의등록 메뉴 열기')
-    }
-    await new Promise((r) => setTimeout(r, 500))
-    if (isPumuiScreen(map)) return true
-  }
-  return isPumuiScreen(map)
-}
-
 /** the task: find the waiting 품의 and show it, or say what to do first */
 export async function openPumui(ctx: FeatureContext, work: string | null): Promise<void> {
   stopWatch()
   const { panel, step } = ctx
   step('에듀파인 품의')
   const map = await edufineMap()
-  if (!(await onPumuiScreen(ctx, map))) {
+  if (!isPumuiScreen(map)) {
     step('업무 화면 없음')
     panel.show(
       h('h2', {}, '품의등록 화면을 열어 주세요'),

@@ -3,6 +3,7 @@ import {
   commitProtectedEditor,
   nextRow,
   openEditor,
+  ROW_CELL,
   rowCells,
   SELECTED_ROW,
   textCell,
@@ -14,10 +15,11 @@ const GRID = '.cl-grid, [role="grid"]'
 const HEADER = '.cl-grid-header-cell, [role="columnheader"]'
 const compact = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, '')
 const columnNames: Record<RecordMode, RegExp> = {
-  subject: /^(세특|세부능력및특기사항)$/,
+  // 교과 세특, and 초등 평어 (학기말 종합의견) which is sent as a subject record too
+  subject: /^(세특|(과목별)?세부능력및특기사항|[12]?학기말종합의견)$/,
   behavior: /^행동특성(및|과)?종합의견$/,
   activity:
-    /^(창의적체험활동(별)?특기사항|(?:자율(?:·자치)?|자치|동아리|진로|봉사)활동특기사항|특기사항\((?:자율(?:·자치)?|자치|동아리|진로|봉사)활동\))$/,
+    /^(창의적체험활동(별)?특기사항|(?:(?:자율(?:·자치)?|자치|동아리|진로|봉사)활동(?:및)?)+특기사항|특기사항\((?:자율(?:·자치)?|자치|동아리|진로|봉사)활동\))$/,
 }
 
 function visible(element: Element): boolean {
@@ -81,6 +83,35 @@ export function probeRecord(doc: Document, mode: RecordMode, name: string): Prob
 }
 
 type Outcome = { ok: true; written: number } | { ok: false; written: number; reason: string }
+
+/**
+ * On the entry screen, picks the first student's row as a teacher does: a press on the cell
+ * that shows the name. Only when exactly one grid has the entry column and exactly one of its
+ * visible cells shows that name; the row is then checked again by probeRecord before writing.
+ */
+export function selectFirstRow(doc: Document, mode: RecordMode, name: string): boolean {
+  const grids = Array.from(doc.querySelectorAll(GRID)).filter((grid) => modeColumn(grid, mode))
+  if (grids.length !== 1 || !compact(name)) return false
+  const cells = Array.from(
+    grids[0].querySelectorAll<HTMLElement>('.cl-grid-row ' + ROW_CELL),
+  ).filter((cell) => visible(cell) && compact(cell.textContent) === compact(name))
+  if (cells.length !== 1) return false
+  const cell = cells[0]
+  const box = cell.getBoundingClientRect()
+  const at = {
+    bubbles: true,
+    cancelable: true,
+    view: doc.defaultView,
+    clientX: box.x + box.width / 2,
+    clientY: box.y + box.height / 2,
+  }
+  cell.dispatchEvent(new PointerEvent('pointerdown', at))
+  cell.dispatchEvent(new MouseEvent('mousedown', at))
+  cell.dispatchEvent(new PointerEvent('pointerup', at))
+  cell.dispatchEvent(new MouseEvent('mouseup', at))
+  cell.dispatchEvent(new MouseEvent('click', at))
+  return true
+}
 
 export async function fillProtectedGrid(
   doc: Document,

@@ -114,7 +114,6 @@ const expectedTexts = [
   '관찰 일지를 꼼꼼히 기록함.',
   '발표를 논리적으로 함.',
 ]
-const emptyTexts = ['', '', '', '']
 
 async function previewPastedWork(neis: Page) {
   const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
@@ -125,21 +124,13 @@ async function previewPastedWork(neis: Page) {
 }
 
 for (const mode of ['subject', 'behavior', 'activity'] as const) {
-  test(`one web send waits for the right ${mode} student row and confirms every write`, async () => {
+  test(`one web send picks the first ${mode} student row by itself and confirms every write`, async () => {
     const neis = await openNeis('?mode=' + mode)
     const { page: sender, reply } = await sendFromWebApp(
       JSON.stringify({ ...JSON.parse(workText), mode }),
     )
     expect(reply).toMatchObject({ ok: true, moved: 'focused' })
     const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
-    await expect(panel.getByRole('heading', { name: '자동 입력 대기 중' })).toBeVisible()
-    expect(await texts(neis)).toEqual(emptyTexts)
-
-    await row(neis, 1).click()
-    await expect(panel.getByText('첫 학생 줄을 하나만 골라 주세요.')).toBeVisible()
-    expect(await texts(neis)).toEqual(emptyTexts)
-
-    await row(neis, 0).click()
     await expect(panel.getByRole('heading', { name: '채웠어요' })).toBeVisible()
     await expect(panel.getByText('3명의 입력값을 나이스 표에서 확인했어요.')).toBeVisible()
     expect(await texts(neis)).toEqual(expectedTexts)

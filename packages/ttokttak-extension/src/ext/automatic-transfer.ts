@@ -17,7 +17,7 @@ const NO_SCREEN = {
 }
 const NO_SELECTION = {
   edufine: '품의등록 화면에서 사용할 예산 줄과 물품·용역 구분을 골라 주세요.',
-  neis: '나이스 입력 표에서 보낸 작업의 첫 학생 줄을 하나만 골라 주세요.',
+  neis: '첫 학생 줄을 자동으로 고르지 못했어요. 나이스 표에서 보낸 작업의 첫 학생 줄을 한 번 눌러 주세요.',
 }
 
 export function watchAutomaticTransfer(

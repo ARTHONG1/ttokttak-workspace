@@ -60,13 +60,14 @@ export type SendOutcome =
   | { ok: false; route: 'direct' | 'none'; message: string }
 
 const TAKE_HINT = 'K-에듀파인 품의등록 화면 오른쪽 아래 [똑딱]을 누르면 바로 보여요'
-const CHECK_AND_FILL = '[똑딱] 창에서 확인한 뒤 [K-에듀파인에 채우기]를 누르세요.'
+const CHECK_AND_FILL =
+  '품의등록 화면에서 예산 줄과 물품·용역 구분을 고르면 자동으로 채워요. 저장은 확인한 뒤 직접 눌러 주세요.'
 
 /** what the extension did with the browser after it took the 품의 (0.3.0+; older ones say nothing) */
 function movedMessage(moved: unknown): string {
   if (moved === 'focused') return 'K-에듀파인 화면으로 옮겼어요. ' + CHECK_AND_FILL
   if (moved === 'opened')
-    return 'K-에듀파인을 새 탭으로 열었어요. 로그인하고 품의등록 화면을 열면 품의가 바로 떠요.'
+    return 'K-에듀파인을 새 탭으로 열었어요. 로그인하고 품의등록 화면을 연 뒤 ' + CHECK_AND_FILL
   return (
     '확장 프로그램에 품의를 보냈어요. ' +
     TAKE_HINT +
