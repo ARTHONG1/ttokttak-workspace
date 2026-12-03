@@ -59,20 +59,11 @@ export type SendOutcome =
   | { ok: true; route: 'direct' | 'extension'; message: string }
   | { ok: false; route: 'direct' | 'none'; message: string }
 
-const TAKE_HINT = 'K-에듀파인 품의등록 화면 오른쪽 아래 [똑딱]을 누르면 바로 보여요'
 const CHECK_AND_FILL =
   '품의등록 화면에서 예산 줄과 물품·용역 구분을 고른 뒤, [똑딱] 창의 [K-에듀파인에 채우기]를 누르세요. 저장은 확인한 뒤 직접 눌러 주세요.'
 
-/** what the extension did with the browser after it took the 품의 (0.3.0+; older ones say nothing) */
-function movedMessage(moved: unknown): string {
-  if (moved === 'focused') return 'K-에듀파인 화면으로 옮겼어요. ' + CHECK_AND_FILL
-  if (moved === 'opened')
-    return 'K-에듀파인을 새 탭으로 열었어요. 로그인하고 품의등록 화면을 연 뒤 ' + CHECK_AND_FILL
-  return (
-    '확장 프로그램에 품의를 보냈어요. ' +
-    TAKE_HINT +
-    '. K-에듀파인을 한 번 열어 두면 다음부터는 이 버튼이 그 화면으로 바로 옮겨 줘요.'
-  )
+function storedMessage(): string {
+  return '확장 작업함에 보관했어요. ' + CHECK_AND_FILL
 }
 
 export const NO_EXTENSION =
@@ -95,7 +86,7 @@ export async function sendPumui(text: string, deps: SendDeps): Promise<SendOutco
     return {
       ok: true,
       route: 'extension',
-      message: movedMessage(r.moved),
+      message: storedMessage(),
     }
   if (r && r.reason) return { ok: false, route: 'none', message: r.reason }
   return { ok: false, route: 'none', message: NO_EXTENSION }

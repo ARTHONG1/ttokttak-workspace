@@ -40,6 +40,8 @@ export interface RecordPackage {
   title: string
   students: RecordStudent[]
   destination?: RecordDestination
+  schoolLevel?: 'elementary' | 'middle' | 'high'
+  grade?: string
 }
 
 export type ParsedRecord =
@@ -107,7 +109,17 @@ export function parseRecordPackage(text: string, now: Date = new Date()): Parsed
   const title = typeof p.title === 'string' ? p.title.trim() : ''
   const destination = parseRecordDestination(p.mode, p.destination)
   if (p.destination !== undefined && !destination) return fail('전송할 기록 항목을 확인해 주세요.')
+  const schoolLevel =
+    p.schoolLevel === 'elementary' || p.schoolLevel === 'middle' || p.schoolLevel === 'high'
+      ? p.schoolLevel
+      : undefined
+  const grade =
+    typeof p.grade === 'string' && /^[1-6](학년)?$/.test(p.grade.trim())
+      ? p.grade.trim()
+      : undefined
   const pkg: RecordPackage = {
+    ...(schoolLevel ? { schoolLevel } : {}),
+    ...(grade ? { grade } : {}),
     ...(destination ? { destination } : {}),
     kind: RECORD_KIND,
     version: RECORD_VERSION,

@@ -204,22 +204,13 @@ export const FAKE_NEIS_MARK = 'data-ttok-fake-neis'
  */
 export function gridSurvey(doc: Document): Record<string, unknown> {
   const row = selectedRow(doc)
-  const cells = row ? rowCells(row) : []
-  const last = cells.at(-1)
-  const active = doc.activeElement
   return {
-    host: doc.location?.hostname ?? '',
     grids: doc.querySelectorAll('.cl-grid').length,
     rows: doc.querySelectorAll('.cl-grid-row').length,
     selectedRows: doc.querySelectorAll(SELECTED_ROW).length,
-    selectedRowClass: row?.className ?? null,
-    selectedRowCells: cells.length,
-    cellClasses: cells.map((c) => c.className),
-    cellTextLengths: cells.map((c) => (c.textContent ?? '').length),
-    lastCellTabIndex: last ? last.tabIndex : null,
+    selectedRowCells: row ? rowCells(row).length : 0,
     editors: doc.querySelectorAll(CELL_EDITOR).length,
     textareas: doc.querySelectorAll('textarea').length,
     frames: doc.querySelectorAll('iframe').length,
-    active: active ? active.tagName + '.' + String(active.className) : null,
   }
 }

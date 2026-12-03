@@ -45,7 +45,12 @@ export function recordPackageFromWork(
     work.info.area,
     subjectOf(work.info),
   )
-  return destination ? { ...pkg, destination } : pkg
+  return {
+    ...pkg,
+    ...(destination ? { destination } : {}),
+    ...(work.info.schoolLevel ? { schoolLevel: work.info.schoolLevel } : {}),
+    ...(work.info.grade ? { grade: work.info.grade.trim() } : {}),
+  }
 }
 
 /** why this work cannot be sent yet, or null */
@@ -90,26 +95,14 @@ export type RecordSendOutcome =
 
 const HOW_TO_FILL =
   '보낸 업무의 나이스 입력 화면을 연 뒤, 오른쪽 아래 [똑딱] 창의 [나이스에 채우기]를 누르세요. 저장은 확인한 뒤 직접 눌러 주세요.'
-const TAKE_HINT = '나이스 화면 오른쪽 아래 [똑딱]을 누르면 보낸 내용이 보여요.'
 
 export const NO_RECORD_EXTENSION =
   '이 브라우저에 「똑딱작업실」 확장 프로그램이 없어요. 설치한 뒤 다시 누르거나, 아래 [클립보드로 복사]로 넘겨 주세요.'
 const OLD_EXTENSION =
   '설치된 「똑딱작업실」 확장 프로그램이 나이스 입력을 아직 몰라요. 확장 프로그램을 0.7.0 이상으로 업데이트해 주세요.'
 
-/** what the extension did with the browser after it took the work */
-function movedMessage(moved: unknown): string {
-  if (moved === 'focused') return '나이스 화면으로 옮겼어요. ' + HOW_TO_FILL
-  if (moved === 'opened') {
-    return (
-      '나이스를 새 탭으로 열었어요. 로그인하고 입력 화면을 열면 보낸 내용이 떠요. ' + HOW_TO_FILL
-    )
-  }
-  return (
-    '확장 프로그램에 보냈어요. ' +
-    TAKE_HINT +
-    ' 나이스를 한 번 열어 두면 다음부터는 이 버튼이 그 화면으로 바로 옮겨 줘요.'
-  )
+function storedMessage(): string {
+  return '확장 작업함에 보관했어요. ' + HOW_TO_FILL
 }
 
 export async function sendRecord(text: string, deps: RecordSendDeps): Promise<RecordSendOutcome> {
@@ -126,7 +119,7 @@ export async function sendRecord(text: string, deps: RecordSendDeps): Promise<Re
     return { ok: false, route: 'none', message: NO_RECORD_EXTENSION }
   }
   const r = await sendWorkToExtension(NEIS_RECORD, text, rt, deps.timeoutMs)
-  if (r?.ok) return { ok: true, route: 'extension', message: movedMessage(r.moved) }
+  if (r?.ok) return { ok: true, route: 'extension', message: storedMessage() }
   // an extension from before this task says it does not know the task, or the request
   if (r && r.reason) {
     return {

@@ -40,7 +40,10 @@ afterAll(async () => {
   await browser?.close()
 })
 
-async function setup(url: string): Promise<{ page: Page; driver: PlaywrightDirectTransferDriver }> {
+async function setup(
+  url: string,
+  waitTimeoutMs = 300,
+): Promise<{ page: Page; driver: PlaywrightDirectTransferDriver }> {
   context = await browser.newContext()
   await context.route('**/*', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }),
@@ -53,7 +56,7 @@ async function setup(url: string): Promise<{ page: Page; driver: PlaywrightDirec
     driver: new PlaywrightDirectTransferDriver(
       {
         userDataDir: 'unused',
-        waitTimeoutMs: 300,
+        waitTimeoutMs,
         pollMs: 25,
         ...(url.includes('neis.go.kr') ? {} : { edufineUrl: url }),
       },
@@ -109,7 +112,8 @@ async function edufine(page: Page, failAddAt?: number) {
 
 describe.skipIf(!browserPath)('직접 전송 실제 Chromium 시험 (학교 서버 아님)', () => {
   it('대국민 탭을 보존하고 교육청 선택에서 로딩 실패를 알린 뒤 새 탭으로 재시도한다', async () => {
-    const { page, driver } = await setup('https://www.neis.go.kr/nxuiPortal/index.html')
+    // CI must have time to open the picker, click the office link and receive the 503.
+    const { page, driver } = await setup('https://www.neis.go.kr/nxuiPortal/index.html', 5_000)
     await context.route('https://ice.eduptl.kr/**', (route) =>
       route.fulfill({ status: 503, body: 'unavailable' }),
     )

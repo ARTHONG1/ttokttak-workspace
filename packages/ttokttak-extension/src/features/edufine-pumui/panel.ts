@@ -1,7 +1,7 @@
 /**
  * 에듀파인 품의 in the 똑딱 panel: takes the 품의 waiting from the web app or 똑딱작업실 and
  * shows it; one press of [K-에듀파인에 채우기] fills the 품의등록 screen the teacher opened.
- * It goes on by itself once a budget line is picked. A paste and a file stay folded away.
+ * The teacher confirms the selected budget and presses the fill button. A paste and a file stay folded away.
  * It never moves between screens, and never saves or submits anything in K-에듀파인.
  */
 import type { FeatureContext } from '../../core/feature'
@@ -9,11 +9,12 @@ import { edufineMap, nexacro } from '../../ext/edufine'
 import { h, won, type Panel } from '../../ext/page-ui'
 import { detectScreen, findWorkForm } from '../../sites/edufine/screen'
 import type { ScreenMap } from '../../sites/edufine/screen-map'
-import { applyFill, budgetMark, planFill } from './fill'
+import { applyFill, planFill, probePumui, type FillPlan } from './fill'
 import { parsePumuiPackage, PUMUI_FILE_EXTENSION, type PumuiPackage } from './package'
 
 /** 품목 rows already filled on this page, so a second press does not add them again */
 const filled = new Set<string>()
+let running = false
 
 // While the panel waits on the teacher (a budget line to pick, a budget to load), it looks
 // at the screen once a second and moves on by itself when that part of the screen changes.
@@ -163,6 +164,21 @@ async function preview(
   }
   const pkg: PumuiPackage = parsed.pkg
   const plan = planFill(form, map, pkg)
+  const baseline = probePumui(form, map)
+  const confirm = h('input', { type: 'checkbox' }) as HTMLInputElement
+  const fillButton = h(
+    'button',
+    { class: 'btn primary', type: 'button', disabled: true },
+    'K-에듀파인에 채우기',
+  ) as HTMLButtonElement
+  confirm.addEventListener('change', () => {
+    fillButton.disabled =
+      !confirm.checked || baseline.state !== 'ready' || plan.blockers.length > 0 || running
+  })
+  fillButton.addEventListener('click', (event) => {
+    if (!event.isTrusted || !confirm.checked || running || baseline.state !== 'ready') return
+    void fill(ctx, pkg, source, baseline, plan)
+  })
   step('계획: 품목 ' + plan.rows.length + ', 막힘 ' + plan.blockers.length)
   const codes = new Map(plan.rows.map((r) => [r.item, r.unitCode]))
   const table = h(
@@ -209,19 +225,19 @@ async function preview(
       : null,
     table,
     ...plan.blockers.map((b) => h('div', { class: 'err' }, b)),
+    baseline.state !== 'ready'
+      ? h('div', { class: 'note' }, '예산 줄과 물품·용역 구분을 고른 뒤 화면을 다시 확인해 주세요.')
+      : h('label', {}, confirm, '현재 품의등록 화면과 선택한 예산 줄이 맞는지 확인했어요.'),
     h(
       'div',
       { class: 'row' },
+      fillButton,
       h(
         'button',
-        {
-          class: 'btn primary',
-          type: 'button',
-          disabled: plan.blockers.length > 0,
-          onclick: () => void fill(ctx, pkg, source),
-        },
-        'K-에듀파인에 채우기',
+        { class: 'btn', type: 'button', onclick: () => void preview(ctx, text, source) },
+        '화면 다시 확인',
       ),
+      source === 'direct' ? discardButton(ctx) : null,
       h('button', { class: 'btn', type: 'button', onclick: () => panel.hide() }, '취소'),
     ),
     h(
@@ -242,79 +258,132 @@ async function preview(
     )
 }
 
-async function fill(ctx: FeatureContext, pkg: PumuiPackage, source: string): Promise<void> {
+function discardButton(ctx: FeatureContext): HTMLElement {
+  return h(
+    'button',
+    {
+      class: 'btn',
+      type: 'button',
+      onclick: async (event: Event) => {
+        if (
+          !event.isTrusted ||
+          running ||
+          !window.confirm('받은 품의를 폐기할까요? 입력된 내용은 화면에서 직접 확인해 주세요.')
+        )
+          return
+        if (await ctx.discard?.()) ctx.home()
+        else ctx.panel.show(h('h2', {}, '작업을 폐기하지 못했어요'), back(ctx), ctx.trouble())
+      },
+    },
+    '받은 작업 폐기',
+  )
+}
+
+async function fill(
+  ctx: FeatureContext,
+  pkg: PumuiPackage,
+  source: string,
+  baseline: Extract<ReturnType<typeof probePumui>, { state: 'ready' }>,
+  previewPlan: FillPlan,
+): Promise<void> {
+  if (running) return
+  running = true
   stopWatch()
   const { panel, step } = ctx
   const shown = panel.shown
-  step('채우기 ' + source)
-  const map = await edufineMap()
-  const current = source !== 'direct' || (await ctx.isCurrent())
-  if (!panel.isOpen() || panel.shown !== shown) return
-  if (!current) {
-    panel.show(h('h2', {}, '받은 작업이 바뀌었어요'), back(ctx))
-    return
+  const active = () => panel.isOpen() && panel.shown === shown
+  const changed = () => {
+    if (active())
+      panel.show(
+        h('h2', {}, '품의 화면이 바뀌었어요'),
+        h('div', { class: 'note' }, '다시 똑딱을 눌러 품의와 예산을 확인해 주세요.'),
+        back(ctx),
+      )
   }
-  const form = findWorkForm(nexacro(), map)
-  if (!form) {
-    panel.show(
-      h('h2', {}, '채우기'),
-      h('div', { class: 'err' }, 'K-에듀파인 품의등록 화면을 연 뒤 다시 눌러 주세요.'),
-      back(ctx),
+  try {
+    const map = await edufineMap()
+    const survey = () => probePumui(findWorkForm(nexacro(), map), map)
+    const same = (now: ReturnType<typeof probePumui>) =>
+      now.state === 'ready' &&
+      now.form === baseline.form &&
+      now.grid === baseline.grid &&
+      now.budget === baseline.budget &&
+      now.mark === baseline.mark
+    const before = survey()
+    if (!active()) return
+    if (!same(before) || before.state !== 'ready') return changed()
+    const plan = planFill(before.form, map, pkg)
+    if (
+      plan.blockers.length ||
+      plan.existingRows !== previewPlan.existingRows ||
+      plan.rows.length !== previewPlan.rows.length ||
+      plan.rows.some((row, i) => row.unitCode !== previewPlan.rows[i]?.unitCode)
     )
-    return
-  }
-  const res = applyFill(form, map, planFill(form, map, pkg), filled)
-  if (!res.ok && res.needsBudget) {
-    // K-에듀파인 adds a 품목 row only under a chosen budget line: wait for the choice, then
-    // fill without another press (the teacher already pressed 채우기 once)
-    step('예산 줄 기다림')
+      return changed()
+    if (source === 'direct' && !(await ctx.claim?.())) {
+      if (active())
+        panel.show(
+          h('h2', {}, '작업이 이미 시작되었거나 바뀌었어요'),
+          discardButton(ctx),
+          back(ctx),
+          ctx.trouble(),
+        )
+      return
+    }
+    if (source === 'direct' && !(await ctx.isCurrent())) return changed()
+    if (!active()) return
+    const after = survey()
+    if (!same(after) || after.state !== 'ready') return changed()
+    const fresh = planFill(after.form, map, pkg)
+    if (
+      fresh.blockers.length ||
+      fresh.existingRows !== plan.existingRows ||
+      fresh.rows.length !== plan.rows.length ||
+      fresh.rows.some((row, i) => row.unitCode !== plan.rows[i]?.unitCode)
+    )
+      return changed()
+    step('pumui:write-start')
+    const res = applyFill(after.form, map, fresh, filled, true, () => active() && same(survey()))
+    if (!res.ok) {
+      step('pumui:write-stopped')
+      panel.show(
+        h('h2', {}, '채우기를 멈췄어요'),
+        h('div', { class: 'err' }, res.reason),
+        source === 'direct' ? discardButton(ctx) : null,
+        back(ctx),
+        ctx.trouble(),
+      )
+      return
+    }
+    step('pumui:complete:rows=' + res.added)
+    if (source === 'direct') await ctx.clear()
+    if (!active()) return
     panel.show(
-      h('h2', {}, '예산 줄을 골라 주세요'),
+      h('h2', {}, '채웠어요'),
       h(
         'div',
-        { class: 'note' },
-        '화면의 예산 내역에서 쓸 예산 줄을 고르면 바로 이어서 채워요. 이 창은 그대로 두세요.',
+        { class: 'done' },
+        '품목 ' +
+          res.added +
+          '줄과 제목·개요를 확인했어요. 화면을 검토하고 저장은 직접 눌러 주세요.',
       ),
-      h(
-        'div',
-        { class: 'row' },
-        h(
-          'button',
-          { class: 'btn primary', type: 'button', onclick: () => void fill(ctx, pkg, source) },
-          'K-에듀파인에 채우기',
-        ),
-        h('button', { class: 'btn', type: 'button', onclick: () => panel.hide() }, '취소'),
-      ),
-    )
-    watchFor(
-      panel,
-      () => budgetMark(findWorkForm(nexacro(), map) ?? form, map),
-      () => void fill(ctx, pkg, source),
-    )
-    return
-  }
-  if (!res.ok) {
-    step('채우기 실패 되돌림 ' + res.rolledBack)
-    panel.show(h('h2', {}, '채우지 못했어요'), h('div', { class: 'err' }, res.reason), back(ctx))
-    return
-  }
-  step('채우기 성공 ' + res.added)
-  if (source === 'direct') await ctx.clear()
-  panel.show(
-    h('h2', {}, '채웠어요'),
-    h(
-      'div',
-      { class: 'done' },
-      '품목 ' +
-        res.added +
-        '줄과 제목·개요를 채웠어요(합계 ' +
-        won(res.gridTotal) +
-        '). 화면에서 확인한 뒤 K-에듀파인 [저장]을 눌러 주세요.',
-    ),
-    h(
-      'div',
-      { class: 'row' },
       h('button', { class: 'btn primary', type: 'button', onclick: () => panel.hide() }, '확인'),
-    ),
-  )
+    )
+  } catch {
+    step('pumui:unexpected-error')
+    if (active())
+      panel.show(
+        h('h2', {}, '입력 상태를 확인해 주세요'),
+        h(
+          'div',
+          { class: 'warn' },
+          '자동 재입력하지 않습니다. 품의등록 화면을 직접 확인해 주세요.',
+        ),
+        source === 'direct' ? discardButton(ctx) : null,
+        back(ctx),
+        ctx.trouble(),
+      )
+  } finally {
+    running = false
+  }
 }

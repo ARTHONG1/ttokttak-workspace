@@ -40,12 +40,20 @@ const norm = (s: string): string => s.replace(/\s+/g, '').toUpperCase()
 export function matchUnit(name: string, table: UnitTable): string | null {
   const want = norm(name)
   if (!want || table.length === 0) return null
-  const byName = new Map(table.map((u) => [norm(u.name), u.code]))
-  const direct = byName.get(want)
-  if (direct) return direct
+  const byName = new Map<string, Set<string>>()
+  for (const unit of table) {
+    const key = norm(unit.name)
+    const codes = byName.get(key) ?? new Set<string>()
+    codes.add(unit.code)
+    byName.set(key, codes)
+  }
+  const unique = (key: string): string | null => {
+    const codes = byName.get(key)
+    return codes?.size === 1 ? [...codes][0] : null
+  }
+  if (byName.has(want)) return unique(want)
   for (const alt of UNIT_ALIASES[want] ?? []) {
-    const code = byName.get(norm(alt))
-    if (code) return code
+    if (byName.has(norm(alt))) return unique(norm(alt))
   }
   return null
 }

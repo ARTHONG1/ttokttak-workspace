@@ -170,7 +170,7 @@ describe('protected 품의 input', () => {
     expect(probePumui(form, map).state).toBe('ready')
   })
 
-  it('refuses to overwrite existing headings and undoes column or heading readback failures', () => {
+  it('refuses to overwrite existing headings and stops at the first failed item readback', () => {
     const { fake, form } = setup()
     const heading = getPath(form, map.pumui.title) as {
       value: string
@@ -188,16 +188,24 @@ describe('protected 품의 input', () => {
       setColumn(row, column, column === map.pumui.columns.name ? '다른 값' : value)
     expect(applyFill(form, map, planFill(form, map, pkg), new Set(), true)).toMatchObject({
       ok: false,
-      rolledBack: 3,
+      rolledBack: 0,
     })
-    expect(ds.rows).toEqual([])
-    ds.setColumn = setColumn
+    expect(ds.rows).toHaveLength(1)
+    expect(ds.getColumn(0, map.pumui.columns.name)).toBe('다른 값')
+    expect(heading.value).toBe('')
+    expect(fake.forbiddenCalls()).toBe(0)
+  })
+
+  it('stops before writing the summary when the title readback fails', () => {
+    const { fake, form } = setup()
+    const ds = fake.dataset('dsPrdlstDtl')!
+    const heading = getPath(form, map.pumui.title) as { set_value(value: string): void }
     heading.set_value = () => {}
     expect(applyFill(form, map, planFill(form, map, pkg), new Set(), true)).toMatchObject({
       ok: false,
-      rolledBack: 3,
+      rolledBack: 0,
     })
-    expect(ds.rows).toEqual([])
+    expect(ds.rows).toHaveLength(3)
     expect(getPath(form, map.pumui.summary + '.value')).toBe('')
     expect(fake.forbiddenCalls()).toBe(0)
   })

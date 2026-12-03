@@ -11,6 +11,8 @@ export const PAGE_REQUESTS = [
   /** { feature, id }: the task is done with that particular inbox entry */
   'inbox:clear',
   'inbox:current',
+  'inbox:claim',
+  'inbox:discard',
   /** { feature }: ask 똑딱작업실 (the desktop app) for the task's work (NativeReply) */
   'work:take-desktop',
   'desktop:ping',

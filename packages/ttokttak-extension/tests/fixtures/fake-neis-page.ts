@@ -5,13 +5,38 @@ import { mountFakeNeis } from './fake-neis-grid'
 const q = new URLSearchParams(location.search)
 function showGrid() {
   const stuck = q.get('stuck')
+  const noEditor = q.get('noEditor')
   const mode = q.get('mode')
   const column =
     mode === 'behavior'
       ? '행동특성 및 종합의견'
       : mode === 'activity'
-        ? '특기사항(자율활동)'
+        ? '자율활동 특기사항'
         : '세부능력 및 특기사항'
+  const title = document.createElement('h1')
+  title.textContent =
+    mode === 'behavior'
+      ? '행동특성 및 종합의견'
+      : mode === 'activity'
+        ? '자율활동관리'
+        : '과목별 세부능력 및 특기사항'
+  document.body.append(title)
+  const tab = document.createElement('div')
+  tab.setAttribute('role', 'tab')
+  tab.setAttribute('aria-selected', 'true')
+  tab.textContent = '학생부자료기록'
+  document.body.append(tab)
+  for (const [name, value] of [
+    ['학년', '3학년'],
+    ['학급', '3반'],
+    ['학기', '2학기'],
+    ['과목', '과학'],
+  ]) {
+    const select = document.createElement('select')
+    select.setAttribute('aria-label', name)
+    select.add(new Option(value, value))
+    document.body.append(select)
+  }
   const fake = mountFakeNeis(
     document,
     [
@@ -20,7 +45,11 @@ function showGrid() {
       { name: '박나래' },
       { name: '최우주' },
     ],
-    { column, ...(stuck === null ? {} : { stuckAt: Number(stuck) }) },
+    {
+      column,
+      ...(stuck === null ? {} : { stuckAt: Number(stuck) }),
+      ...(noEditor === null ? {} : { noEditorAt: Number(noEditor) }),
+    },
   )
   Object.assign(window, { __neis: fake })
   document.documentElement.setAttribute('data-ttok-fake-neis', '')

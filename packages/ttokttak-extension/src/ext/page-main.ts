@@ -98,8 +98,20 @@ function contextFor(
       return entry?.text ?? null
     },
     clear: async () => {
-      if (requestId) await call('inbox:clear', { feature: id, id: requestId })
+      const result =
+        requestId && (await call<{ ok: boolean }>('inbox:clear', { feature: id, id: requestId }))
+      if (!result || !result.ok) throw new Error('작업 완료 상태를 저장하지 못했어요.')
     },
+    claim: async () =>
+      Boolean(
+        requestId &&
+        (await call<{ ok: boolean }>('inbox:claim', { feature: id, id: requestId }))?.ok,
+      ),
+    discard: async () =>
+      Boolean(
+        requestId &&
+        (await call<{ ok: boolean }>('inbox:discard', { feature: id, id: requestId }))?.ok,
+      ),
     isCurrent: async () =>
       Boolean(
         requestId &&

@@ -45,9 +45,10 @@ export function mountFakeNeis(
   grid.setAttribute('role', 'grid')
   if (options.column) {
     const head = el('div', 'cl-grid-row-header')
-    for (const label of ['번호', '이름', options.column]) {
+    for (const [col, label] of ['번호', '이름', options.column].entries()) {
       const cell = el('div', 'cl-grid-header-cell')
       cell.setAttribute('role', 'columnheader')
+      cell.setAttribute('aria-colindex', String(col + 1))
       cell.textContent = label
       head.append(cell)
     }
@@ -56,14 +57,21 @@ export function mountFakeNeis(
   const rowEls = rows.map((row, i) => {
     const rowEl = el('div', 'cl-grid-row')
     rowEl.setAttribute('aria-rowindex', String(i + 1))
-    for (const value of [String(i + 1), row.name, texts[i]]) {
+    for (const [col, value] of [String(i + 1), row.name, texts[i]].entries()) {
       const cell = el('div', 'cl-grid-cell')
       cell.setAttribute('role', 'gridcell')
+      cell.setAttribute('aria-colindex', String(col + 1))
       cell.tabIndex = -1
       cell.textContent = value
       rowEl.append(cell)
     }
     rowEl.addEventListener('click', () => select(i))
+    rowEl.addEventListener('focusin', () => {
+      selected = i
+      for (const sibling of Array.from(grid.querySelectorAll('.cl-grid-row'))) {
+        sibling.classList.toggle('cl-selected', sibling === rowEl)
+      }
+    })
     grid.append(rowEl)
     return rowEl
   })

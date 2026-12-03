@@ -154,8 +154,9 @@ test('takes the waiting 품의 from the running app and fills the screen', async
   await expect(page.getByRole('heading', { name: '체육관 공 구입 품의' })).toBeVisible({
     timeout: 20_000,
   })
+  await page.getByLabel('현재 품의등록 화면과 선택한 예산 줄이 맞는지 확인했어요.').check()
   await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 1줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByText('품목 1줄과 제목·개요를 확인했어요.')).toBeVisible()
   const rows = await page.evaluate(() => (window as any).__fake.dataset('dsPrdlstDtl').rows)
   expect(rows[0]).toMatchObject({ prdlstCn: '배구공', qty: 10, expectUntpc: 20000 })
   await page.close()
@@ -171,8 +172,9 @@ test('a 품의 taken from the app is still there after a look and [취소]', asy
   expect(waiting).toBeNull()
   await page.getByRole('button', { name: '똑딱', exact: true }).click()
   await expect(page.getByRole('heading', { name: '체육관 공 구입 품의' })).toBeVisible()
+  await page.getByLabel('현재 품의등록 화면과 선택한 예산 줄이 맞는지 확인했어요.').check()
   await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 1줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByText('품목 1줄과 제목·개요를 확인했어요.')).toBeVisible()
   await page.close()
 })
 
@@ -188,8 +190,8 @@ test('the self-check shows the app connection', async () => {
 })
 
 test('takes the 생기부 class from the running app and types it into the NEIS grid', async () => {
-  waitingRecord = JSON.stringify(
-    buildRecordPackage({
+  waitingRecord = JSON.stringify({
+    ...buildRecordPackage({
       mode: 'behavior',
       title: '행발 · 2명',
       students: [
@@ -197,17 +199,20 @@ test('takes the 생기부 class from the running app and types it into the NEIS 
         { name: '이바다', text: '모둠 활동에서 의견을 차분히 정리함.' },
       ],
     }),
-  )
+    destination: { screen: 'behavior' },
+  })
   // a 품의 waiting in the app stays in its own queue
   waiting = pkgText
   const page = await context.newPage()
-  await page.goto(base + '/fake-neis.html')
+  await page.goto(base + '/fake-neis.html?mode=behavior')
   await page.getByRole('button', { name: '똑딱', exact: true }).click()
   const panel = page.getByRole('dialog', { name: '똑딱작업실' })
   await expect(panel.getByRole('heading', { name: '행발 · 2명' })).toBeVisible({ timeout: 20_000 })
   expect(waitingRecord).toBeNull()
   expect(waiting).toBe(pkgText)
-  await page.locator('.cl-grid-row').first().click()
+  await panel
+    .getByLabel('현재 학교급·학년·학급·학기·기록 항목 및 학생 번호가 맞는지 확인했어요.')
+    .check()
   await panel.getByRole('button', { name: '나이스에 채우기' }).click()
   await expect(panel.getByRole('heading', { name: '채웠어요' })).toBeVisible({ timeout: 30_000 })
   expect(await page.evaluate(() => (window as any).__neis.texts())).toEqual([

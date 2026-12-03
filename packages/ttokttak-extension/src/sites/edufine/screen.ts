@@ -51,12 +51,15 @@ export function gridDataset(form: WorkForm, map: ScreenMap): DatasetLike | null 
   }
 }
 
-/** the first visible unit table with rows, and where it was found */
+/** A visible unit table, provided all visible candidates agree. */
 export function findUnitTable(
   form: WorkForm,
   map: ScreenMap,
 ): { path: string; table: UnitTable } | null {
   const p = map.pumui
+  let found: { path: string; table: UnitTable } | null = null
+  const signature = (table: UnitTable) =>
+    JSON.stringify(table.map(({ code, name }) => JSON.stringify([code, name])).sort())
   for (const path of p.unitTables) {
     const owner = path.includes('.') ? getPath(form, path.split('.')[0]) : null
     if (owner && (owner as { visible?: unknown }).visible === false) continue
@@ -68,9 +71,11 @@ export function findUnitTable(
       const name = String(ds.getColumn(r, p.unitName) ?? '').trim()
       if (code && name) table.push({ code, name })
     }
-    if (table.length) return { path, table }
+    if (!table.length) continue
+    if (found && signature(found.table) !== signature(table)) return null
+    found ??= { path, table }
   }
-  return null
+  return found
 }
 
 export function readUnitTable(form: WorkForm, map: ScreenMap): UnitTable {

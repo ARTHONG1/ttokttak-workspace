@@ -44,8 +44,8 @@ export function probePumui(form: WorkForm | null, map: ScreenMap) {
 
 /**
  * What the teacher's budget choice looks like right now: the budget dataset's current row
- * and any check-style columns. The panel waits for this to change after K-에듀파인 refused
- * a row for want of a chosen budget line, then fills again on its own (never on a timer).
+ * and any check-style columns. The panel requires explicit confirmation of the current
+ * selection before filling, and stops if it changes.
  */
 export function budgetMark(form: WorkForm, map: ScreenMap): string {
   const ds = getPath(form, map.pumui.budget)
@@ -111,6 +111,7 @@ export function applyFill(
   plan: FillPlan,
   filled: Set<string> = new Set(),
   protect = false,
+  activeForm: () => boolean = () => true,
 ): FillResult {
   if (plan.blockers.length) return fail(plan.blockers[0])
   if (filled.has(plan.key)) return fail('이 품의는 이 화면에 이미 채웠어요.')
@@ -133,8 +134,21 @@ export function applyFill(
     Number(ds.getColumn(row, c.qty)) === item.quantity &&
     ds.getColumn(row, c.price) != null &&
     Number(ds.getColumn(row, c.price)) === item.unitPrice
+  const baseline = protect ? probePumui(form, map) : null
+  const stable = () => {
+    if (!protect) return true
+    const now = probePumui(form, map)
+    return (
+      activeForm() &&
+      baseline?.state === 'ready' &&
+      now.state === 'ready' &&
+      now.grid === baseline.grid &&
+      now.budget === baseline.budget &&
+      now.mark === baseline.mark
+    )
+  }
   if (protect) {
-    if (probePumui(form, map).state !== 'ready' || typeof ds.deleteRow !== 'function') {
+    if (!stable()) {
       return fail('예산 줄과 단위 목록이 준비된 품의등록 화면을 확인해 주세요.')
     }
     if (
@@ -153,13 +167,12 @@ export function applyFill(
     ) {
       return fail('화면에 다른 제목이나 개요가 있어요. 새 품의등록 화면을 열어 주세요.')
     }
-    for (let r = 0; r <= start - plan.rows.length; r++) {
-      if (plan.rows.every((row, i) => matchesRow(r + i, row)))
-        return fail('같은 품목이 이미 화면에 있어요. 중복 입력을 멈췄어요.')
+    for (let r = 0; r < start; r++) {
+      if (plan.rows.some((row) => matchesRow(r, row)))
+        return fail('보낸 품목 중 일부가 이미 화면에 있어요. 중복 입력을 멈췄어요.')
     }
   }
   let added = 0
-  let changedHeadings = false
   const undo = (): number => {
     let removed = 0
     for (let r = ds.rowcount - 1; r >= start && removed < added; r--) {
@@ -172,35 +185,15 @@ export function applyFill(
     }
     return removed
   }
-  const recover = (reason: string): FillResult => {
-    const rolledBack = undo()
-    let restored = ds.rowcount === start
-    if (changedHeadings) {
-      try {
-        title.set_value(String(oldTitle ?? ''))
-        summary.set_value(String(oldSummary ?? ''))
-        restored &&=
-          normalize(title.value) === normalize(oldTitle) &&
-          normalize(summary.value) === normalize(oldSummary)
-      } catch {
-        restored = false
-      }
-    }
-    return fail(
-      reason +
-        (restored
-          ? ' 이번 입력은 되돌렸어요.'
-          : ' 일부 입력을 되돌리지 못했어요. 화면을 확인해 주세요.'),
-      rolledBack,
-    )
-  }
+  const recover = (reason: string): FillResult =>
+    fail(reason + ' 일부 입력이 남아 있을 수 있어요. 화면을 직접 확인해 주세요.')
   try {
     for (const [i, { item, unitCode }] of plan.rows.entries()) {
+      if (!stable()) return recover('품의 화면 또는 예산이 바뀌었어요.')
       const before = ds.rowcount
       add.call(form, button, {})
       if (ds.rowcount !== before + 1) {
         if (protect) {
-          added = Math.max(0, ds.rowcount - start)
           return recover(i + 1 + '번째 품목 행을 추가하지 못했어요.')
         }
         if (added === 0)
@@ -216,12 +209,22 @@ export function applyFill(
         )
       }
       added++
+      if (!stable()) return recover('품의 화면 또는 예산이 바뀌었어요.')
       const r = ds.rowcount - 1
-      ds.setColumn(r, c.name, item.description)
-      ds.setColumn(r, c.spec, item.specification)
-      ds.setColumn(r, c.unit, unitCode)
-      ds.setColumn(r, c.qty, item.quantity)
-      ds.setColumn(r, c.price, item.unitPrice)
+      const values = [
+        [c.name, item.description],
+        [c.spec, item.specification],
+        [c.unit, unitCode],
+        [c.qty, item.quantity],
+        [c.price, item.unitPrice],
+      ] as const
+      for (const [column, value] of values) {
+        if (protect && (!stable() || ds.rowcount !== before + 1))
+          return recover('품의 화면, 예산 또는 품목 행이 바뀌었어요.')
+        ds.setColumn(r, column, value)
+      }
+      if (protect && !matchesRow(r, { item, unitCode }))
+        return recover(i + 1 + '번째 품목 입력값이 보낸 내용과 달라요.')
     }
     let gridTotal = 0
     if (protect && !plan.rows.every((row, i) => matchesRow(start + i, row)))
@@ -236,8 +239,12 @@ export function applyFill(
         undo(),
       )
     }
-    changedHeadings = protect
+    if (!stable()) return recover('품의 화면 또는 예산이 바뀌었어요.')
     title.set_value(plan.title)
+    if (protect && normalize(title.value) !== normalize(plan.title))
+      return recover('제목 입력값이 보낸 내용과 달라요.')
+    if (protect && (!stable() || getPath(form, map.pumui.summary) !== summary))
+      return recover('품의 화면 또는 개요 입력 칸이 바뀌었어요.')
     summary.set_value(plan.summary)
     if (
       protect &&
@@ -251,7 +258,6 @@ export function applyFill(
     return { ok: true, added, gridTotal }
   } catch (e) {
     if (protect) {
-      added = Math.max(added, ds.rowcount - start)
       return recover('K-에듀파인 입력 중 오류가 났어요.')
     }
     return fail(

@@ -9,6 +9,7 @@ import { NATIVE_HOST_NAME, SCREEN_MAP_URL, WEB_APP_ORIGINS } from '../core/ids'
 import { freshEntry, inboxKey, migrateInbox, type InboxEntry } from '../core/inbox'
 import { migratePlaces, placeKey, readPlace, type Place } from '../core/places'
 import { featureInfo } from '../core/registry'
+import { isNeisHost } from '../sites/neis/grid'
 import { parsePumuiPackage } from '../features/edufine-pumui/package'
 import { parseRecordPackage } from '../features/neis-record/package'
 import { DEFAULT_SCREEN_MAP, parseScreenMap, type ScreenMap } from '../sites/edufine/screen-map'
@@ -23,6 +24,7 @@ const AUTO_OPEN_MS = 15 * 60_000
 type Sender = {
   url?: string
   documentId?: string
+  frameId?: number
   documentLifecycle?: string
   tab?: { id?: number; openerTabId?: number }
 }
@@ -59,6 +61,57 @@ const siteOf = (payload: unknown): SiteId | null => {
   return SITES.find((x) => x === s) ?? null
 }
 
+const leaseKey = (task: string): string => 'lease:' + task
+const receiptKey = (task: string): string => 'receipts:' + task
+
+/** Only known work origins can read or operate on a task's inbox. */
+function workOwner(task: string, sender: Sender): string | null {
+  try {
+    const u = new URL(sender.url ?? '')
+    const site = featureInfo(task)?.site
+    const allowed =
+      (__DEV__ && u.hostname === '127.0.0.1') ||
+      (u.protocol === 'https:' &&
+        (site === 'neis'
+          ? isNeisHost(u.hostname) && u.hostname !== 'www.neis.go.kr'
+          : u.hostname === 'klef.ice.go.kr'))
+    if (!allowed || sender.tab?.id === undefined || !sender.documentId) return null
+    return JSON.stringify([sender.tab.id, sender.frameId ?? 0, sender.documentId, u.origin])
+  } catch {
+    return null
+  }
+}
+
+type Lease = { id: string; owner: string }
+async function readLease(task: string): Promise<Lease | undefined> {
+  const key = leaseKey(task)
+  return (await chrome.storage.local.get(key))[key] as Lease | undefined
+}
+
+type Receipt = { id: string; at: number; state: 'completed' | 'discarded' }
+async function receipts(task: string): Promise<Receipt[]> {
+  const key = receiptKey(task)
+  const value = (await chrome.storage.local.get(key))[key]
+  return Array.isArray(value)
+    ? value.filter(
+        (r): r is Receipt =>
+          typeof r?.id === 'string' &&
+          Number.isFinite(r.at) &&
+          Date.now() - r.at >= 0 &&
+          Date.now() - r.at <= 24 * 3_600_000,
+      )
+    : []
+}
+
+async function finish(task: string, id: string, state: Receipt['state']): Promise<void> {
+  const key = receiptKey(task)
+  const previous = await receipts(task)
+  await chrome.storage.local.set({
+    [key]: [...previous.filter((r) => r.id !== id), { id, at: Date.now(), state }].slice(-64),
+  })
+  await chrome.storage.local.remove([inboxKey(task), leaseKey(task)])
+}
+
 /**
  * 0.4.0 kept one waiting 품의 and one K-에듀파인 address under other keys; move them over
  * before any request is answered, so an update loses neither.
@@ -86,6 +139,14 @@ async function keep(task: string, entry: InboxEntry): Promise<void> {
 async function inbox(task: string): Promise<InboxEntry | null> {
   const key = inboxKey(task)
   const entry = freshEntry((await chrome.storage.local.get(key))[key], Date.now())
+  if (!entry) await chrome.storage.local.remove([key, leaseKey(task)])
+  if (
+    entry?.requestId &&
+    (await receipts(task)).some((receipt) => receipt.id === entry.requestId)
+  ) {
+    await chrome.storage.local.remove([key, leaseKey(task)])
+    return null
+  }
   if (entry && !entry.requestId) {
     entry.requestId = crypto.randomUUID()
     await keep(task, entry)
@@ -275,18 +336,49 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
     }
     case 'inbox:peek': {
       const task = taskOf(payload?.feature)
-      if (!task) return null
+      if (!task || !workOwner(task, sender)) return null
       return withInbox(() => inbox(task))
     }
+    case 'inbox:claim':
     case 'inbox:current':
-    case 'inbox:clear': {
+    case 'inbox:clear':
+    case 'inbox:discard': {
       const task = taskOf(payload?.feature)
       if (!task || typeof payload.id !== 'string') return { ok: false }
+      const owner = workOwner(task, sender)
+      if (!owner) return { ok: false }
+      const id = payload.id
       return withInbox(async () => {
         const entry = await inbox(task)
-        const ok = entry?.requestId === payload.id
-        if (ok && msg.type === 'inbox:clear') await chrome.storage.local.remove(inboxKey(task))
-        return { ok }
+        if (entry?.requestId !== id) return { ok: false }
+        const lease = await readLease(task)
+        const claimed = lease?.id === id
+        if (msg.type === 'inbox:claim') {
+          if (claimed) return { ok: false }
+          await chrome.storage.local.set({ [leaseKey(task)]: { id, owner } })
+          return { ok: true }
+        }
+        if (msg.type === 'inbox:current') return { ok: claimed && lease?.owner === owner }
+        if (msg.type === 'inbox:clear') {
+          if (!claimed || lease?.owner !== owner) return { ok: false }
+          await finish(task, id, 'completed')
+        } else {
+          if (claimed && lease?.owner !== owner) {
+            // A new document in the same tab/frame may discard an interrupted job,
+            // but a live different tab is never allowed to take it over.
+            const previous = JSON.parse(lease!.owner) as [number, number, string, string]
+            const next = JSON.parse(owner) as [number, number, string, string]
+            const replaced =
+              previous[0] === next[0] &&
+              previous[1] === next[1] &&
+              previous[2] !== next[2] &&
+              previous[3] === next[3]
+            const closed = !(await chrome.tabs.get(previous[0]).catch(() => undefined))
+            if (!replaced && !closed) return { ok: false }
+          }
+          await finish(task, id, 'discarded')
+        }
+        return { ok: true }
       })
     }
     case 'work:take-desktop': {
@@ -295,17 +387,16 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
       // from before task names (0.15.5) ignores the name and hands over its 품의, which only
       // 에듀파인 품의's check lets in.
       const task = taskOf(payload?.feature)
-      if (!task) return { ok: false, state: 'off', reason: UNKNOWN_TASK }
-      const before = await withInbox(() => inbox(task))
-      if (before) return { ok: true, text: before.text, requestId: before.requestId }
-      const reply = await native({ type: 'take', feature: task })
-      if (!reply.ok || !reply.text || !CHECKS[task](reply.text).ok)
-        return reply.ok ? { ok: true } : reply
-      const text = reply.text
+      if (!task || !workOwner(task, sender))
+        return { ok: false, state: 'off', reason: UNKNOWN_TASK }
       return withInbox(async () => {
-        if (await inbox(task)) return { ok: false, state: 'busy' }
+        const before = await inbox(task)
+        if (before) return { ok: true, text: before.text, requestId: before.requestId }
+        const reply = await native({ type: 'take', feature: task })
+        if (!reply.ok || !reply.text || !CHECKS[task](reply.text).ok)
+          return reply.ok ? { ok: true } : reply
         const requestId = crypto.randomUUID()
-        await keep(task, { text, from: 'desktop', receivedAt: Date.now(), requestId })
+        await keep(task, { text: reply.text, from: 'desktop', receivedAt: Date.now(), requestId })
         return { ...reply, requestId }
       })
     }
@@ -320,7 +411,7 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
 }
 
 async function handleExternal(
-  msg: { type?: string; text?: unknown; feature?: unknown },
+  msg: { type?: string; text?: unknown; feature?: unknown; requestId?: unknown },
   sender: { origin?: string; url?: string; tab?: { id?: number } },
 ): Promise<unknown> {
   let url: URL
@@ -336,22 +427,33 @@ async function handleExternal(
   await withInbox(migrate)
   await chrome.storage.local.set({ lastWebContact: Date.now() })
   if (msg.type === 'ping') return { ok: true, version: __VERSION__ }
-  // [K-에듀파인으로 보내기] in the web app; pumui:send is the name from before task names
+  if (msg.type === 'work:capabilities') return { ok: true, manualFillProtocol: 1 }
+  // Web sends only store work; the teacher opens the destination independently.
   if (msg.type === 'work:send' || msg.type === 'pumui:send') {
     const task = taskOf(msg.type === 'pumui:send' ? PUMUI : msg.feature)
     if (!task) return { ok: false, reason: UNKNOWN_TASK }
     const text = String(msg.text ?? '')
     const checked = CHECKS[task](text)
     if (!checked.ok) return { ok: false, reason: checked.reason }
-    // Kept before the move: the site's panel opens on the move and shows this work. The
-    // teacher fills it there with one press; nothing is typed until then.
-    await withInbox(() =>
-      keep(task, { text, from: 'web', receivedAt: Date.now(), requestId: crypto.randomUUID() }),
-    )
-    const route = await goToSite(featureInfo(task)!.site, sender.tab?.id, false, task).catch(
-      () => ({ moved: 'unknown' as const }),
-    )
-    return { ok: true, moved: route.moved }
+    const requestId = msg.requestId === undefined ? crypto.randomUUID() : msg.requestId
+    if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId))
+      return { ok: false, reason: '잘못된 작업 번호예요.' }
+    return withInbox(async () => {
+      if ((await receipts(task)).some((r) => r.id === requestId))
+        return { ok: false, reason: '이미 처리하거나 폐기한 작업이에요.' }
+      const existing = await inbox(task)
+      if (existing) {
+        if (existing.requestId === requestId && existing.text === text && existing.from === 'web')
+          return { ok: true, stored: true, requestId }
+        return {
+          ok: false,
+          reason: '받은 작업함에 작업이 있어요. 기존 작업을 처리한 뒤 다시 보내 주세요.',
+        }
+      }
+      await keep(task, { text, from: 'web', receivedAt: Date.now(), requestId })
+      await chrome.storage.local.remove('autoOpen:' + task)
+      return { ok: true, stored: true, requestId }
+    })
   }
   // the desktop app's /go page (edufine:go from /edufine/go): the app holds the work, the
   // panel takes it from there
@@ -370,8 +472,8 @@ chrome.runtime.onMessage.addListener(
     sender: Sender,
     sendResponse: (r: unknown) => void,
   ) => {
-    void handle(msg, sender).then(sendResponse, (e) =>
-      sendResponse({ ok: false, reason: String(e) }),
+    void handle(msg, sender).then(sendResponse, () =>
+      sendResponse({ ok: false, reason: '확장 프로그램 요청을 처리하지 못했어요.' }),
     )
     return true
   },
@@ -379,12 +481,12 @@ chrome.runtime.onMessage.addListener(
 
 chrome.runtime.onMessageExternal.addListener(
   (
-    msg: { type?: string; text?: unknown; feature?: unknown },
+    msg: { type?: string; text?: unknown; feature?: unknown; requestId?: unknown },
     sender: { origin?: string; url?: string; tab?: { id?: number } },
     sendResponse: (r: unknown) => void,
   ) => {
-    void handleExternal(msg, sender).then(sendResponse, (e) =>
-      sendResponse({ ok: false, reason: String(e) }),
+    void handleExternal(msg, sender).then(sendResponse, () =>
+      sendResponse({ ok: false, reason: '확장 프로그램 요청을 처리하지 못했어요.' }),
     )
     return true
   },

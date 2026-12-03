@@ -2,13 +2,7 @@
  * The folded 「문제가 있을 때」 part every task shows: the self-check and the diagnostic
  * file. The file holds the screen's structure only, never an amount, a name or an item.
  */
-import {
-  buildDiagnostic,
-  runChecks,
-  type DesktopState,
-  type WebState,
-} from '../sites/edufine/diagnose'
-import { frameSurvey, type FrameWin } from '../sites/edufine/nexacro'
+import { runChecks, type DesktopState, type WebState } from '../sites/edufine/diagnose'
 import { edufineMap, nexacro } from './edufine'
 import { call } from './page-channel'
 import { h, type Panel } from './page-ui'
@@ -110,16 +104,23 @@ async function saveDiagnostic(env: TroubleEnv): Promise<void> {
   const states = await connectionStates()
   const nx = nexacro()
   const checks = runChecks({ hostPermission: true, pageScript: true, nx, map, ...states })
-  const diag = buildDiagnostic({
-    nx,
-    map,
-    checks,
-    log: [...env.log],
-    origin: location.origin,
+  // Export only fixed check identifiers and structural counts. Never collect function
+  // bodies, object paths, frame URLs, unit-table values or arbitrary page content.
+  const diag = {
+    schema: 'ttokttak.edufine-diag',
+    version: 2,
+    takenAt: new Date().toISOString(),
     extensionVersion: __VERSION__,
-    now: new Date(),
-    frames: frameSurvey(window as unknown as FrameWin),
-  })
+    checks: checks.map(({ id, ok }) => ({ id, ok })),
+    frameCount: document.querySelectorAll('iframe,frame').length,
+    log: env.log
+      .filter((line) =>
+        /^\d{2}:\d{2}:\d{2} pumui:(?:write-start|write-stopped|unexpected-error|complete:rows=\d+)$/.test(
+          line,
+        ),
+      )
+      .slice(-50),
+  }
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
   const url = URL.createObjectURL(
     new Blob([JSON.stringify(diag, null, 1)], { type: 'application/json' }),
@@ -137,7 +138,7 @@ async function saveDiagnostic(env: TroubleEnv): Promise<void> {
     h(
       'p',
       { class: 'sub' },
-      '다운로드 폴더의 「똑딱-에듀파인-진단-…json」 파일을 보내 주세요. 화면 구조만 들어 있고 금액·이름·품명은 들어 있지 않아요.',
+      '다운로드 폴더의 「똑딱-에듀파인-진단-…json」 파일을 보내 주세요. 연결 점검 결과와 단계 코드만 들어 있어요.',
     ),
     h(
       'div',

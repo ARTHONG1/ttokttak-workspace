@@ -164,11 +164,16 @@ test('needs no setting: the 똑딱 button appears on K-에듀파인 and nowhere 
   await other.close()
 })
 
+const confirmPumui = (page: Page) =>
+  page.getByLabel('현재 품의등록 화면과 선택한 예산 줄이 맞는지 확인했어요.').check()
+
 test('shows the 품의 first and writes nothing until 채우기 is pressed', async () => {
   const page = await openEdufine()
   await pastePumui(page, pkgText)
   await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible()
   await expect(page.getByText('합계 45,000원')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'K-에듀파인에 채우기' })).toBeDisabled()
+  await confirmPumui(page)
   await expect(page.getByRole('button', { name: 'K-에듀파인에 채우기' })).toBeEnabled()
   expect(await writesOf(page)).toBe(0)
   await page.close()
@@ -177,8 +182,9 @@ test('shows the 품의 first and writes nothing until 채우기 is pressed', asy
 test('fills title, summary and items with one press, and never saves', async () => {
   const page = await openEdufine()
   await pastePumui(page, pkgText)
+  await confirmPumui(page)
   await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByText('품목 3줄과 제목·개요를 확인했어요.')).toBeVisible()
   const state = await page.evaluate(() => {
     const f = (window as any).__fake
     return {
@@ -206,15 +212,18 @@ test('refuses pasted text that is not a 똑딱 품의', async () => {
   await page.close()
 })
 
-test('without a budget line it waits, then fills by itself once one is picked', async () => {
+test('budget selection still requires an explicit confirmation before writing', async () => {
   const page = await openEdufine('?budget=0')
   await pastePumui(page, pkgText)
-  await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByRole('heading', { name: '예산 줄을 골라 주세요' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'K-에듀파인에 채우기' })).toBeDisabled()
   expect(await writesOf(page)).toBe(0)
-  // the teacher picks a budget line on the K-에듀파인 screen; no further press
   await page.evaluate(() => (window as any).__fake.selectBudget())
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible({ timeout: 5_000 })
+  await page.getByRole('button', { name: '화면 다시 확인' }).click()
+  expect(await writesOf(page)).toBe(0)
+  await expect(page.getByRole('button', { name: 'K-에듀파인에 채우기' })).toBeDisabled()
+  await confirmPumui(page)
+  await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
+  await expect(page.getByText('품목 3줄과 제목·개요를 확인했어요.')).toBeVisible({ timeout: 5_000 })
   expect(await page.evaluate(() => (window as any).__fake.forbiddenCalls())).toBe(0)
   await page.close()
 })
@@ -244,12 +253,16 @@ test('reads a 품의 file', async () => {
   await page.close()
 })
 
-const sendFromWebApp = async (): Promise<{ ok?: boolean; moved?: string }> => {
+const sendFromWebApp = async (): Promise<{
+  ok?: boolean
+  stored?: boolean
+  requestId?: string
+}> => {
   const sender = await context.newPage()
   await sender.goto(base + '/web-sender.html')
   const reply = await sender.evaluate((t) => (window as any).sendToExtension(t), pkgText)
   await sender.close()
-  return reply as { ok?: boolean; moved?: string }
+  return reply as { ok?: boolean; stored?: boolean; requestId?: string }
 }
 
 const forgetEdufine = () =>
@@ -259,12 +272,17 @@ const forgetEdufine = () =>
 
 test('before K-에듀파인 was ever opened, a send waits for the 똑딱 button', async () => {
   await forgetEdufine()
-  expect(await sendFromWebApp()).toEqual({ ok: true, moved: 'unknown' })
+  expect(await sendFromWebApp()).toMatchObject({
+    ok: true,
+    stored: true,
+    requestId: expect.any(String),
+  })
   const page = await openEdufine()
   await page.getByRole('button', { name: '똑딱', exact: true }).click()
   await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible()
+  await confirmPumui(page)
   await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByText('품목 3줄과 제목·개요를 확인했어요.')).toBeVisible()
   // filled once: the next press does not offer the same 품의 again
   await page.getByRole('button', { name: '확인', exact: true }).click()
   await page.getByRole('button', { name: '똑딱', exact: true }).click()
@@ -274,13 +292,19 @@ test('before K-에듀파인 was ever opened, a send waits for the 똑딱 button'
   await page.close()
 })
 
-test('a send brings the open K-에듀파인 tab forward with the 품의 already shown', async () => {
+test('a send waits for the teacher to open the panel', async () => {
   const page = await openEdufine()
-  expect(await sendFromWebApp()).toEqual({ ok: true, moved: 'focused' })
+  expect(await sendFromWebApp()).toMatchObject({
+    ok: true,
+    stored: true,
+    requestId: expect.any(String),
+  })
+  await expect(page.getByRole('dialog', { name: '똑딱작업실' })).toHaveCount(0)
+  await page.getByRole('button', { name: '똑딱', exact: true }).click()
   await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible()
-  expect(await page.evaluate(() => document.visibilityState)).toBe('visible')
+  await confirmPumui(page)
   await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByText('품목 3줄과 제목·개요를 확인했어요.')).toBeVisible()
   await page.close()
 })
 
@@ -291,11 +315,12 @@ test('a send that names the task (work:send) lands the same way', async () => {
   const reply = await sender.evaluate((t) => (window as any).sendWork('edufine-pumui', t), pkgText)
   const unknown = await sender.evaluate((t) => (window as any).sendWork('neis-x', t), pkgText)
   await sender.close()
-  expect(reply).toEqual({ ok: true, moved: 'focused' })
+  expect(reply).toMatchObject({ ok: true, stored: true, requestId: expect.any(String) })
   expect(unknown).toEqual({
     ok: false,
     reason: '이 확장이 모르는 업무예요. 확장을 업데이트해 주세요.',
   })
+  await page.getByRole('button', { name: '똑딱', exact: true }).click()
   await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible()
   await page.close()
 })
@@ -330,16 +355,20 @@ test('after an update from 0.4.0, the waiting 품의 and the remembered K-에듀
   await page.close()
 })
 
-test('with no K-에듀파인 tab open, a send opens the remembered one and shows the 품의 when ready', async () => {
+test('a web send never opens a school site tab', async () => {
   for (const p of context.pages()) if (p.url().includes('fake-edufine')) await p.close()
-  const opened = context.waitForEvent('page', (p) => p.url().includes('fake-edufine'))
-  expect(await sendFromWebApp()).toEqual({ ok: true, moved: 'opened' })
-  const page = await opened
-  await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible({
-    timeout: 15_000,
+  expect(await sendFromWebApp()).toMatchObject({
+    ok: true,
+    stored: true,
+    requestId: expect.any(String),
   })
+  expect(context.pages().filter((p) => p.url().includes('fake-edufine'))).toHaveLength(0)
+  const page = await openEdufine()
+  await page.getByRole('button', { name: '똑딱', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible()
+  await confirmPumui(page)
   await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByText('품목 3줄과 제목·개요를 확인했어요.')).toBeVisible()
   await page.close()
 })
 
@@ -401,7 +430,13 @@ test('from another K-에듀파인 screen, 똑딱 asks for 품의등록 and opens
 test('a send from the web app with another screen in front asks for 품의등록', async () => {
   for (const p of context.pages()) if (p.url().includes('fake-edufine')) await p.close()
   const page = await openEdufine('?screen=other')
-  expect(await sendFromWebApp()).toEqual({ ok: true, moved: 'focused' })
+  expect(await sendFromWebApp()).toMatchObject({
+    ok: true,
+    stored: true,
+    requestId: expect.any(String),
+  })
+  await expect(page.getByRole('dialog', { name: '똑딱작업실' })).toHaveCount(0)
+  await page.getByRole('button', { name: '똑딱', exact: true }).click()
   await expect(page.getByRole('heading', { name: '품의등록 화면을 열어 주세요' })).toBeVisible({
     timeout: 15_000,
   })
@@ -422,9 +457,10 @@ test('runs the self-check and saves a diagnostic file without values', async () 
   ])
   const diag = JSON.parse(await readFile(await download.path(), 'utf8'))
   expect(diag.schema).toBe('ttokttak.edufine-diag')
-  expect(diag.screen).toEqual({ kind: 'pumui' })
-  expect(diag.unitTable.length).toBeGreaterThan(0)
-  expect(diag.frames).toEqual([{ depth: 0, path: '/fake-edufine.html', nexacro: true }])
+  expect(diag.version).toBe(2)
+  expect(diag.frameCount).toBe(0)
+  expect(diag.checks.length).toBeGreaterThan(0)
+  expect(diag).not.toHaveProperty('frames')
   expect(JSON.stringify(diag)).not.toContain('300000')
   await page.close()
 })
@@ -435,8 +471,9 @@ test('finds K-에듀파인 inside a same-origin frame of a portal page and fills
   const inner = page.frames().find((f) => f.url().includes('inner=1'))!
   await expect.poll(() => inner.evaluate(() => !!(window as any).__fake)).toBe(true)
   await pastePumui(page, pkgText)
+  await confirmPumui(page)
   await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByText('품목 3줄과 제목·개요를 확인했어요.')).toBeVisible()
   const state = await inner.evaluate(() => {
     const f = (window as any).__fake
     return {
@@ -455,11 +492,8 @@ test('finds K-에듀파인 inside a same-origin frame of a portal page and fills
     page.getByRole('button', { name: '진단 파일 저장' }).click(),
   ])
   const diag = JSON.parse(await readFile(await download.path(), 'utf8'))
-  expect(diag.frames).toEqual([
-    { depth: 0, path: '/fake-edufine.html', nexacro: false },
-    { depth: 1, path: '/fake-edufine.html', nexacro: true },
-  ])
-  expect(diag.screen).toEqual({ kind: 'pumui' })
+  expect(diag.frameCount).toBe(1)
+  expect(diag.checks.length).toBeGreaterThan(0)
   await page.close()
 })
 
@@ -483,11 +517,18 @@ test('store screenshots', async () => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(base + '/fake-edufine.html')
   await page.addStyleTag({ content: backdrop })
-  expect(await sendFromWebApp()).toEqual({ ok: true, moved: 'focused' })
+  expect(await sendFromWebApp()).toMatchObject({
+    ok: true,
+    stored: true,
+    requestId: expect.any(String),
+  })
+  await expect(page.getByRole('dialog', { name: '똑딱작업실' })).toHaveCount(0)
+  await page.getByRole('button', { name: '똑딱', exact: true }).click()
   await expect(page.getByRole('heading', { name: '과학실 실험 도구 구입' })).toBeVisible()
   await shoot(page, '1-품의-미리보기.png')
+  await confirmPumui(page)
   await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 3줄과 제목·개요를 채웠어요')).toBeVisible()
+  await expect(page.getByText('품목 3줄과 제목·개요를 확인했어요.')).toBeVisible()
   await shoot(page, '2-채우기-완료.png')
   await page.close()
 

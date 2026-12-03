@@ -26,7 +26,7 @@ function readEntry(entry: unknown): InboxEntry | null {
   if (!e || typeof e !== 'object') return null
   if (typeof e.text !== 'string' || !e.text) return null
   if (e.from !== 'web' && e.from !== 'desktop') return null
-  if (typeof e.receivedAt !== 'number') return null
+  if (typeof e.receivedAt !== 'number' || !Number.isFinite(e.receivedAt)) return null
   return {
     text: e.text,
     from: e.from,
@@ -38,7 +38,7 @@ function readEntry(entry: unknown): InboxEntry | null {
 /** a stored entry that is well formed and not older than a day, else null */
 export function freshEntry(entry: unknown, now: number): InboxEntry | null {
   const e = readEntry(entry)
-  return e && now - e.receivedAt <= INBOX_MAX_MS ? e : null
+  return e && e.receivedAt <= now && now - e.receivedAt <= INBOX_MAX_MS ? e : null
 }
 
 export interface StorageChange {

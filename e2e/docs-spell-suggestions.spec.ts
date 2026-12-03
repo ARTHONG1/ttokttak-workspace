@@ -181,9 +181,19 @@ test('context menu offers spelling suggestions and applies one', async () => {
 
     // "jumsp" was typed too and never re-rendered, so its marker is still there
     await editor.mouse.click(target.x, target.y, { button: 'right' })
-    await editor.locator('.ctx-menu .ctx-item-strong').first().waitFor()
-    await editor.locator('.ctx-menu .ctx-item-strong').first().click()
-    await expect.poll(() => pageText(editor), POLL).toContain(`fox ${suggestion} over`)
+    // Read the current menu: the native dictionary may reorder suggestions
+    // after Add to Dictionary, and a suggestion identical to the typo is not a correction.
+    const correction = editor
+      .locator('.ctx-menu .ctx-item-strong')
+      .filter({
+        hasNot: editor.locator('.ctx-label', { hasText: /^jumsp$/i }),
+      })
+      .first()
+    await correction.waitFor()
+    const replacement = await correction.locator('.ctx-label').textContent()
+    expect(replacement).toBeTruthy()
+    await correction.click()
+    await expect.poll(() => pageText(editor), POLL).toContain(`fox ${replacement} over`)
     await expect.poll(() => pageText(editor), POLL).not.toContain('jumsp')
     // the fix went through Blink, so the paragraph's other misspelling keeps
     // its marker (a scripted text-node rewrite would have dropped it). Blink
