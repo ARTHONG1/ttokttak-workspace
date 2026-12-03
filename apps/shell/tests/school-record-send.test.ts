@@ -91,14 +91,14 @@ describe('sendRecord', () => {
     expect(out).toEqual({ ok: false, route: 'direct', message: '알 수 없는 업무예요.' })
   })
 
-  const runtime = (reply: unknown) => {
+  const runtime = (reply: unknown, capability: unknown = { ok: true, manualFillProtocol: 1 }) => {
     const seen: unknown[] = []
     return {
       seen,
       rt: {
-        sendMessage(id: string, msg: unknown, cb: (r: unknown) => void) {
+        sendMessage(id: string, msg: { type: string }, cb: (r: unknown) => void) {
           seen.push([id, msg])
-          cb(reply)
+          cb(msg.type === 'work:capabilities' ? capability : reply)
         },
       },
     }
@@ -113,32 +113,40 @@ describe('sendRecord', () => {
     expect(seen).toEqual([])
   })
 
-  it('hands the work to the extension in the web edition', async () => {
-    const { rt, seen } = runtime({ ok: true, moved: 'focused' })
+  it('hands the work to the extension inbox in the web edition', async () => {
+    const { rt, seen } = runtime({ ok: true, stored: true })
     const out = await sendRecord(text, { web: true, runtime: rt })
-    expect(seen).toEqual([[EXTENSION_ID, { type: 'work:send', feature: 'neis-record', text }]])
+    expect(seen).toEqual([
+      [EXTENSION_ID, { type: 'work:capabilities' }],
+      [
+        EXTENSION_ID,
+        {
+          type: 'work:send',
+          feature: 'neis-record',
+          text,
+          requestId: expect.stringMatching(/^[a-f0-9-]{36}$/i),
+        },
+      ],
+    ])
     expect(out).toMatchObject({ ok: true, route: 'extension' })
-    expect(out.message).toContain('나이스 화면으로 옮겼어요')
+    expect(out.message).toContain('확장 작업함에 보관했어요')
+    expect(out.message).toContain('[나이스에 채우기]')
+    expect(out.message).toContain('저장은 확인한 뒤 직접')
   })
 
-  it('says so when NEIS was never opened, when there is no extension, and when it is an old one', async () => {
-    const unknown = await sendRecord(text, {
-      web: true,
-      runtime: runtime({ ok: true, moved: 'unknown' }).rt,
-    })
-    expect(unknown.message).toContain('한 번 열어 두면')
+  it('requires the current manual fill protocol and a storage receipt', async () => {
+    const unconfirmed = await sendRecord(text, { web: true, runtime: runtime({ ok: true }).rt })
+    expect(unconfirmed).toMatchObject({ ok: false, route: 'none' })
+    expect(unconfirmed.message).toContain('작업 보관 여부를 확인할 수 없어요')
     expect(await sendRecord(text, { web: true })).toEqual({
       ok: false,
       route: 'none',
       message: NO_RECORD_EXTENSION,
     })
-    const old = await sendRecord(text, {
-      web: true,
-      runtime: runtime({
-        ok: false,
-        reason: '이 확장이 모르는 업무예요. 확장을 업데이트해 주세요.',
-      }).rt,
-    })
-    expect(old.message).toContain('0.7.0 이상으로 업데이트')
+    const old = runtime({ ok: true }, { ok: false, reason: '알 수 없는 요청이에요.' })
+    const out = await sendRecord(text, { web: true, runtime: old.rt })
+    expect(out).toMatchObject({ ok: false, route: 'none' })
+    expect(out.message).toContain('최신 똑딱 확장 프로그램으로 업데이트')
+    expect(old.seen).toEqual([[EXTENSION_ID, { type: 'work:capabilities' }]])
   })
 })

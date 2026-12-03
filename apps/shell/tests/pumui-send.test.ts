@@ -85,26 +85,33 @@ describe('sendPumui', () => {
     expect(out).toEqual({ ok: false, route: 'direct', message: '품의를 읽지 못했어요.' })
   })
 
-  it('tells the web app user where the extension took them', async () => {
-    const answer = (reply: unknown) => ({
-      sendMessage: (_i: string, _m: unknown, cb: (r: unknown) => void) => cb(reply),
-    })
-    const said = async (reply: unknown) =>
-      (await sendPumui(text, { web: true, runtime: answer(reply) })).message
-    expect(await said({ ok: true, moved: 'focused' })).toContain('K-에듀파인 화면으로 옮겼어요')
-    expect(await said({ ok: true, moved: 'opened' })).toContain('새 탭으로 열었어요')
-    expect(await said({ ok: true, moved: 'unknown' })).toContain('한 번 열어 두면')
-    // an extension older than the move says nothing about it
-    expect(await said({ ok: true })).toContain('[똑딱]을 누르면 바로 보여요')
+  it('tells the web app user how to open the destination and fill the stored work', async () => {
+    const runtime = {
+      sendMessage: (_i: string, msg: { type: string }, cb: (r: unknown) => void) =>
+        cb(
+          msg.type === 'work:capabilities'
+            ? { ok: true, manualFillProtocol: 1 }
+            : { ok: true, stored: true },
+        ),
+    }
+    const out = await sendPumui(text, { web: true, runtime })
+    expect(out).toMatchObject({ ok: true, route: 'extension' })
+    expect(out.message).toContain('확장 작업함에 보관했어요')
+    expect(out.message).toContain('[K-에듀파인에 채우기]')
+    expect(out.message).toContain('저장은 확인한 뒤 직접')
   })
 
   it('gives the 품의 to the extension from the web app, never to the server queue', async () => {
     const calls: unknown[] = []
     const runtime = {
-      sendMessage: (id: string, msg: unknown, cb: (r: unknown) => void) => (
-        calls.push([id, msg]),
-        cb({ ok: true })
-      ),
+      sendMessage: (id: string, msg: { type: string }, cb: (r: unknown) => void) => {
+        calls.push([id, msg])
+        cb(
+          msg.type === 'work:capabilities'
+            ? { ok: true, manualFillProtocol: 1 }
+            : { ok: true, stored: true },
+        )
+      },
     }
     let direct = false
     const out = await sendPumui(text, {
@@ -116,29 +123,33 @@ describe('sendPumui', () => {
       ),
     })
     expect(out).toMatchObject({ ok: true, route: 'extension' })
-    expect(calls).toEqual([[EXTENSION_ID, { type: 'work:send', feature: 'edufine-pumui', text }]])
+    expect(calls).toEqual([
+      [EXTENSION_ID, { type: 'work:capabilities' }],
+      [
+        EXTENSION_ID,
+        {
+          type: 'work:send',
+          feature: 'edufine-pumui',
+          text,
+          requestId: expect.stringMatching(/^[a-f0-9-]{36}$/i),
+        },
+      ],
+    ])
     expect(direct).toBe(false)
   })
 
-  it('sends again under the old name to an extension from before task names (0.4.0)', async () => {
+  it('does not send work to an extension without the manual fill protocol', async () => {
     const calls: unknown[] = []
     const runtime = {
-      sendMessage: (_id: string, msg: { type: string }, cb: (r: unknown) => void) => (
-        calls.push(msg),
-        cb(
-          msg.type === 'pumui:send'
-            ? { ok: true, moved: 'focused' }
-            : { ok: false, reason: '알 수 없는 요청이에요.' },
-        )
-      ),
+      sendMessage: (_id: string, msg: unknown, cb: (r: unknown) => void) => {
+        calls.push(msg)
+        cb({ ok: false, reason: '알 수 없는 요청이에요.' })
+      },
     }
     const out = await sendPumui(text, { web: true, runtime })
-    expect(out).toMatchObject({ ok: true, route: 'extension' })
-    expect(out.message).toContain('K-에듀파인 화면으로 옮겼어요')
-    expect(calls).toEqual([
-      { type: 'work:send', feature: 'edufine-pumui', text },
-      { type: 'pumui:send', text },
-    ])
+    expect(out).toMatchObject({ ok: false, route: 'none' })
+    expect(out.message).toContain('최신 똑딱 확장 프로그램으로 업데이트')
+    expect(calls).toEqual([{ type: 'work:capabilities' }])
   })
 
   it('says the extension is missing when the browser has none or it does not answer', async () => {
@@ -165,8 +176,12 @@ describe('sendPumui', () => {
 
   it('passes on the extension refusing a 품의', async () => {
     const runtime = {
-      sendMessage: (_i: string, _m: unknown, cb: (r: unknown) => void) =>
-        cb({ ok: false, reason: '합계가 품목 금액의 합과 달라요.' }),
+      sendMessage: (_i: string, msg: { type: string }, cb: (r: unknown) => void) =>
+        cb(
+          msg.type === 'work:capabilities'
+            ? { ok: true, manualFillProtocol: 1 }
+            : { ok: false, reason: '합계가 품목 금액의 합과 달라요.' },
+        ),
     }
     expect(await sendPumui(text, { web: true, runtime })).toEqual({
       ok: false,
