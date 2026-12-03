@@ -4,6 +4,10 @@
 
 <!-- GITHUB-RELEASES:START -->
 
+### [v0.22.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.22.0) · 2026-12-03
+
+웹에서 만든 학교 업무 자료를 크롬 확장 프로그램의 작업함으로 보내고, 나이스와 K-에듀파인에서 확인한 뒤 입력할 수 있습니다.
+
 ### [v0.21.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.21.0) · 2026-11-29
 
 생기부에서 작성한 학생별 글을 나이스 입력 화면으로 보낼 수 있습니다.
@@ -119,8 +123,4 @@ Codex를 로컬 중계 프로그램으로 연결해 쓰는 경우에도 그 모�
 ### [v0.14.1](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.14.1) · 2026-11-02
 
 한글 문서를 열면 AI가 먼저 양식을 분석해 알려 주고, ‘서식 고정’을 켜면 서식은 그대로 둔 채 내용만 양식에 맞춰 고칩니다.
-
-### [v0.14.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.14.0) · 2026-10-31
-
-AI로 문서 일에서 해방되는 오픈소스 작업실의 첫 공개 릴리스입니다.
 <!-- GITHUB-RELEASES:END -->

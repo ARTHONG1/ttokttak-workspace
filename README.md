@@ -56,7 +56,7 @@
 
 <!-- GITHUB-RELEASES:START -->
 
-**[v0.21.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.21.0) · 2026-11-29** — 생기부에서 작성한 학생별 글을 나이스 입력 화면으로 보낼 수 있습니다.
+**[v0.22.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.22.0) · 2026-12-03** — 웹에서 만든 학교 업무 자료를 크롬 확장 프로그램의 작업함으로 보내고, 나이스와 K-에듀파인에서 확인한 뒤 입력할 수 있습니다.
 
 [모든 버전의 변경 내역 보기](https://github.com/ARTHONG1/ttokttak-workspace/releases)
 <!-- GITHUB-RELEASES:END -->
