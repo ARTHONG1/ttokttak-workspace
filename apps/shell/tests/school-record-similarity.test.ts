@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  entriesFromText,
-  entriesToCsv,
-  pairsToCsv,
   rewordRequest,
   rewordTargets,
   sameWording,
@@ -64,12 +61,6 @@ describe('similar pairs', () => {
     expect(pairs[0].percent).toBe(100)
     expect(similarPairs(entries, 95)).toHaveLength(1)
   })
-
-  it('writes them as a CSV', () => {
-    const csv = pairsToCsv(entries, similarPairs(entries, 95)).split('\n')
-    expect(csv[0]).toBe('학생 1,학생 2,유사도(%),글 1,글 2')
-    expect(csv[1].startsWith('김하늘,최우주,100,')).toBe(true)
-  })
 })
 
 describe('shared wording', () => {
@@ -100,7 +91,6 @@ describe('shared wording', () => {
     expect(text).toContain('- 강낭콩을 기르며 한살이를 관찰하고 관찰 일지를 꼼꼼히 기록함')
     expect(text).not.toContain('리코더')
     expect(text).not.toContain('김하늘')
-    expect(entriesToCsv(entries.slice(0, 1)).split('\n')[0]).toBe('이름,내용')
   })
 
   it('marks the wording both texts have, spaces inside it included', () => {
@@ -112,36 +102,5 @@ describe('shared wording', () => {
 
   it('marks nothing when nothing is shared', () => {
     expect(sharedPieces(A, C)).toEqual([{ text: A, shared: false }])
-  })
-})
-
-describe('entries from a file', () => {
-  it('reads a sheet: names under 성명, the text from the column with the most writing', () => {
-    const text = [
-      '# Sheet1',
-      '2026학년도 생기부',
-      '번호 | 성명 | 과목 | 세부능력 및 특기사항',
-      '1 | 김하늘 | 과학 | ' + A,
-      '2 | 이바다 | 과학 | ' + C,
-      '3 | 박나래 | 과학 | ',
-      '# Sheet2',
-      '이름 | 내용',
-      '다른반 | ' + B,
-    ].join('\n')
-    expect(entriesFromText(text)).toEqual([
-      { name: '김하늘', text: A },
-      { name: '이바다', text: C },
-    ])
-  })
-
-  it('reads a CSV with quoted text, and numbers the rows without a name column', () => {
-    expect(entriesFromText('\uFEFF이름,내용\n김하늘,"탐구에 적극적임, 성실함."\n')).toEqual([
-      { name: '김하늘', text: '탐구에 적극적임, 성실함.' },
-    ])
-    expect(entriesFromText('첫 번째 글입니다\n두 번째 글입니다\n')).toEqual([
-      { name: '1번', text: '첫 번째 글입니다' },
-      { name: '2번', text: '두 번째 글입니다' },
-    ])
-    expect(entriesFromText('')).toEqual([])
   })
 })

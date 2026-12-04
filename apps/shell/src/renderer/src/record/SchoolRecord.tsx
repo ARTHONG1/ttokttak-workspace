@@ -63,7 +63,6 @@ import {
 import { NEIS_RECORD, recordPackageFromWork, recordSendProblem, sendRecord } from './record-send'
 import { offerWork, type OfferedWork } from '../work-pull'
 import { askRecordAi, cancelRecordAi, rewordWithAi, studentsAtOnce } from './record-ai'
-import { SimilarityCheck } from './SimilarityCheck'
 import {
   NOT_REWORDED,
   WARN_FLOOR,
@@ -289,8 +288,6 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
   const [countText, setCountText] = useState<string | null>(null)
   const csvRef = useRef<HTMLInputElement>(null)
   const [toast, say] = useToast()
-  /** 유사도 자세히 보기: the full check, with texts written elsewhere too */
-  const [simOpen, setSimOpen] = useState(false)
   /** the student whose shared wording is shown, as mode + ':' + id */
   const [phrasesOf, setPhrasesOf] = useState<string | null>(null)
   /** a reworded text and what it was, by mode + ':' + id, to take the rewording back */
@@ -371,6 +368,19 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the students by their texts
   }, [resultsKey])
+
+  // every written text against the others: how much the closest one shares, shown beside the bytes
+  const closest = useMemo(() => {
+    const written = textsOf(work).filter((e) => e.text)
+    const out = new Map<string, { name: string; percent: number }>()
+    if (written.length < 2) return out
+    for (const [index, w] of warnings(written, 0)) {
+      out.set(written[index].id, { name: written[w.other].name, percent: w.percent })
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the students by their texts
+  }, [resultsKey])
+  const highest = Math.max(0, ...[...closest.values()].map((c) => c.percent))
 
   /* ---------------------------------------------------------------- writing */
 
@@ -1248,14 +1258,6 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                 <button
                   type="button"
                   className="sf-text-btn"
-                  data-testid="record-similarity-open"
-                  onClick={() => setSimOpen(true)}
-                >
-                  유사도 자세히 보기
-                </button>
-                <button
-                  type="button"
-                  className="sf-text-btn"
                   data-testid="record-clear"
                   disabled={anyBusy}
                   onClick={() =>
@@ -1425,6 +1427,12 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                 </button>
               </div>
             )}
+            {alike.size === 0 && closest.size > 1 && (
+              <p className="sr-sim-ok" role="status" data-testid="record-similarity-ok">
+                <b>많이 겹치는 글이 없어요.</b> {closest.size}명의 글을 서로 비교했어요(가장 높은{' '}
+                {highest}%). {WARN_FLOOR}% 이상 겹치면 학생 카드에 알려 드려요.
+              </p>
+            )}
 
             <ol className="sr-students">
               {work.students.map((s, i) => {
@@ -1432,6 +1440,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                 const bytes = neisBytes(s.result)
                 const key = mode + ':' + s.id
                 const warn = alike.get(s.id)
+                const near = closest.get(s.id)
                 // the rewording is undone only while the text is still what the AI gave
                 const undo = reworded[key] && reworded[key].now === s.result ? reworded[key] : null
                 return (
@@ -1520,15 +1529,33 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                     <label className="sf-field">
                       <span className="sr-result-label">
                         {resultName}
-                        <em
-                          className={
-                            'sr-bytes' + (limit !== null && bytes > limit ? ' is-over' : '')
-                          }
-                          data-testid="record-bytes"
-                        >
-                          {bytes.toLocaleString('ko-KR')}
-                          {limit !== null ? ' / ' + limit.toLocaleString('ko-KR') : ''} 바이트
-                        </em>
+                        <span className="sr-result-meta">
+                          {near && !writing && (
+                            <em
+                              className={
+                                'sr-overlap' +
+                                (near.percent >= 70
+                                  ? ' is-high'
+                                  : near.percent >= WARN_FLOOR
+                                    ? ' is-warn'
+                                    : '')
+                              }
+                              data-testid="record-overlap"
+                              title={near.name + '의 글과 가장 비슷해요'}
+                            >
+                              겹침 {near.percent}%
+                            </em>
+                          )}
+                          <em
+                            className={
+                              'sr-bytes' + (limit !== null && bytes > limit ? ' is-over' : '')
+                            }
+                            data-testid="record-bytes"
+                          >
+                            {bytes.toLocaleString('ko-KR')}
+                            {limit !== null ? ' / ' + limit.toLocaleString('ko-KR') : ''} 바이트
+                          </em>
+                        </span>
                       </span>
                       <textarea
                         rows={4}
@@ -1732,17 +1759,6 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
               </ul>
             )}
           </div>
-        </Modal>
-      )}
-
-      {simOpen && (
-        <Modal title="유사도 자세히 보기" onClose={() => setSimOpen(false)} wide>
-          <SimilarityCheck
-            works={works}
-            initialSource={mode}
-            say={say}
-            onReword={(m, id, result) => patchStudent(m, id, { result })}
-          />
         </Modal>
       )}
 

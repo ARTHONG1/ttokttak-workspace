@@ -4,8 +4,6 @@
  * sit in a run of SHINGLE or more letters found in both (spaces and marks left out), and
  * those runs are what the page marks.
  */
-import { parseCsv } from './record-core'
-
 export interface Entry {
   name: string
   text: string
@@ -15,7 +13,6 @@ export interface Entry {
 
 /** letters in a row that must match before it counts as the same wording */
 export const SHINGLE = 6
-export const MAX_ENTRIES = 300
 /** shorter texts say too little to compare */
 export const MIN_LETTERS = 12
 
@@ -120,65 +117,6 @@ export function sharedPieces(text: string, other: string): Piece[] {
   return pieces
 }
 
-const NAME_HEADERS = ['이름', '성명', '학생명', '학생이름']
-const key = (cell: string): string => cell.replace(/\s+/g, '')
-
-/**
- * The entries of a file read as text: a sheet's rows as "a | b | c" (how the app reads a
- * spreadsheet), or a CSV or TSV. The names are under 이름 or 성명; the text is the column
- * that holds the most writing. Without a name column the rows are numbered.
- */
-export function entriesFromText(raw: string): Entry[] {
-  const text = raw.replace(/^\uFEFF/, '')
-  const lines = text.split(/\r?\n/)
-  let rows: string[][]
-  if (lines.some((l) => l.startsWith('# ')) || lines[0]?.includes(' | ')) {
-    rows = []
-    let sheets = 0
-    for (const line of lines) {
-      if (line.startsWith('# ')) {
-        sheets += 1
-        if (sheets > 1 && rows.length > 0) break
-        continue
-      }
-      if (line.trim()) rows.push(line.split('|').map((c) => c.trim()))
-    }
-  } else if (lines[0]?.includes('\t') && !lines[0].includes(',')) {
-    rows = lines.filter((l) => l.trim()).map((l) => l.split('\t').map((c) => c.trim()))
-  } else {
-    rows = parseCsv(text).map((r) => r.map((c) => c.trim()))
-  }
-  rows = rows
-    .map((r) => r.map((c) => (/^\(\d+ empty\)$/.test(c) ? '' : c)))
-    .filter((r) => r.some(Boolean))
-  if (rows.length === 0) return []
-  const headerAt = rows.findIndex((r) => r.some((c) => NAME_HEADERS.includes(key(c))))
-  const nameAt = headerAt < 0 ? -1 : rows[headerAt].findIndex((c) => NAME_HEADERS.includes(key(c)))
-  const body = rows.slice(headerAt + 1)
-  const width = Math.max(...body.map((r) => r.length), 0)
-  let textAt = -1
-  let most = 0
-  for (let col = 0; col < width; col++) {
-    if (col === nameAt) continue
-    const letters = body.reduce((n, r) => n + (r[col] ?? '').length, 0)
-    if (letters > most) {
-      most = letters
-      textAt = col
-    }
-  }
-  if (textAt < 0) return []
-  return body
-    .map((r, i) => ({
-      name: (nameAt < 0 ? '' : (r[nameAt] ?? '')) || i + 1 + '번',
-      text: r[textAt] ?? '',
-    }))
-    .filter((e) => e.text.trim())
-    .slice(0, MAX_ENTRIES)
-}
-
-const csvCell = (value: string): string =>
-  /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value
-
 /* ------------------------------------------------------------------ warnings and rewording */
 
 /** from this much on a text is warned about beside the student */
@@ -275,28 +213,4 @@ export function rewordTargets(entries: readonly Entry[], floor: number): number[
     if (!targets.has(p.a) && !targets.has(p.b)) targets.add(p.b)
   }
   return [...targets].sort((a, b) => a - b)
-}
-
-/** every entry as a CSV (after rewording a file's texts) */
-export function entriesToCsv(entries: readonly Entry[]): string {
-  return ['이름,내용', ...entries.map((e) => [e.name, e.text].map(csvCell).join(','))].join('\n')
-}
-
-/** the pairs as a CSV to keep */
-export function pairsToCsv(entries: readonly Entry[], pairs: readonly Pair[]): string {
-  const lines = ['학생 1,학생 2,유사도(%),글 1,글 2']
-  for (const p of pairs) {
-    lines.push(
-      [
-        entries[p.a].name,
-        entries[p.b].name,
-        String(p.percent),
-        entries[p.a].text,
-        entries[p.b].text,
-      ]
-        .map(csvCell)
-        .join(','),
-    )
-  }
-  return lines.join('\n')
 }
