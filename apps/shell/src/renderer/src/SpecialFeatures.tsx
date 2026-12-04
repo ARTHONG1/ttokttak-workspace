@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { PUMUI_FILE_EXTENSION } from '@genoffice/ttokttak-extension/package'
 import type { CartFileKind } from '../../shared/home-api'
-import { isWebEdition } from './edition'
+import { clearWebAddressFeature, isWebEdition, webAddressFeature } from './edition'
 import { PARSE_SYSTEM, PUMUI_EXTRACT_SYSTEM } from './proposal-prompts'
 import { PUMUI, pumuiPackageFromWork, sendPumui, workProblem } from './pumui-send'
 import { offerWork, type OfferedWork } from './work-pull'
@@ -1175,7 +1175,8 @@ export function SpecialFeatures({
   /** web only: back to the trial home */
   onExit?: () => void
 }): ReactElement {
-  const [open, setOpen] = useState<FeatureId | null>(null)
+  const [open, setOpen] = useState<FeatureId | null>(() => webAddressFeature())
+  useEffect(() => clearWebAddressFeature(), [])
   return (
     <div className={'sf sf-' + variant} data-testid="special-features">
       {open === null && onExit && (

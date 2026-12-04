@@ -14,7 +14,7 @@ import { ClassTools } from './ClassTools'
 import { HubTiles, type HubPage } from './HubTiles'
 import { SpecialFeatures } from './SpecialFeatures'
 import { GO_HOME_EVENT, SHOW_INTRO_EVENT } from './desktop-start'
-import { isWebEdition } from './edition'
+import { isWebEdition, webAddressFeature } from './edition'
 import { DesktopPopups, HomePromos, useNotices } from './notice/HomeNotices'
 import './trial-home.css'
 
@@ -139,7 +139,7 @@ export function TrialHome(): ReactElement {
   const recents = useRecents()
   const notices = useNotices()
   const [dragging, setDragging] = useState(false)
-  const [page, setPage] = useState<HubPage | null>(null)
+  const [page, setPage] = useState<HubPage | null>(() => (webAddressFeature() ? 'work' : null))
 
   useEffect(() => {
     const goHome = () => setPage(null)
