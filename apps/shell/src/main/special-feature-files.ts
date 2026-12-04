@@ -26,6 +26,8 @@ export const FEATURE_LINKS = {
   banjjakVideo: 'https://www.youtube.com/watch?v=3jqIJk5MGoo&t=1s',
   /** 똑딱업무 > 똑딱서명's introduction video */
   ttokSignVideo: 'https://youtu.be/tLxKYB8qInY',
+  /** 똑딱업무 > 생기부's introduction video (똑딱생기부 설명 영상) */
+  recordVideo: 'https://youtu.be/Yfx4MP6UrtA',
 } as const
 export type FeatureLinkSite = keyof typeof FEATURE_LINKS
 

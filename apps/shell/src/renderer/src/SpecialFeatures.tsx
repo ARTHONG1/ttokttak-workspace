@@ -26,10 +26,10 @@ import {
 } from './special-common'
 import { QuizGenerator, QuizIcon } from './QuizGenerator'
 import { TtokSign } from './sign/TtokSign'
-import { SignVideoPreview } from './sign/sign-video'
+import { FeatureVideoPreview, RECORD_VIDEO, SignVideoPreview } from './sign/sign-video'
 import { ConvertIcon, TtokConvert } from './convert/TtokConvert'
 import { OrganizeIcon, TtokOrganize } from './organize/TtokOrganize'
-import { RecordIcon, SchoolRecord } from './record/SchoolRecord'
+import { SchoolRecord } from './record/SchoolRecord'
 import { DirectTransferControls, useDirectTransferProgress } from './direct-transfer-controls'
 import './special-features.css'
 import './quiz-generator.css'
@@ -98,18 +98,13 @@ export const FEATURES: Feature[] = [
 
 /** the picture side of a card that has no video: a tilted paper with the tool's stamp */
 const CARD_VISUAL: Record<
-  Exclude<FeatureId, 'sign'>,
+  Exclude<FeatureId, 'sign' | 'record'>,
   { kicker: string; stamp: string; caption: string }
 > = {
   proposal: { kicker: '문서 작성', stamp: 'AI', caption: '장바구니에서 기안문까지' },
   quiz: { kicker: '학습 자료', stamp: 'Q & A', caption: '자료 하나로 다채로운 퀴즈' },
   convert: { kicker: '형식 바꾸기', stamp: 'HWP→PDF', caption: '올리고, 고르고, 내려받기' },
   organize: { kicker: '문서 정리', stamp: '합치기·나누기', caption: '쪽 지우기와 용량 줄이기까지' },
-  record: {
-    kicker: '학교생활기록부',
-    stamp: '세특·행발',
-    caption: '관찰 기록에서 나이스 문장까지',
-  },
 }
 
 /** what 임시 저장 keeps, under the original's key and shape */
@@ -353,6 +348,8 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
           <article key={f.id} className={'sf-work-card sf-work-card-' + f.id}>
             {f.id === 'sign' ? (
               <SignVideoPreview />
+            ) : f.id === 'record' ? (
+              <FeatureVideoPreview video={RECORD_VIDEO} />
             ) : (
               <button
                 type="button"
@@ -368,8 +365,6 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
                     <ConvertIcon />
                   ) : f.id === 'organize' ? (
                     <OrganizeIcon />
-                  ) : f.id === 'record' ? (
-                    <RecordIcon />
                   ) : (
                     <ProposalIcon />
                   )}

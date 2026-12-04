@@ -359,6 +359,7 @@ export interface HomeApi {
       | 'banjjak'
       | 'banjjakVideo'
       | 'ttokSignVideo'
+      | 'recordVideo'
       | import('./intro-links').IntroLinkKey,
   ): Promise<void>
   /** open the in-app manual, at `topic` (a help topic id) when given */
