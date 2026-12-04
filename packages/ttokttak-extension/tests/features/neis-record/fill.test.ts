@@ -31,7 +31,7 @@ describe('filling the NEIS grid', () => {
       wait,
       progress: (i) => seen.push(i),
     })
-    expect(result).toEqual({ written: 3, passed: 0, next: 3, stop: null })
+    expect(result).toEqual({ written: 3, passed: 0, kept: [], next: 3, stop: null })
     expect(fake.texts()).toEqual(['탐구에 적극적임.', '관찰 일지를 꼼꼼히 씀.', '발표를 잘함.', ''])
     expect(seen).toEqual([0, 1, 2])
     // it stays on the last student's row
@@ -51,6 +51,18 @@ describe('filling the NEIS grid', () => {
     fake.select(0)
     await fillGrid(document, one, options({ whenFilled: 'replace' }), { wait })
     expect(fake.texts()[0]).toBe('탐구에 적극적임.')
+  })
+
+  it('leaves another text that is already there, and counts the same text as written', async () => {
+    const fake = mountFakeNeis(document, [
+      { name: '김하늘', text: '성실함.' },
+      { name: '이바다', text: '관찰 일지를 꼼꼼히 씀.' },
+      CLASS[2],
+    ])
+    fake.select(0)
+    const result = await fillGrid(document, WORK, options({ whenFilled: 'keep' }), { wait })
+    expect(result).toEqual({ written: 2, passed: 0, kept: ['김하늘'], next: 3, stop: null })
+    expect(fake.texts()).toEqual(['성실함.', '관찰 일지를 꼼꼼히 씀.', '발표를 잘함.'])
   })
 
   it('passes over a student without a text and keeps the rows after it in step', async () => {
@@ -100,7 +112,7 @@ describe('filling the NEIS grid', () => {
     const fake = mountFakeNeis(document, CLASS)
     fake.select(1)
     const result = await fillGrid(document, WORK, options({ from: 1 }), { wait })
-    expect(result).toEqual({ written: 2, passed: 0, next: 3, stop: null })
+    expect(result).toEqual({ written: 2, passed: 0, kept: [], next: 3, stop: null })
     expect(fake.texts()).toEqual(['', '관찰 일지를 꼼꼼히 씀.', '발표를 잘함.', ''])
   })
 

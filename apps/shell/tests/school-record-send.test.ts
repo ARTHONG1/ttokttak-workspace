@@ -129,8 +129,8 @@ describe('sendRecord', () => {
       ],
     ])
     expect(out).toMatchObject({ ok: true, route: 'extension' })
-    expect(out.message).toContain('확장 작업함에 보관했어요')
-    expect(out.message).toContain('[나이스에 채우기]')
+    expect(out.message).toContain('확장 프로그램에 담았어요')
+    expect(out.message).toContain('[나이스로 보내기]')
     expect(out.message).toContain('저장은 확인한 뒤 직접')
   })
 

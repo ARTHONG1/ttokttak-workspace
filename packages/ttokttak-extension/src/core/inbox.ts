@@ -1,13 +1,14 @@
 /**
- * The 받은 작업함: the latest work sent for each task (from the web app or the desktop app),
- * kept in extension storage until the task is done with it or a day has passed. Pure rules
- * only; the background reads and writes chrome.storage with them.
+ * The 받은 자료: the latest work for each task (sent from the web app, taken from it with
+ * [웹앱에서 가져오기], or pasted into the popup), kept in extension storage until newer work
+ * replaces it, the teacher clears it or a day has passed. Pure rules only; the background
+ * reads and writes chrome.storage with them.
  */
 
 export interface InboxEntry {
   /** the task's own work text (for 에듀파인 품의, a 품의 꾸러미) */
   text: string
-  from: 'web' | 'desktop'
+  from: 'web' | 'desktop' | 'paste'
   receivedAt: number
   requestId?: string
 }
@@ -25,7 +26,7 @@ function readEntry(entry: unknown): InboxEntry | null {
   const e = entry as Partial<InboxEntry> | null
   if (!e || typeof e !== 'object') return null
   if (typeof e.text !== 'string' || !e.text) return null
-  if (e.from !== 'web' && e.from !== 'desktop') return null
+  if (e.from !== 'web' && e.from !== 'desktop' && e.from !== 'paste') return null
   if (typeof e.receivedAt !== 'number' || !Number.isFinite(e.receivedAt)) return null
   return {
     text: e.text,

@@ -94,7 +94,7 @@ export type RecordSendOutcome =
   | { ok: false; route: 'direct' | 'none'; message: string }
 
 const HOW_TO_FILL =
-  '보낸 업무의 나이스 입력 화면을 연 뒤, 오른쪽 아래 [똑딱] 창의 [나이스에 채우기]를 누르세요. 저장은 확인한 뒤 직접 눌러 주세요.'
+  '나이스 입력 화면에서 첫 학생 줄을 누른 뒤, 크롬 오른쪽 위의 똑딱작업실 확장 아이콘을 눌러 [나이스로 보내기]를 누르세요. 저장은 확인한 뒤 직접 눌러 주세요.'
 
 export const NO_RECORD_EXTENSION =
   '이 브라우저에 「똑딱작업실」 확장 프로그램이 없어요. 설치한 뒤 다시 누르거나, 아래 [클립보드로 복사]로 넘겨 주세요.'
@@ -102,7 +102,7 @@ const OLD_EXTENSION =
   '설치된 「똑딱작업실」 확장 프로그램이 나이스 입력을 아직 몰라요. 확장 프로그램을 0.7.0 이상으로 업데이트해 주세요.'
 
 function storedMessage(): string {
-  return '확장 작업함에 보관했어요. ' + HOW_TO_FILL
+  return '확장 프로그램에 담았어요. ' + HOW_TO_FILL
 }
 
 export async function sendRecord(text: string, deps: RecordSendDeps): Promise<RecordSendOutcome> {

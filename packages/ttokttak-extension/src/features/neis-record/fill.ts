@@ -2,7 +2,8 @@
  * Types one class's texts into the NEIS grid, student by student from the selected row
  * down. It stops rather than guess: when no row is selected, when the row is another
  * student's, when the editor does not open, or when the grid does not move on to the next
- * row. What it reports says where to pick up again.
+ * row. What it reports says where to pick up again. These are the keys and names of the
+ * author's own 「ACE → 나이스 자동 입력」 extension, used on NEIS.
  */
 import {
   closeEditor,
@@ -18,8 +19,8 @@ import type { RecordStudent } from './package'
 export interface FillOptions {
   /** fill a row only when it shows the student's name (a student without a name always fits) */
   checkNames: boolean
-  /** a cell that already holds a text: write after it, or instead of it */
-  whenFilled: 'append' | 'replace'
+  /** a cell that already holds another text: write after it, instead of it, or leave it */
+  whenFilled: 'append' | 'replace' | 'keep'
   /** the student to start with (0 first), on the selected row */
   from: number
 }
@@ -31,6 +32,8 @@ export interface FillResult {
   written: number
   /** rows passed over because the student has no text */
   passed: number
+  /** students whose cell already held another text, left as it was ('keep') */
+  kept: string[]
   /** the student to go on with; students.length when all are done */
   next: number
   stop: { reason: StopReason; message: string } | null
@@ -45,7 +48,7 @@ export interface FillHooks {
   panelHost?: Element | null
 }
 
-const who = (index: number, student: RecordStudent): string =>
+export const who = (index: number, student: RecordStudent): string =>
   index + 1 + '번째 학생' + (student.name ? '(' + student.name + ')' : '')
 
 export async function fillGrid(
@@ -56,9 +59,11 @@ export async function fillGrid(
 ): Promise<FillResult> {
   let written = 0
   let passed = 0
+  const kept: string[] = []
   const stopAt = (index: number, reason: StopReason, message: string): FillResult => ({
     written,
     passed,
+    kept,
     next: index,
     stop: { reason, message },
   })
@@ -87,12 +92,19 @@ export async function fillGrid(
     }
     if (student.text) {
       const existing = editor.value.trim()
-      await closeEditor(
-        editor,
-        options.whenFilled === 'append' && existing ? existing + ' ' + student.text : student.text,
-        hooks.wait,
-      )
-      written += 1
+      if (options.whenFilled === 'keep' && existing && existing !== student.text.trim()) {
+        await closeEditor(editor, null, hooks.wait)
+        kept.push(student.name || who(i, student))
+      } else {
+        await closeEditor(
+          editor,
+          options.whenFilled === 'append' && existing
+            ? existing + ' ' + student.text
+            : student.text,
+          hooks.wait,
+        )
+        written += 1
+      }
     } else {
       await closeEditor(editor, null, hooks.wait)
       passed += 1
@@ -105,5 +117,5 @@ export async function fillGrid(
       )
     }
   }
-  return { written, passed, next: students.length, stop: null }
+  return { written, passed, kept, next: students.length, stop: null }
 }

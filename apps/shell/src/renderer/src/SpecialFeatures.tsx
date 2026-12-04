@@ -4,7 +4,8 @@ import { PUMUI_FILE_EXTENSION } from '@genoffice/ttokttak-extension/package'
 import type { CartFileKind } from '../../shared/home-api'
 import { isWebEdition } from './edition'
 import { PARSE_SYSTEM, PUMUI_EXTRACT_SYSTEM } from './proposal-prompts'
-import { pumuiPackageFromWork, sendPumui, workProblem } from './pumui-send'
+import { PUMUI, pumuiPackageFromWork, sendPumui, workProblem } from './pumui-send'
+import { offerWork, type OfferedWork } from './work-pull'
 import { computeRows, parseExtractReply } from './pumui/compute'
 import { extractGrammar } from './pumui/grammar'
 import { flagText, flagTexts, STATUS_TEXT } from './pumui/messages'
@@ -463,6 +464,20 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
         : null,
     [checkSource, rows],
   )
+  // [웹앱에서 가져오기] in the extension takes the 품의 once it can be sent without one more yes
+  const offered = useRef<() => OfferedWork | null>(() => null)
+  useEffect(() => {
+    offered.current = () =>
+      workProblem(title, rows) || verdict?.status === 'needs_review'
+        ? null
+        : {
+            feature: PUMUI,
+            text: JSON.stringify(
+              pumuiPackageFromWork({ title, estimateData: rows, generatedArticle: article }),
+            ),
+          }
+  }, [title, rows, article, verdict])
+  useEffect(() => (isWebEdition() ? offerWork(() => offered.current()) : undefined), [])
   const rowFlags = useMemo(() => {
     const map = new Map<number, string[]>()
     for (const flag of verdict?.flags ?? []) {
@@ -942,7 +957,7 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
                         void copyText(sendNote.pkgText)
                           .then(() =>
                             say(
-                              '품의를 복사했어요. K-에듀파인 화면의 [똑딱] → [복사했거나 파일로 받은 품의 넣기]에 붙여 넣어 주세요.',
+                              '품의를 복사했어요. 크롬 오른쪽 위의 똑딱작업실 확장 아이콘 → [복사했거나 파일로 받은 자료 넣기]에 붙여 넣어 주세요.',
                             ),
                           )
                           .catch(() => say('품의를 복사하지 못했어요.', true))

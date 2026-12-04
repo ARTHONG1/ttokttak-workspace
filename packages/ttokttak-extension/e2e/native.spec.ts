@@ -8,13 +8,13 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nativeHostManifest } from '../../cli/src/edufine-register'
 import { startControlServer, type ControlServer } from '../../../apps/shell/src/main/control-server'
-import { NATIVE_HOST_NAME } from '../src/core/ids'
+import { EXTENSION_ID, NATIVE_HOST_NAME } from '../src/core/ids'
 import { buildPumuiPackage } from '../src/features/edufine-pumui/package'
-import { buildRecordPackage } from '../src/features/neis-record/package'
 
-// The desktop route end to end in a real Chromium: the extension asks for a 품의 over
-// native messaging, Chromium starts the host, the host asks a running "app" (a control
-// server with the app's protocol) and the page shows the preview.
+// The self-check's look at 똑딱작업실 (the desktop app) end to end in a real Chromium: the
+// extension pings over native messaging, Chromium starts the host, and the host asks a
+// running "app" (a control server with the app's protocol). The work itself comes from the
+// web app; the desktop app fills school sites itself, without the extension.
 const HERE = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = join(HERE, 'dist')
 const TEST_DIR = join(HERE, 'dist-test')
@@ -41,9 +41,6 @@ let server: Server
 let base = ''
 let context: BrowserContext
 let app: ControlServer | null = null
-let waiting: string | null = null
-/** the app's queue of the 생기부 task (neis-record) */
-let waitingRecord: string | null = null
 const userData = mkdtempSync(join(tmpdir(), 'ttok-appdata-'))
 const regKeys = WIN
   ? [
@@ -51,22 +48,6 @@ const regKeys = WIN
       'HKCU\\Software\\Chromium\\NativeMessagingHosts\\',
     ].map((k) => k + NATIVE_HOST_NAME)
   : []
-
-async function startApp(): Promise<void> {
-  app = await startControlServer(userData, async (req) => {
-    if (req.cmd === 'work-take' && req.feature === 'neis-record') {
-      const text = waitingRecord
-      waitingRecord = null
-      return { ok: true, result: { text } }
-    }
-    if (req.cmd !== 'work-take' || req.feature !== 'edufine-pumui')
-      return { ok: false, error: { reason: 'unsupported', message: 'x' } }
-    // like the app's queue: a 품의 is handed over once
-    const text = waiting
-    waiting = null
-    return { ok: true, result: { text } }
-  })
-}
 
 test.beforeAll(async () => {
   server = createServer(async (req, res) => {
@@ -117,6 +98,10 @@ test.beforeAll(async () => {
   })
   // the extension is ready once its background worker runs
   if (!context.serviceWorkers().length) await context.waitForEvent('serviceworker')
+  app = await startControlServer(userData, async () => ({
+    ok: false,
+    error: { reason: 'unsupported', message: 'x' },
+  }))
 })
 
 test.afterAll(async () => {
@@ -132,95 +117,31 @@ test.afterAll(async () => {
   }
 })
 
-async function takeFromDesktop(): Promise<import('@playwright/test').Page> {
-  const page = await context.newPage()
-  await page.goto(base + '/fake-edufine.html')
-  await page.getByRole('button', { name: '똑딱', exact: true }).click()
-  return page
-}
-
-test('tells the teacher to start 똑딱작업실 when it is not running', async () => {
-  const page = await takeFromDesktop()
-  await expect(page.getByText('똑딱작업실이 켜져 있어야 가져올 수 있어요')).toBeVisible({
-    timeout: 20_000,
-  })
-  await page.close()
-})
-
-test('takes the waiting 품의 from the running app and fills the screen', async () => {
-  await startApp()
-  waiting = pkgText
-  const page = await takeFromDesktop()
-  await expect(page.getByRole('heading', { name: '체육관 공 구입 품의' })).toBeVisible({
-    timeout: 20_000,
-  })
-  await page.getByLabel('현재 품의등록 화면과 선택한 예산 줄이 맞는지 확인했어요.').check()
-  await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 1줄과 제목·개요를 확인했어요.')).toBeVisible()
-  const rows = await page.evaluate(() => (window as any).__fake.dataset('dsPrdlstDtl').rows)
-  expect(rows[0]).toMatchObject({ prdlstCn: '배구공', qty: 10, expectUntpc: 20000 })
-  await page.close()
-})
-
-test('a 품의 taken from the app is still there after a look and [취소]', async () => {
-  waiting = pkgText
-  const page = await takeFromDesktop()
-  await expect(page.getByRole('heading', { name: '체육관 공 구입 품의' })).toBeVisible({
-    timeout: 20_000,
-  })
-  await page.getByRole('button', { name: '취소' }).click()
-  expect(waiting).toBeNull()
-  await page.getByRole('button', { name: '똑딱', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '체육관 공 구입 품의' })).toBeVisible()
-  await page.getByLabel('현재 품의등록 화면과 선택한 예산 줄이 맞는지 확인했어요.').check()
-  await page.getByRole('button', { name: 'K-에듀파인에 채우기' }).click()
-  await expect(page.getByText('품목 1줄과 제목·개요를 확인했어요.')).toBeVisible()
-  await page.close()
-})
-
 test('the self-check shows the app connection', async () => {
+  const sw = context.serviceWorkers()[0]
   const page = await context.newPage()
-  await page.goto(base + '/fake-edufine.html')
-  await page.getByRole('button', { name: '똑딱', exact: true }).click()
-  await page.getByText('문제가 있을 때').click()
-  await page.getByRole('button', { name: '연결 점검' }).click()
-  const row = page.locator('tr', { hasText: '똑딱작업실 프로그램 연결' })
-  await expect(row).toContainText('✓', { timeout: 20_000 })
-  await page.close()
-})
-
-test('takes the 생기부 class from the running app and types it into the NEIS grid', async () => {
-  waitingRecord = JSON.stringify({
-    ...buildRecordPackage({
-      mode: 'behavior',
-      title: '행발 · 2명',
-      students: [
-        { name: '김하늘', text: '배려심이 깊고 책임감이 강함.' },
-        { name: '이바다', text: '모둠 활동에서 의견을 차분히 정리함.' },
-      ],
-    }),
-    destination: { screen: 'behavior' },
-  })
-  // a 품의 waiting in the app stays in its own queue
-  waiting = pkgText
-  const page = await context.newPage()
-  await page.goto(base + '/fake-neis.html?mode=behavior')
-  await page.getByRole('button', { name: '똑딱', exact: true }).click()
+  await page.goto(base + '/fake-edufine.html?screen=other')
+  await expect.poll(() => page.evaluate(() => Boolean((window as any).__fake))).toBe(true)
+  // a send over another K-에듀파인 screen opens the panel with its 「문제가 있을 때」 part
+  const sender = await context.newPage()
+  await sender.goto(base + '/web-sender.html')
+  await sender.evaluate((t) => (window as any).sendToExtension(t), pkgText)
+  await sender.close()
+  const tabId = await sw.evaluate(
+    async (u) =>
+      ((await (globalThis as any).chrome.tabs.query({})) as { id: number; url?: string }[]).find(
+        (t) => t.url === u,
+      )?.id,
+    page.url(),
+  )
+  const popup = await context.newPage()
+  await popup.goto('chrome-extension://' + EXTENSION_ID + '/popup.html?tab=' + tabId)
+  await popup.getByRole('button', { name: 'K-에듀파인으로 보내기 ▶' }).click()
   const panel = page.getByRole('dialog', { name: '똑딱작업실' })
-  await expect(panel.getByRole('heading', { name: '행발 · 2명' })).toBeVisible({ timeout: 20_000 })
-  expect(waitingRecord).toBeNull()
-  expect(waiting).toBe(pkgText)
-  await panel
-    .getByLabel('현재 학교급·학년·학급·학기·기록 항목 및 학생 번호가 맞는지 확인했어요.')
-    .check()
-  await panel.getByRole('button', { name: '나이스에 채우기' }).click()
-  await expect(panel.getByRole('heading', { name: '채웠어요' })).toBeVisible({ timeout: 30_000 })
-  expect(await page.evaluate(() => (window as any).__neis.texts())).toEqual([
-    '배려심이 깊고 책임감이 강함.',
-    '모둠 활동에서 의견을 차분히 정리함.',
-    '',
-    '',
-  ])
-  waiting = null
+  await panel.getByText('문제가 있을 때').click()
+  await panel.getByRole('button', { name: '연결 점검' }).click()
+  const row = panel.locator('tr', { hasText: '똑딱작업실 프로그램 연결' })
+  await expect(row).toContainText('✓', { timeout: 20_000 })
+  await popup.close()
   await page.close()
 })

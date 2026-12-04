@@ -1,33 +1,43 @@
 /**
- * Extension background: keeps the 화면 이름표 current, receives work for each task from
- * the 똑딱작업실 web app (externally_connectable) and from the desktop app (native
- * messaging) into that task's 받은 작업함, and answers the page scripts the manifest puts on
- * every https://*.go.kr page (the page script shows the 똑딱 button only on a known site).
+ * Extension background: keeps the 화면 이름표 current and holds the latest work for each
+ * task. Work comes from the 똑딱작업실 web app (its send, externally_connectable, or the
+ * popup's [웹앱에서 가져오기], which reads the web app tab) or from a paste in the popup. The
+ * popup's send button asks the site page open in front to fill it; the page script in that
+ * tab takes the work once. Nothing is filled without that press.
  */
-import type { SiteId } from '../core/feature'
+import { SITE_NAMES, type SiteId } from '../core/feature'
 import { NATIVE_HOST_NAME, SCREEN_MAP_URL, WEB_APP_ORIGINS } from '../core/ids'
 import { freshEntry, inboxKey, migrateInbox, type InboxEntry } from '../core/inbox'
 import { migratePlaces, placeKey, readPlace, type Place } from '../core/places'
-import { featureInfo } from '../core/registry'
+import { FEATURES, featureInfo } from '../core/registry'
 import { isNeisHost } from '../sites/neis/grid'
 import { parsePumuiPackage } from '../features/edufine-pumui/package'
-import { parseRecordPackage } from '../features/neis-record/package'
+import { parseRecordPackage, RECORD_MODE_NAME, writtenCount } from '../features/neis-record/package'
 import { DEFAULT_SCREEN_MAP, parseScreenMap, type ScreenMap } from '../sites/edufine/screen-map'
-import { PAGE_REQUESTS, POPUP_REQUESTS, type Moved, type NativeReply } from './messages'
+import {
+  PAGE_REQUESTS,
+  POPUP_REQUESTS,
+  type Moved,
+  type NativeReply,
+  type PopupReply,
+  type PopupState,
+} from './messages'
 
 /** how old the stored 화면 이름표 may get before the next page asks for a fresh one */
 const MAP_REFRESH_MS = 12 * 3_600_000
-/** after a send opens or brings K-에듀파인 forward, its page opens the 똑딱 panel by itself
- * when K-에듀파인 is ready within this time (a login can come first) */
-const AUTO_OPEN_MS = 15 * 60_000
+/** how long the popup's send waits for the page to say the site runs there */
+const RUN_ANSWER_MS = 3_000
+/** how long the page has to take the work the popup's send named */
+const RUN_TAKE_MS = 30_000
 
 type Sender = {
   url?: string
   documentId?: string
   frameId?: number
-  documentLifecycle?: string
   tab?: { id?: number; openerTabId?: number }
 }
+type Tab = { id?: number; windowId?: number; url?: string }
+
 // Chrome storage has no compare-and-swap. Funnel inbox checks and writes through one queue.
 let inboxQueue = Promise.resolve()
 function withInbox<T>(run: () => Promise<T>): Promise<T> {
@@ -39,12 +49,27 @@ function withInbox<T>(run: () => Promise<T>): Promise<T> {
   return result
 }
 
-/** each task's check of its work text: nothing else is kept, shown or filled */
-const CHECKS: Readonly<
-  Record<string, (text: string) => { ok: true } | { ok: false; reason: string }>
+type Checked = { ok: true } | { ok: false; reason: string }
+/** each task's check of its work text (nothing else is kept or filled) and its popup line */
+const TASKS: Readonly<
+  Record<string, { check(text: string): Checked; summary(text: string): string }>
 > = {
-  'edufine-pumui': (t) => parsePumuiPackage(t),
-  'neis-record': (t) => parseRecordPackage(t),
+  'edufine-pumui': {
+    check: (t) => parsePumuiPackage(t),
+    summary: (t) => {
+      const p = parsePumuiPackage(t)
+      return p.ok ? '「' + p.pkg.title + '」 품목 ' + p.pkg.items.length + '개' : ''
+    },
+  },
+  'neis-record': {
+    check: (t) => parseRecordPackage(t),
+    summary: (t) => {
+      const p = parseRecordPackage(t)
+      return p.ok
+        ? RECORD_MODE_NAME[p.pkg.mode] + ' ' + writtenCount(p.pkg.students) + '명 · ' + p.pkg.title
+        : ''
+    },
+  },
 }
 /** what came from the web app or the desktop app before work carried a task name */
 const PUMUI = 'edufine-pumui'
@@ -53,7 +78,7 @@ const SITES: readonly SiteId[] = ['edufine', 'neis']
 
 /** the task a request names, when this extension has it */
 function taskOf(feature: unknown): string | null {
-  return typeof feature === 'string' && featureInfo(feature) && CHECKS[feature] ? feature : null
+  return typeof feature === 'string' && featureInfo(feature) && TASKS[feature] ? feature : null
 }
 
 const siteOf = (payload: unknown): SiteId | null => {
@@ -61,55 +86,28 @@ const siteOf = (payload: unknown): SiteId | null => {
   return SITES.find((x) => x === s) ?? null
 }
 
-const leaseKey = (task: string): string => 'lease:' + task
-const receiptKey = (task: string): string => 'receipts:' + task
-
-/** Only known work origins can read or operate on a task's inbox. */
-function workOwner(task: string, sender: Sender): string | null {
+/** a page of the task's site: NEIS work hosts, or K-에듀파인 on go.kr (127.0.0.1 in the test build) */
+function onSite(site: SiteId, url: string | undefined): boolean {
   try {
-    const u = new URL(sender.url ?? '')
-    const site = featureInfo(task)?.site
-    const allowed =
-      (__DEV__ && u.hostname === '127.0.0.1') ||
-      (u.protocol === 'https:' &&
-        (site === 'neis'
-          ? isNeisHost(u.hostname) && u.hostname !== 'www.neis.go.kr'
-          : u.hostname === 'klef.ice.go.kr'))
-    if (!allowed || sender.tab?.id === undefined || !sender.documentId) return null
-    return JSON.stringify([sender.tab.id, sender.frameId ?? 0, sender.documentId, u.origin])
+    const u = new URL(String(url))
+    if (__DEV__) return u.hostname === '127.0.0.1'
+    if (u.protocol !== 'https:') return false
+    return site === 'neis'
+      ? isNeisHost(u.hostname) && u.hostname !== 'www.neis.go.kr'
+      : u.hostname.endsWith('.go.kr')
   } catch {
-    return null
+    return false
   }
 }
 
-type Lease = { id: string; owner: string }
-async function readLease(task: string): Promise<Lease | undefined> {
-  const key = leaseKey(task)
-  return (await chrome.storage.local.get(key))[key] as Lease | undefined
-}
-
-type Receipt = { id: string; at: number; state: 'completed' | 'discarded' }
-async function receipts(task: string): Promise<Receipt[]> {
-  const key = receiptKey(task)
-  const value = (await chrome.storage.local.get(key))[key]
-  return Array.isArray(value)
-    ? value.filter(
-        (r): r is Receipt =>
-          typeof r?.id === 'string' &&
-          Number.isFinite(r.at) &&
-          Date.now() - r.at >= 0 &&
-          Date.now() - r.at <= 24 * 3_600_000,
-      )
-    : []
-}
-
-async function finish(task: string, id: string, state: Receipt['state']): Promise<void> {
-  const key = receiptKey(task)
-  const previous = await receipts(task)
-  await chrome.storage.local.set({
-    [key]: [...previous.filter((r) => r.id !== id), { id, at: Date.now(), state }].slice(-64),
-  })
-  await chrome.storage.local.remove([inboxKey(task), leaseKey(task)])
+/** a page of the 똑딱작업실 web app (127.0.0.1 in the test build) */
+function onWebApp(url: string | undefined): boolean {
+  try {
+    const u = new URL(String(url))
+    return __DEV__ ? u.hostname === '127.0.0.1' : WEB_APP_ORIGINS.includes(u.origin)
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -131,7 +129,7 @@ async function migrate(): Promise<void> {
   if (remove.length) await chrome.storage.local.remove(remove)
 }
 
-/** keep the latest work for a task (a second send replaces the first) */
+/** keep the latest work for a task (newer work replaces what was held) */
 async function keep(task: string, entry: InboxEntry): Promise<void> {
   await chrome.storage.local.set({ [inboxKey(task)]: entry })
 }
@@ -139,18 +137,7 @@ async function keep(task: string, entry: InboxEntry): Promise<void> {
 async function inbox(task: string): Promise<InboxEntry | null> {
   const key = inboxKey(task)
   const entry = freshEntry((await chrome.storage.local.get(key))[key], Date.now())
-  if (!entry) await chrome.storage.local.remove([key, leaseKey(task)])
-  if (
-    entry?.requestId &&
-    (await receipts(task)).some((receipt) => receipt.id === entry.requestId)
-  ) {
-    await chrome.storage.local.remove([key, leaseKey(task)])
-    return null
-  }
-  if (entry && !entry.requestId) {
-    entry.requestId = crypto.randomUUID()
-    await keep(task, entry)
-  }
+  if (!entry) await chrome.storage.local.remove(key)
   return entry
 }
 
@@ -165,7 +152,7 @@ async function getMap(): Promise<ScreenMap> {
   const stored = screenMap && parseScreenMap(JSON.stringify(screenMap))
   if (!stored) return DEFAULT_SCREEN_MAP
   // a table from before the menu part (stored, or served by an older web app) keeps the
-  // built-in menu names, so the 품의등록 screen still opens by itself
+  // built-in menu names
   return stored.menu ? stored : { ...stored, menu: DEFAULT_SCREEN_MAP.menu }
 }
 
@@ -212,7 +199,10 @@ function native(message: unknown): Promise<NativeReply> {
 }
 
 const fromPopup = (sender: { url?: string }): boolean =>
-  sender.url === 'chrome-extension://' + chrome.runtime.id + '/popup.html'
+  sender.url === 'chrome-extension://' + chrome.runtime.id + '/popup.html' ||
+  // the test build opens the popup in a tab, naming the page tab (?tab=)
+  (__DEV__ &&
+    String(sender.url).startsWith('chrome-extension://' + chrome.runtime.id + '/popup.html?'))
 
 /** a site page the extension may remember: https on go.kr (127.0.0.1 in the test build) */
 function placeOf(url: string | undefined): Place | null {
@@ -228,27 +218,21 @@ function placeOf(url: string | undefined): Place | null {
 }
 
 /**
- * [K-에듀파인으로 보내기] in the browser: bring the tab where the task's site ran last forward
- * and open its 똑딱 panel, or open that address in a new tab (the panel opens once the site
- * is ready, after a login). Without a remembered place there is nowhere to go yet. The tab
- * the request came from (the web app, or the desktop app's /go page) is never the target;
- * the /go page is closed once the move is done.
+ * The desktop app's /go page (its versions up to 0.15.5): bring the tab where the task's
+ * site ran last forward, or open that address in a new tab, then close the /go page.
  */
 async function goToSite(
   site: SiteId,
   fromTabId: number | undefined,
   closeFrom: boolean,
-  task?: string,
-): Promise<{ moved: Moved; tabId?: number }> {
+): Promise<{ moved: Moved }> {
   const place = await placeFor(site)
-  // Keep the reservation even on a first visit, before any site address is known.
-  if (task) await chrome.storage.local.set({ ['autoOpen:' + task]: Date.now() + AUTO_OPEN_MS })
   if (!place) return { moved: 'unknown' }
-  type Tab = { id: number; windowId: number; url?: string }
-  const isPlace = (t: Tab | undefined): t is Tab =>
+  type OpenTab = { id: number; windowId: number; url?: string }
+  const isPlace = (t: OpenTab | undefined): t is OpenTab =>
     !!t && t.id !== fromTabId && !!t.url && new URL(t.url).origin === place.origin
   // the very tab the site ran in last, else any tab on that address
-  const last: Tab | undefined =
+  const last: OpenTab | undefined =
     place.tabId === undefined
       ? undefined
       : await chrome.tabs.get(place.tabId).catch(() => undefined)
@@ -256,41 +240,160 @@ async function goToSite(
   const tab = isPlace(last)
     ? last
     : (
-        (await chrome.tabs.query({ url: host.protocol + '//' + host.hostname + '/*' })) as Tab[]
+        (await chrome.tabs.query({ url: host.protocol + '//' + host.hostname + '/*' })) as OpenTab[]
       ).find(isPlace)
   let moved: Moved
-  let tabId: number | undefined
   if (tab) {
-    tabId = tab.id
     await chrome.tabs.update(tab.id, { active: true })
     await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined)
-    if (task) {
-      try {
-        await chrome.tabs.sendMessage(tab.id, { type: 'panel:open' })
-      } catch {
-        // The page is still loading or was opened before the extension: it opens on ready.
-      }
-    }
     moved = 'focused'
   } else {
-    tabId = (await chrome.tabs.create({ url: place.origin + place.path })).id
+    await chrome.tabs.create({ url: place.origin + place.path })
     moved = 'opened'
   }
   if (closeFrom && fromTabId !== undefined)
     await chrome.tabs.remove(fromTabId).catch(() => undefined)
-  return { moved, tabId }
+  return { moved }
+}
+
+async function tabOf(tabId: unknown): Promise<Tab | undefined> {
+  return typeof tabId === 'number' ? chrome.tabs.get(tabId).catch(() => undefined) : undefined
+}
+
+async function popupState(): Promise<PopupState> {
+  const state: PopupState = {}
+  for (const f of FEATURES) {
+    const entry = await withInbox(() => inbox(f.id))
+    state[f.id] = entry
+      ? { summary: TASKS[f.id].summary(entry.text), from: entry.from, receivedAt: entry.receivedAt }
+      : null
+  }
+  return state
+}
+
+/** [웹앱에서 가져오기]: the work the web app page in that tab has ready (window.__ttokttakWork) */
+async function pullFromWebApp(tabId: unknown): Promise<PopupReply> {
+  const tab = await tabOf(tabId)
+  if (!tab?.id || !onWebApp(tab.url))
+    return { ok: false, reason: '똑딱작업실 웹앱 화면에서 눌러 주세요.' }
+  let results: { result?: unknown }[]
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id, allFrames: true },
+      world: 'MAIN',
+      func: () => {
+        const take = (window as { __ttokttakWork?: () => unknown }).__ttokttakWork
+        return typeof take === 'function' ? take() : null
+      },
+    })
+  } catch {
+    return { ok: false, reason: '웹앱 화면을 읽지 못했어요. 웹앱을 새로 고친 뒤 다시 눌러 주세요.' }
+  }
+  const got: string[] = []
+  for (const frame of results) {
+    for (const item of Array.isArray(frame.result) ? frame.result : []) {
+      const task = taskOf((item as { feature?: unknown })?.feature)
+      const text = String((item as { text?: unknown })?.text ?? '')
+      if (!task || got.includes(task) || !TASKS[task].check(text).ok) continue
+      await withInbox(() =>
+        keep(task, { text, from: 'web', receivedAt: Date.now(), requestId: crypto.randomUUID() }),
+      )
+      got.push(task)
+    }
+  }
+  if (!got.length)
+    return {
+      ok: false,
+      reason:
+        '가져올 자료가 없어요. 웹앱에서 생기부 글이나 품의서를 만든 화면을 연 채로 다시 눌러 주세요.',
+    }
+  return {
+    ok: true,
+    message: '가져왔어요: ' + got.map((t) => featureInfo(t)!.title).join(', '),
+  }
+}
+
+/** a paste or a file in the popup: whichever task's check takes it */
+async function keepPaste(text: unknown): Promise<PopupReply> {
+  const work = String(text ?? '').trim()
+  const task = FEATURES.map((f) => f.id).find((id) => TASKS[id].check(work).ok)
+  if (!task) return { ok: false, reason: '똑딱작업실에서 복사한 생기부나 품의 자료가 아니에요.' }
+  await withInbox(() =>
+    keep(task, {
+      text: work,
+      from: 'paste',
+      receivedAt: Date.now(),
+      requestId: crypto.randomUUID(),
+    }),
+  )
+  return { ok: true, message: '넣었어요: ' + featureInfo(task)!.title }
+}
+
+const NOT_READY: Readonly<Record<SiteId, string>> = {
+  neis: '나이스 입력 표가 보이는 화면을 찾지 못했어요. 입력 화면을 열고 학급을 조회한 뒤 다시 눌러 주세요. 확장을 설치한 뒤 처음이라면 나이스 화면을 새로 고쳐(F5) 주세요.',
+  edufine:
+    'K-에듀파인 화면을 찾지 못했어요. 품의등록 화면을 연 뒤 다시 눌러 주세요. 확장을 설치한 뒤 처음이라면 화면을 새로 고쳐(F5) 주세요.',
+}
+
+/** a send button in the popup: the page open in that tab fills itself with the task's work */
+async function startRun(feature: unknown, tabId: unknown): Promise<PopupReply> {
+  const task = taskOf(feature)
+  if (!task) return { ok: false, reason: UNKNOWN_TASK }
+  const info = featureInfo(task)!
+  if (!(await withInbox(() => inbox(task))))
+    return {
+      ok: false,
+      reason:
+        '받은 ' +
+        info.title +
+        ' 자료가 없어요. 먼저 [웹앱에서 가져오기]를 누르거나 웹앱에서 보내 주세요.',
+    }
+  const tab = await tabOf(tabId)
+  if (!tab?.id || !onSite(info.site, tab.url))
+    return { ok: false, reason: SITE_NAMES[info.site].name + ' 화면에서 눌러 주세요.' }
+  await chrome.storage.session.set({ run: { tabId: tab.id, feature: task, at: Date.now() } })
+  const answered = await Promise.race([
+    chrome.tabs.sendMessage(tab.id, { type: 'run', feature: task }).then(
+      (r: { ok?: boolean } | undefined) => r?.ok === true,
+      () => false,
+    ),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), RUN_ANSWER_MS)),
+  ])
+  if (answered)
+    return { ok: true, message: SITE_NAMES[info.site].name + ' 화면에서 입력을 시작해요.' }
+  await chrome.storage.session.remove('run')
+  return { ok: false, reason: NOT_READY[info.site] }
+}
+
+/** the page in the tab the popup's send named takes the work, once */
+async function takeRun(feature: unknown, sender: Sender): Promise<{ ok: boolean; text?: string }> {
+  const task = taskOf(feature)
+  const { run } = (await chrome.storage.session.get('run')) as {
+    run?: { tabId: number; feature: string; at: number }
+  }
+  if (
+    !task ||
+    !run ||
+    run.feature !== task ||
+    run.tabId !== sender.tab?.id ||
+    Date.now() - run.at > RUN_TAKE_MS ||
+    !onSite(featureInfo(task)!.site, sender.url)
+  )
+    return { ok: false }
+  await chrome.storage.session.remove('run')
+  const entry = await withInbox(() => inbox(task))
+  return entry ? { ok: true, text: entry.text } : { ok: false }
 }
 
 async function handle(msg: { type: string; payload?: unknown }, sender: Sender): Promise<unknown> {
-  const popup = (POPUP_REQUESTS as readonly string[]).includes(msg.type) && fromPopup(sender)
-  if (!popup && !(PAGE_REQUESTS as readonly string[]).includes(msg.type))
+  const popup = (POPUP_REQUESTS as readonly string[]).includes(msg.type)
+  if (popup ? !fromPopup(sender) : !(PAGE_REQUESTS as readonly string[]).includes(msg.type))
     return { ok: false, reason: '허용되지 않은 요청이에요.' }
   await withInbox(migrate)
   const payload = (msg.payload ?? {}) as {
     feature?: unknown
-    id?: unknown
-    state?: unknown
-    success?: unknown
+    tabId?: unknown
+    text?: unknown
   }
   switch (msg.type) {
     case 'map:get':
@@ -312,100 +415,25 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
       }
       return { ok: Boolean(site && place) }
     }
-    case 'panel:auto': {
-      const site = siteOf(msg.payload)
-      if (!site) return false
-      const tasks = Object.keys(CHECKS).filter((task) => featureInfo(task)?.site === site)
-      const keys = tasks.map((task) => 'autoOpen:' + task)
-      const stored = await chrome.storage.local.get([...keys, 'autoOpenUntil'])
-      const active = keys.filter((key) => Number(stored[key] ?? 0) > Date.now())
-      if (active.length) {
-        await chrome.storage.local.remove(active)
-        return true
-      }
-      // One-time migration from older extensions, where only 품의 used this key.
-      if (site === 'edufine' && Number(stored.autoOpenUntil ?? 0) > Date.now()) {
-        await chrome.storage.local.remove('autoOpenUntil')
-        return true
-      }
-      return false
-    }
-    case 'place:get': {
-      const place = await placeFor(siteOf(msg.payload) ?? 'edufine')
-      return place && { origin: place.origin, path: place.path }
-    }
-    case 'inbox:peek': {
-      const task = taskOf(payload?.feature)
-      if (!task || !workOwner(task, sender)) return null
-      return withInbox(() => inbox(task))
-    }
-    case 'inbox:claim':
-    case 'inbox:current':
-    case 'inbox:clear':
-    case 'inbox:discard': {
-      const task = taskOf(payload?.feature)
-      if (!task || typeof payload.id !== 'string') return { ok: false }
-      const owner = workOwner(task, sender)
-      if (!owner) return { ok: false }
-      const id = payload.id
-      return withInbox(async () => {
-        const entry = await inbox(task)
-        if (entry?.requestId !== id) return { ok: false }
-        const lease = await readLease(task)
-        const claimed = lease?.id === id
-        if (msg.type === 'inbox:claim') {
-          if (claimed) return { ok: false }
-          await chrome.storage.local.set({ [leaseKey(task)]: { id, owner } })
-          return { ok: true }
-        }
-        if (msg.type === 'inbox:current') return { ok: claimed && lease?.owner === owner }
-        if (msg.type === 'inbox:clear') {
-          if (!claimed || lease?.owner !== owner) return { ok: false }
-          await finish(task, id, 'completed')
-        } else {
-          if (claimed && lease?.owner !== owner) {
-            // A new document in the same tab/frame may discard an interrupted job,
-            // but a live different tab is never allowed to take it over.
-            const previous = JSON.parse(lease!.owner) as [number, number, string, string]
-            const next = JSON.parse(owner) as [number, number, string, string]
-            const replaced =
-              previous[0] === next[0] &&
-              previous[1] === next[1] &&
-              previous[2] !== next[2] &&
-              previous[3] === next[3]
-            const closed = !(await chrome.tabs.get(previous[0]).catch(() => undefined))
-            if (!replaced && !closed) return { ok: false }
-          }
-          await finish(task, id, 'discarded')
-        }
-        return { ok: true }
-      })
-    }
-    case 'work:take-desktop': {
-      // 똑딱작업실 hands work over once (its queue drops it), so it is kept here like work
-      // from the web app until the task is done: a look and [취소] does not lose it. An app
-      // from before task names (0.15.5) ignores the name and hands over its 품의, which only
-      // 에듀파인 품의's check lets in.
-      const task = taskOf(payload?.feature)
-      if (!task || !workOwner(task, sender))
-        return { ok: false, state: 'off', reason: UNKNOWN_TASK }
-      return withInbox(async () => {
-        const before = await inbox(task)
-        if (before) return { ok: true, text: before.text, requestId: before.requestId }
-        const reply = await native({ type: 'take', feature: task })
-        if (!reply.ok || !reply.text || !CHECKS[task](reply.text).ok)
-          return reply.ok ? { ok: true } : reply
-        const requestId = crypto.randomUUID()
-        await keep(task, { text: reply.text, from: 'desktop', receivedAt: Date.now(), requestId })
-        return { ...reply, requestId }
-      })
-    }
+    case 'run:take':
+      return takeRun(payload.feature, sender)
     case 'desktop:ping':
       return native({ type: 'ping' })
     case 'web:state': {
       const { lastWebContact } = await chrome.storage.local.get('lastWebContact')
       return { state: lastWebContact ? 'ok' : 'unknown' }
     }
+    case 'popup:state':
+      return popupState()
+    case 'web:pull':
+      return pullFromWebApp(payload.tabId)
+    case 'paste:keep':
+      return keepPaste(payload.text)
+    case 'run:start':
+      return startRun(payload.feature, payload.tabId)
+    case 'inbox:clear':
+      await withInbox(() => chrome.storage.local.remove(FEATURES.map((f) => inboxKey(f.id))))
+      return { ok: true, message: '받은 자료를 지웠어요.' }
   }
   return { ok: false, reason: '알 수 없는 요청이에요.' }
 }
@@ -428,39 +456,24 @@ async function handleExternal(
   await chrome.storage.local.set({ lastWebContact: Date.now() })
   if (msg.type === 'ping') return { ok: true, version: __VERSION__ }
   if (msg.type === 'work:capabilities') return { ok: true, manualFillProtocol: 1 }
-  // Web sends only store work; the teacher opens the destination independently.
+  // A web send only keeps the work; the teacher fills it from the popup's send button.
   if (msg.type === 'work:send' || msg.type === 'pumui:send') {
     const task = taskOf(msg.type === 'pumui:send' ? PUMUI : msg.feature)
     if (!task) return { ok: false, reason: UNKNOWN_TASK }
     const text = String(msg.text ?? '')
-    const checked = CHECKS[task](text)
+    const checked = TASKS[task].check(text)
     if (!checked.ok) return { ok: false, reason: checked.reason }
     const requestId = msg.requestId === undefined ? crypto.randomUUID() : msg.requestId
     if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId))
       return { ok: false, reason: '잘못된 작업 번호예요.' }
-    return withInbox(async () => {
-      if ((await receipts(task)).some((r) => r.id === requestId))
-        return { ok: false, reason: '이미 처리하거나 폐기한 작업이에요.' }
-      const existing = await inbox(task)
-      if (existing) {
-        if (existing.requestId === requestId && existing.text === text && existing.from === 'web')
-          return { ok: true, stored: true, requestId }
-        return {
-          ok: false,
-          reason: '받은 작업함에 작업이 있어요. 기존 작업을 처리한 뒤 다시 보내 주세요.',
-        }
-      }
-      await keep(task, { text, from: 'web', receivedAt: Date.now(), requestId })
-      await chrome.storage.local.remove('autoOpen:' + task)
-      return { ok: true, stored: true, requestId }
-    })
+    await withInbox(() => keep(task, { text, from: 'web', receivedAt: Date.now(), requestId }))
+    return { ok: true, stored: true, requestId }
   }
-  // the desktop app's /go page (edufine:go from /edufine/go): the app holds the work, the
-  // panel takes it from there
+  // the desktop app's /go page (edufine:go from /edufine/go)
   if (msg.type === 'go' || msg.type === 'edufine:go') {
     const task = taskOf(msg.type === 'edufine:go' ? PUMUI : msg.feature)
     if (!task) return { ok: false, reason: UNKNOWN_TASK }
-    const { moved } = await goToSite(featureInfo(task)!.site, sender.tab?.id, true, task)
+    const { moved } = await goToSite(featureInfo(task)!.site, sender.tab?.id, true)
     return { ok: true, moved }
   }
   return { ok: false, reason: '알 수 없는 요청이에요.' }
@@ -492,11 +505,15 @@ chrome.runtime.onMessageExternal.addListener(
   },
 )
 
-// earlier versions registered the page scripts at run time for the addresses the teacher
-// typed; the manifest declares them now, so drop those registrations and the old settings
+// earlier versions registered the page scripts at run time and kept a work lease, receipts
+// and an auto-open mark; the manifest declares the scripts now and those keys are not used
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.scripting.unregisterContentScripts().catch(() => undefined)
-  void chrome.storage.local.remove('settings')
+  void chrome.storage.local.remove([
+    'settings',
+    'autoOpenUntil',
+    ...FEATURES.flatMap((f) => ['lease:' + f.id, 'receipts:' + f.id, 'autoOpen:' + f.id]),
+  ])
   void withInbox(migrate)
   void refreshMap()
 })

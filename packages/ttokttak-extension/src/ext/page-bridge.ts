@@ -1,16 +1,39 @@
 /**
  * Isolated-world bridge: the page script cannot use chrome.*, so its requests come here
  * by postMessage and go on to the background. Only PAGE_REQUESTS pass. The one thing the
- * background sends the other way is "open the 똑딱 panel" after a send brought this tab up.
+ * background sends the other way is a send from the popup: it goes to the page script, and
+ * this frame answers only when the page script says the task's site runs here.
  */
 import { PAGE_REQUESTS, PAGE_TAG } from './messages'
 
 const allowed = new Set<string>(PAGE_REQUESTS)
+/** how long a frame waits for its page script before it stays silent */
+const ACK_MS = 2_500
 
-chrome.runtime.onMessage.addListener((msg: { type?: string }) => {
-  if (msg?.type === 'panel:open')
-    window.postMessage({ [PAGE_TAG]: 'cmd', type: 'open' }, location.origin)
-})
+chrome.runtime.onMessage.addListener(
+  (
+    msg: { type?: string; feature?: unknown },
+    _sender: unknown,
+    sendResponse: (r: unknown) => void,
+  ) => {
+    if (msg?.type !== 'run' || typeof msg.feature !== 'string') return false
+    const id = crypto.randomUUID()
+    const onAck = (e: MessageEvent): void => {
+      const d = e.data
+      if (e.source !== window || !d || d[PAGE_TAG] !== 'ack' || d.id !== id) return
+      window.removeEventListener('message', onAck)
+      sendResponse({ ok: true })
+    }
+    window.addEventListener('message', onAck)
+    // a frame without the task's site never answers; the background stops waiting
+    setTimeout(() => window.removeEventListener('message', onAck), ACK_MS)
+    window.postMessage(
+      { [PAGE_TAG]: 'cmd', type: 'run', feature: msg.feature, id },
+      location.origin,
+    )
+    return true
+  },
+)
 
 window.addEventListener('message', (e) => {
   const d = e.data

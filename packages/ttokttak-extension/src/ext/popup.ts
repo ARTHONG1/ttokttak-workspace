@@ -1,78 +1,126 @@
-/** the toolbar popup: nothing to set; the tasks of 똑딱작업실, any waiting work and the sites it knows */
-import { SITE_NAMES, type SiteId } from '../core/feature'
-import type { InboxEntry } from '../core/inbox'
-import type { Place } from '../core/places'
+/**
+ * The toolbar popup, where the work goes through: the work held for each task, 1.
+ * [웹앱에서 가져오기] (or a paste), 2. a send button per task that fills the site page open in
+ * front. Nothing to set.
+ */
 import { FEATURES } from '../core/registry'
+import type { HeldWork, PopupReply, PopupState } from './messages'
 import { h } from './page-ui'
 
-const send = (type: string, payload?: unknown): Promise<unknown> =>
+const send = <T>(type: string, payload?: unknown): Promise<T | null> =>
   new Promise((resolve) =>
-    chrome.runtime.sendMessage({ type, payload }, (r: unknown) => resolve(r ?? null)),
+    chrome.runtime.sendMessage({ type, payload }, (r: unknown) => resolve((r ?? null) as T | null)),
   )
 
-/** a step with its [buttons] drawn bold */
-const stepLine = (s: string): HTMLElement =>
-  h(
-    'li',
-    {},
-    ...s.split(/(\[[^\]]+\])/).map((part) => (part.startsWith('[') ? h('b', {}, part) : part)),
+const el = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
+const status = el('status')
+
+function say(reply: PopupReply | null): void {
+  status.textContent = !reply
+    ? '확장 프로그램이 응답하지 않아요.'
+    : reply.ok
+      ? reply.message
+      : reply.reason
+  status.className = 'status ' + (reply?.ok ? 'ok' : 'bad')
+}
+
+/** the tab the popup was opened over (the test build may name another with ?tab=) */
+async function pageTab(): Promise<number | undefined> {
+  const named = __DEV__ ? Number(new URLSearchParams(location.search).get('tab')) : NaN
+  if (Number.isInteger(named) && named > 0) return named
+  const [tab] = (await chrome.tabs.query({ active: true, currentWindow: true })) as {
+    id?: number
+  }[]
+  return tab?.id
+}
+
+const FROM: Readonly<Record<HeldWork['from'], string>> = {
+  web: '웹앱',
+  desktop: '프로그램',
+  paste: '붙여넣기',
+}
+
+const time = (at: number): string =>
+  new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+
+async function drawHeld(): Promise<void> {
+  const state = (await send<PopupState>('popup:state')) ?? {}
+  el('held').replaceChildren(
+    ...FEATURES.map((f) => {
+      const held = state[f.id]
+      return h(
+        'div',
+        { class: 'item' },
+        h('b', {}, f.title),
+        held
+          ? h('span', {}, held.summary + ' · ' + FROM[held.from] + ' ' + time(held.receivedAt))
+          : h('span', { class: 'none' }, '없음'),
+      )
+    }),
   )
-
-async function waiting(id: string): Promise<InboxEntry | null> {
-  const p = (await send('inbox:peek', { feature: id })) as InboxEntry | null
-  return p && p.text ? p : null
 }
 
-const titleOf = (text: string): string => {
-  try {
-    return String(JSON.parse(text).title ?? '')
-  } catch {
-    return ''
-  }
+async function keepPaste(text: string): Promise<void> {
+  if (!text.trim()) return
+  say(await send<PopupReply>('paste:keep', { text }))
+  await drawHeld()
 }
 
-async function init(): Promise<void> {
-  ;(document.getElementById('version') as HTMLElement).textContent = 'v' + __VERSION__
-  const list = document.getElementById('features') as HTMLElement
-  for (const f of FEATURES) {
-    const w = await waiting(f.id)
-    const title = w ? titleOf(w.text) : ''
-    const site = SITE_NAMES[f.site].name
-    list.append(
+function init(): void {
+  el('version').textContent = 'v' + __VERSION__
+  el('sends').replaceChildren(
+    ...FEATURES.map((f) =>
       h(
-        'section',
-        { class: 'task' },
-        h('h2', {}, f.title),
-        h('ol', {}, ...f.steps.map(stepLine)),
-        w
-          ? h(
-              'p',
-              { class: 'waiting' },
-              (w.from === 'desktop' ? '프로그램' : '웹 앱') +
-                '에서 보낸 작업이 기다리고 있어요' +
-                (title ? ': 「' + title + '」' : '') +
-                '. ' +
-                site +
-                ' 화면에서 [똑딱]을 누르세요.',
-            )
-          : null,
+        'div',
+        { class: 'send' },
+        h('p', { class: 'sub' }, f.before),
+        h(
+          'button',
+          {
+            class: 'primary',
+            type: 'button',
+            onclick: async (event: Event) => {
+              const button = event.currentTarget as HTMLButtonElement
+              button.disabled = true
+              status.textContent = ''
+              const reply = await send<PopupReply>('run:start', {
+                feature: f.id,
+                tabId: await pageTab(),
+              })
+              button.disabled = false
+              say(reply)
+              // the page asks one question and shows how it goes: get out of its way
+              if (reply?.ok && !__DEV__) window.close()
+            },
+          },
+          f.send + ' ▶',
+        ),
       ),
-    )
-  }
-  const places = document.getElementById('place') as HTMLElement
-  for (const site of Object.keys(SITE_NAMES) as SiteId[]) {
-    const { name, it } = SITE_NAMES[site]
-    const place = (await send('place:get', { site })) as Place | null
-    places.append(
-      h(
-        'span',
-        { class: 'place' },
-        place && place.origin
-          ? name + ' 주소(' + new URL(place.origin).hostname + ')를 기억했어요.'
-          : it + ' 한 번 열면 주소를 기억해서, 보내기가 그 화면으로 바로 옮겨요.',
-      ),
-    )
-  }
+    ),
+  )
+  el('pull').addEventListener('click', async () => {
+    status.textContent = ''
+    say(await send<PopupReply>('web:pull', { tabId: await pageTab() }))
+    await drawHeld()
+  })
+  const paste = el('paste') as HTMLTextAreaElement
+  paste.addEventListener('input', () => {
+    void keepPaste(paste.value).then(() => {
+      if (status.classList.contains('ok')) paste.value = ''
+    })
+  })
+  const file = el('file') as HTMLInputElement
+  file.addEventListener('change', () => {
+    const chosen = file.files?.[0]
+    file.value = ''
+    if (chosen) void chosen.text().then(keepPaste)
+  })
+  el('clear').addEventListener('click', async () => {
+    if (!window.confirm('받은 자료를 모두 지울까요?')) return
+    say(await send<PopupReply>('inbox:clear'))
+    await drawHeld()
+  })
+  void drawHeld()
 }
 
-void init()
+init()

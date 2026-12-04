@@ -11,7 +11,6 @@ export interface TroubleEnv {
   panel: Panel
   log: readonly string[]
   step(s: string): void
-  home(): void
 }
 
 export function troubleTools(env: TroubleEnv): HTMLElement {
@@ -91,7 +90,7 @@ async function check(env: TroubleEnv): Promise<void> {
         { class: 'btn', type: 'button', onclick: () => void saveDiagnostic(env) },
         '진단 파일 저장',
       ),
-      h('button', { class: 'btn', type: 'button', onclick: () => env.home() }, '처음으로'),
+      h('button', { class: 'btn', type: 'button', onclick: () => env.panel.hide() }, '닫기'),
     ),
   )
 }
@@ -143,7 +142,7 @@ async function saveDiagnostic(env: TroubleEnv): Promise<void> {
     h(
       'div',
       { class: 'row' },
-      h('button', { class: 'btn', type: 'button', onclick: () => env.home() }, '처음으로'),
+      h('button', { class: 'btn', type: 'button', onclick: () => env.panel.hide() }, '닫기'),
     ),
   )
 }

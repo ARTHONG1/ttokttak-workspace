@@ -9,7 +9,7 @@ import { buildPumuiPackage, type PumuiPackage } from '@genoffice/ttokttak-extens
 import { sendWorkToExtension, type ExtensionRuntime } from './work-send'
 
 /** this task's id in the 똑딱작업실 extension */
-const PUMUI = 'edufine-pumui'
+export const PUMUI = 'edufine-pumui'
 
 export interface WorkRow {
   description: string
@@ -60,10 +60,10 @@ export type SendOutcome =
   | { ok: false; route: 'direct' | 'none'; message: string }
 
 const CHECK_AND_FILL =
-  '품의등록 화면에서 예산 줄과 물품·용역 구분을 고른 뒤, [똑딱] 창의 [K-에듀파인에 채우기]를 누르세요. 저장은 확인한 뒤 직접 눌러 주세요.'
+  'K-에듀파인 품의등록 화면에서 예산 줄과 물품·용역 구분을 고른 뒤, 크롬 오른쪽 위의 똑딱작업실 확장 아이콘을 눌러 [K-에듀파인으로 보내기]를 누르세요. 저장은 확인한 뒤 직접 눌러 주세요.'
 
 function storedMessage(): string {
-  return '확장 작업함에 보관했어요. ' + CHECK_AND_FILL
+  return '확장 프로그램에 담았어요. ' + CHECK_AND_FILL
 }
 
 export const NO_EXTENSION =

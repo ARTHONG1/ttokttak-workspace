@@ -96,8 +96,8 @@ describe('sendPumui', () => {
     }
     const out = await sendPumui(text, { web: true, runtime })
     expect(out).toMatchObject({ ok: true, route: 'extension' })
-    expect(out.message).toContain('확장 작업함에 보관했어요')
-    expect(out.message).toContain('[K-에듀파인에 채우기]')
+    expect(out.message).toContain('확장 프로그램에 담았어요')
+    expect(out.message).toContain('[K-에듀파인으로 보내기]')
     expect(out.message).toContain('저장은 확인한 뒤 직접')
   })
 

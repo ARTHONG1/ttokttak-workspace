@@ -60,7 +60,8 @@ import {
   type StudentFields,
   type Work,
 } from './record-core'
-import { recordPackageFromWork, recordSendProblem, sendRecord } from './record-send'
+import { NEIS_RECORD, recordPackageFromWork, recordSendProblem, sendRecord } from './record-send'
+import { offerWork, type OfferedWork } from '../work-pull'
 import { askRecordAi, cancelRecordAi, rewordWithAi, studentsAtOnce } from './record-ai'
 import { SimilarityCheck } from './SimilarityCheck'
 import {
@@ -307,6 +308,16 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
   const resultName = RESULT_NAME[mode]
   const modeBusy = busy[mode]
   const anyBusy = modeBusy.length > 0
+
+  // [웹앱에서 가져오기] in the extension takes the open class's texts once they can be sent
+  const offered = useRef<() => OfferedWork | null>(() => null)
+  useEffect(() => {
+    offered.current = () =>
+      recordSendProblem(mode, work)
+        ? null
+        : { feature: NEIS_RECORD, text: JSON.stringify(recordPackageFromWork(mode, work)) }
+  }, [mode, work])
+  useEffect(() => (isWebEdition() ? offerWork(() => offered.current()) : undefined), [])
 
   const patch = (m: RecordMode, change: (w: Work) => Work) => {
     workRevision.current[m] += 1
@@ -1359,7 +1370,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                         void copyText(sendNote.pkgText)
                           .then(() =>
                             say(
-                              '복사했어요. 나이스 화면의 [똑딱] → [복사한 생기부 작업 넣기]에 붙여 넣어 주세요.',
+                              '복사했어요. 크롬 오른쪽 위의 똑딱작업실 확장 아이콘 → [복사했거나 파일로 받은 자료 넣기]에 붙여 넣어 주세요.',
                             ),
                           )
                           .catch(() => say('생기부 작업을 복사하지 못했어요.', true))

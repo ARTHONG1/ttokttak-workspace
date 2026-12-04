@@ -12,29 +12,43 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { EXTENSION_ID } from '../src/core/ids'
 import { buildRecordPackage } from '../src/features/neis-record/package'
 
 /**
- * 생기부 나이스 입력 (task id neis-record) against a stand-in NEIS grid: the 똑딱 button on
- * the NEIS page, a web send shown in the panel and filled with one press, and the manual paste flow. It never presses NEIS's save.
+ * 생기부 나이스 입력 (task id neis-record) through the popup against a stand-in NEIS grid:
+ * work held from a web send or [웹앱에서 가져오기], and [나이스로 보내기] typing it into the
+ * grid from the first student's row down (F2, the text, Enter, Tab). It never presses NEIS's
+ * save.
  */
 const HERE = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = join(HERE, 'dist')
 const TEST_DIR = join(HERE, 'dist-test')
 
-const workText = JSON.stringify({
-  ...buildRecordPackage({
-    mode: 'subject',
-    title: '과학 세특 · 3명',
-    students: [
-      { name: '김하늘', text: '탐구에 적극적으로 참여함.' },
-      { name: '이바다', text: '' },
-      { name: '박나래', text: '관찰 일지를 꼼꼼히 기록함.' },
-      { name: '최우주', text: '발표를 논리적으로 함.' },
-    ],
-  }),
-  destination: { screen: 'subject', subject: '과학' },
-})
+const work = (mode: 'subject' | 'behavior' | 'activity' = 'subject') =>
+  JSON.stringify({
+    ...buildRecordPackage({
+      mode,
+      title: '과학 세특 · 3명',
+      students: [
+        { name: '김하늘', text: '탐구에 적극적으로 참여함.' },
+        { name: '이바다', text: '' },
+        { name: '박나래', text: '관찰 일지를 꼼꼼히 기록함.' },
+        { name: '최우주', text: '발표를 논리적으로 함.' },
+      ],
+    }),
+    destination:
+      mode === 'subject'
+        ? { screen: 'subject', subject: '과학' }
+        : { screen: mode === 'behavior' ? 'behavior' : 'autonomy' },
+  })
+
+const expectedTexts = [
+  '탐구에 적극적으로 참여함.',
+  '',
+  '관찰 일지를 꼼꼼히 기록함.',
+  '발표를 논리적으로 함.',
+]
 
 let server: Server
 let base = ''
@@ -76,157 +90,151 @@ test.beforeEach(async () => {
     await (globalThis as any).chrome.storage.local.remove([
       'inbox:neis-record',
       'inbox:edufine-pumui',
-      'place:neis',
-      'autoOpenUntil',
     ])
   })
 })
 
-async function openNeis(query = ''): Promise<Page> {
-  const page = await context.newPage()
-  await page.goto(base + '/fake-neis.html' + query)
-  await expect(page.getByRole('button', { name: '똑딱', exact: true })).toBeVisible({
-    timeout: 15_000,
+/** the stand-in NEIS screen; asked to go on, the teacher says yes */
+async function openNeis(query = ''): Promise<{ neis: Page; asked: string[] }> {
+  const neis = await context.newPage()
+  const asked: string[] = []
+  neis.on('dialog', (dialog) => {
+    asked.push(dialog.message())
+    void dialog.accept()
   })
-  // the page told the extension where NEIS runs
-  await expect
-    .poll(() =>
-      sw.evaluate(async () =>
-        Boolean((await (globalThis as any).chrome.storage.local.get('place:neis'))['place:neis']),
-      ),
-    )
-    .toBe(true)
-  return page
+  await neis.goto(base + '/fake-neis.html' + query)
+  if (!query.includes('login'))
+    await expect.poll(() => neis.evaluate(() => Boolean((window as any).__neis))).toBe(true)
+  return { neis, asked }
 }
 
-async function sendFromWebApp(text: string): Promise<{ page: Page; reply: any }> {
-  const page = await context.newPage()
-  await page.goto(base + '/web-sender.html')
-  const reply = await page.evaluate((t) => (window as any).sendWork('neis-record', t), text)
-  return { page, reply }
+async function popupOver(page: Page): Promise<Page> {
+  const url = page.url()
+  const tabId = await sw.evaluate(
+    async (u) =>
+      ((await (globalThis as any).chrome.tabs.query({})) as { id: number; url?: string }[]).find(
+        (t) => t.url === u,
+      )?.id,
+    url,
+  )
+  const popup = await context.newPage()
+  await popup.goto('chrome-extension://' + EXTENSION_ID + '/popup.html?tab=' + tabId)
+  await expect(popup.getByRole('heading', { name: '받은 자료' })).toBeVisible()
+  return popup
+}
+
+async function webSend(text: string): Promise<any> {
+  const sender = await context.newPage()
+  await sender.goto(base + '/web-sender.html')
+  const reply = await sender.evaluate((t) => (window as any).sendWork('neis-record', t), text)
+  await sender.close()
+  return reply
 }
 
 const texts = (page: Page): Promise<string[]> => page.evaluate(() => (window as any).__neis.texts())
-const confirm = (page: Page) =>
-  page.getByLabel('현재 학교급·학년·학급·학기·기록 항목 및 학생 번호가 맞는지 확인했어요.').check()
-
-const expectedTexts = [
-  '탐구에 적극적으로 참여함.',
-  '',
-  '관찰 일지를 꼼꼼히 기록함.',
-  '발표를 논리적으로 함.',
-]
-
-async function previewPastedWork(neis: Page) {
-  const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
-  await neis.getByRole('button', { name: '똑딱', exact: true }).click()
-  await panel.getByText('복사한 생기부 작업 넣기').click()
-  await panel.getByLabel('생기부 작업 붙여 넣기').fill(workText)
-  return panel
-}
+const sendToNeis = (popup: Page) => popup.getByRole('button', { name: '나이스로 보내기 ▶' }).click()
+const panelOf = (page: Page) => page.getByRole('dialog', { name: '똑딱작업실' })
 
 for (const mode of ['subject', 'behavior', 'activity'] as const) {
-  test(`a web send stores the ${mode} work until the teacher confirms the destination`, async () => {
-    const neis = await openNeis('?mode=' + mode)
-    const { page: sender, reply } = await sendFromWebApp(
-      JSON.stringify({
-        ...JSON.parse(workText),
-        mode,
-        destination:
-          mode === 'subject'
-            ? { screen: 'subject', subject: '과학' }
-            : { screen: mode === 'behavior' ? 'behavior' : 'autonomy' },
-      }),
-    )
-    expect(reply).toMatchObject({ ok: true, stored: true, requestId: expect.any(String) })
-    await expect(neis.getByRole('dialog', { name: '똑딱작업실' })).toHaveCount(0)
-    await neis.getByRole('button', { name: '똑딱', exact: true }).click()
-    const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
-    await expect(panel.getByRole('heading', { name: '과학 세특 · 3명' })).toBeVisible()
-    await expect(panel.getByRole('button', { name: '나이스에 채우기' })).toBeDisabled()
-    await confirm(neis)
-    await panel.getByRole('button', { name: '나이스에 채우기' }).click()
-    await expect(panel.getByRole('heading', { name: '채웠어요' })).toBeVisible()
+  test(`a web send of ${mode} is typed in from the first student's row with one send`, async () => {
+    const { neis, asked } = await openNeis('?mode=' + mode)
+    expect(await webSend(work(mode))).toMatchObject({ ok: true, stored: true })
+    await expect(panelOf(neis)).toHaveCount(0)
+    const popup = await popupOver(neis)
+    await expect(popup.locator('#held')).toContainText('3명 · 과학 세특 · 3명')
+    await sendToNeis(popup)
+    // no row picked yet: the first student's row is picked as a press would
+    await expect(panelOf(neis).getByRole('heading', { name: '입력했어요' })).toBeVisible({
+      timeout: 30_000,
+    })
+    expect(asked[0]).toContain('1번째 학생(김하늘)부터 차례로 입력할까요?')
     expect(await texts(neis)).toEqual(expectedTexts)
     expect(await neis.evaluate(() => (window as any).__saved ?? 0)).toBe(0)
-    expect(
-      await sw.evaluate(
-        async () =>
-          (await (globalThis as any).chrome.storage.local.get('inbox:neis-record'))[
-            'inbox:neis-record'
-          ],
-      ),
-    ).toBeUndefined()
-    await sender.close()
+    await popup.close()
     await neis.close()
   })
 }
 
-test('existing records are preserved', async () => {
-  const neis = await openNeis('?filled=1')
-  const { page: sender } = await sendFromWebApp(workText)
-  await neis.getByRole('button', { name: '똑딱', exact: true }).click()
-  const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
-  await expect(panel.getByRole('heading', { name: '과학 세특 · 3명' })).toBeVisible()
-  await confirm(neis)
-  await panel.getByRole('button', { name: '나이스에 채우기' }).click()
-  await expect(panel.getByRole('heading', { name: '기존 기록이 있어요' })).toBeVisible()
-  expect(await texts(neis)).toEqual(['지난 학기 글.', '', '', ''])
-  await sender.close()
+test('a record already written is left as it is and named', async () => {
+  const { neis } = await openNeis('?filled=1')
+  expect(await webSend(work())).toMatchObject({ ok: true })
+  const popup = await popupOver(neis)
+  await sendToNeis(popup)
+  const panel = panelOf(neis)
+  await expect(panel.getByRole('heading', { name: '입력했어요' })).toBeVisible({ timeout: 30_000 })
+  await expect(panel.getByText('이미 다른 기록이 있어 그대로 둔 학생 1명: 김하늘')).toBeVisible()
+  expect(await texts(neis)).toEqual([
+    '지난 학기 글.',
+    '',
+    '관찰 일지를 꼼꼼히 기록함.',
+    '발표를 논리적으로 함.',
+  ])
+  await popup.close()
   await neis.close()
 })
 
-test('stops when a later editor cannot be opened', async () => {
-  const neis = await openNeis('?noEditor=2')
-  const panel = await previewPastedWork(neis)
-  await confirm(neis)
-  await panel.getByRole('button', { name: '나이스에 채우기' }).click()
+test('goes on from the student whose row the teacher picks', async () => {
+  const { neis, asked } = await openNeis()
+  expect(await webSend(work())).toMatchObject({ ok: true })
+  await neis.evaluate(() => (window as any).__neis.select(2))
+  const popup = await popupOver(neis)
+  await sendToNeis(popup)
+  await expect(panelOf(neis).getByRole('heading', { name: '입력했어요' })).toBeVisible({
+    timeout: 30_000,
+  })
+  expect(asked[0]).toContain('3번째 학생(박나래)부터')
+  expect(await texts(neis)).toEqual(['', '', '관찰 일지를 꼼꼼히 기록함.', '발표를 논리적으로 함.'])
+  await popup.close()
+  await neis.close()
+})
+
+test('stops when a later editor cannot be opened, and says where to go on', async () => {
+  const { neis } = await openNeis('?noEditor=2')
+  expect(await webSend(work())).toMatchObject({ ok: true })
+  const popup = await popupOver(neis)
+  await sendToNeis(popup)
+  const panel = panelOf(neis)
   await expect(panel.getByRole('heading', { name: '입력을 멈췄어요' })).toBeVisible({
     timeout: 30_000,
   })
+  await expect(panel.getByText('3번째 학생(박나래) 줄을 누른 뒤')).toBeVisible()
   expect(await texts(neis)).toEqual(['탐구에 적극적으로 참여함.', '', '', ''])
+  await popup.close()
   await neis.close()
 })
 
-test('wrong record screen prevents writing', async () => {
-  const neis = await openNeis('?mode=behavior')
-  const panel = await previewPastedWork(neis)
-  await confirm(neis)
-  await expect(panel.getByRole('button', { name: '나이스에 채우기' })).toBeDisabled()
-  expect(await texts(neis)).toEqual(['', '', '', ''])
-  await neis.close()
-})
-
-test('refuses work that is not a 생기부 작업, and takes a pasted one', async () => {
-  const neis = await openNeis()
-  const { page: sender, reply } = await sendFromWebApp('{"kind":"ttokttak.pumui"}')
-  expect(reply).toMatchObject({ ok: false })
-  await sender.close()
-  await neis.getByRole('button', { name: '똑딱', exact: true }).click()
-  const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
-  await expect(panel.getByRole('heading', { name: '아직 받은 생기부 작업이 없어요' })).toBeVisible({
+test('a send without held work, or before NEIS shows its grid, says what to do', async () => {
+  const { neis } = await openNeis('?login=1')
+  const popup = await popupOver(neis)
+  await sendToNeis(popup)
+  await expect(popup.locator('#status')).toContainText('받은 생기부 자료가 없어요.')
+  expect(await webSend(work())).toMatchObject({ ok: true })
+  await sendToNeis(popup)
+  await expect(popup.locator('#status')).toContainText(
+    '나이스 입력 표가 보이는 화면을 찾지 못했어요.',
+    {
+      timeout: 10_000,
+    },
+  )
+  // the teacher logs in and opens the screen; the same send now fills it
+  await neis.getByRole('button', { name: '로그인' }).click()
+  await sendToNeis(popup)
+  await expect(panelOf(neis).getByRole('heading', { name: '입력했어요' })).toBeVisible({
     timeout: 30_000,
   })
-  await panel.getByText('복사한 생기부 작업 넣기').click()
-  await panel.getByLabel('생기부 작업 붙여 넣기').fill(workText)
-  await expect(panel.getByRole('heading', { name: '과학 세특 · 3명' })).toBeVisible()
+  expect(await texts(neis)).toEqual(expectedTexts)
+  await popup.close()
   await neis.close()
 })
 
-test('the first send survives login without a remembered NEIS address', async () => {
-  const { page: sender, reply } = await sendFromWebApp(workText)
-  expect(reply).toMatchObject({ ok: true, stored: true, requestId: expect.any(String) })
-  await sender.close()
-  const neis = await context.newPage()
-  await neis.goto(base + '/fake-neis.html?login=1')
-  await expect(neis.getByRole('button', { name: '똑딱', exact: true })).toHaveCount(0)
-  await neis.getByRole('button', { name: '로그인' }).click()
-  await neis.getByRole('button', { name: '똑딱', exact: true }).click()
-  const panel = neis.getByRole('dialog', { name: '똑딱작업실' })
-  await expect(panel.getByRole('heading', { name: '과학 세특 · 3명' })).toBeVisible()
-  await confirm(neis)
-  await panel.getByRole('button', { name: '나이스에 채우기' }).click()
-  await expect(panel.getByRole('heading', { name: '채웠어요' })).toBeVisible()
-  expect(await texts(neis)).toEqual(expectedTexts)
-  await neis.close()
+test('[웹앱에서 가져오기] takes the class the web app page has ready', async () => {
+  const web = await context.newPage()
+  await web.goto(base + '/web-sender.html')
+  await web.evaluate((t) => (window as any).offer('neis-record', t), work('behavior'))
+  const popup = await popupOver(web)
+  await popup.getByRole('button', { name: '웹앱에서 가져오기' }).click()
+  await expect(popup.locator('#status')).toContainText('가져왔어요: 생기부')
+  await expect(popup.locator('#held')).toContainText('행발 3명')
+  await popup.close()
+  await web.close()
 })
