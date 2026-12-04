@@ -68,9 +68,12 @@ import {
   WARN_FLOOR,
   rewordTargets,
   sharedPhrases,
+  similarPairs,
   similarity,
   warnings,
+  warningsOf,
   type Entry,
+  type Warning,
 } from './record-similarity'
 import './school-record.css'
 
@@ -204,6 +207,9 @@ const LEVEL_OPTIONS = LEVELS.map((level) => ({ id: level, label: level }))
 
 /** what a rewording compares against: from this much on another text counts as alike */
 const REWORD_FLOOR = 30
+
+/** after the teacher stops typing in a text, this long until it is compared again */
+const SIMILARITY_SETTLE_MS = 1000
 
 /** the students' texts, as the similarity counting reads them */
 const textsOf = (work: Work): (Entry & { id: string })[] =>
@@ -357,29 +363,45 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
   const problem = infoProblem(mode, work.info)
   const limit = byteLimit(mode, work.info)
 
-  // a student whose text reads like another's is warned beside the text
-  const resultsKey = work.students.map((s) => s.id + '\u0000' + s.result).join('\u0001')
-  const alike = useMemo(() => {
-    const list = textsOf(work)
-    const out = new Map<string, { name: string; percent: number; count: number }>()
-    for (const [index, w] of warnings(list, WARN_FLOOR)) {
-      out.set(list[index].id, { name: list[w.other].name, percent: w.percent, count: w.count })
+  // The similarity check runs once the texts are done: right after a run (or a tab switch), and
+  // a moment after the teacher stops typing. While the AI is writing nothing is compared.
+  const liveKey =
+    mode + '\u0002' + work.students.map((s) => s.id + '\u0000' + s.result).join('\u0001')
+  const [checkedKey, setCheckedKey] = useState(liveKey)
+  const settleNow = useRef(false)
+  const checkedMode = useRef(mode)
+  useEffect(() => {
+    if (anyBusy) {
+      settleNow.current = true
+      return
     }
-    return out
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the students by their texts
-  }, [resultsKey])
+    const now = settleNow.current || checkedMode.current !== mode
+    settleNow.current = false
+    checkedMode.current = mode
+    const timer = setTimeout(() => setCheckedKey(liveKey), now ? 0 : SIMILARITY_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [liveKey, anyBusy, mode])
 
-  // every written text against the others: how much the closest one shares, shown beside the bytes
-  const closest = useMemo(() => {
+  // each written text against the others: the closest one beside the bytes, and from WARN_FLOOR
+  // a warning under the text
+  const { closest, alike } = useMemo(() => {
     const written = textsOf(work).filter((e) => e.text)
-    const out = new Map<string, { name: string; percent: number }>()
-    if (written.length < 2) return out
-    for (const [index, w] of warnings(written, 0)) {
-      out.set(written[index].id, { name: written[w.other].name, percent: w.percent })
+    const pairs = written.length < 2 ? [] : similarPairs(written, 0)
+    const byId = <T,>(map: Map<number, Warning>, pick: (w: Warning) => T) =>
+      new Map([...map].map(([index, w]) => [written[index].id, pick(w)] as const))
+    return {
+      closest: byId(warningsOf(pairs), (w) => ({
+        name: written[w.other].name,
+        percent: w.percent,
+      })),
+      alike: byId(warningsOf(pairs.filter((p) => p.percent >= WARN_FLOOR)), (w) => ({
+        name: written[w.other].name,
+        percent: w.percent,
+        count: w.count,
+      })),
     }
-    return out
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the students by their texts
-  }, [resultsKey])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- counted once the texts settle
+  }, [checkedKey])
   const highest = Math.max(0, ...[...closest.values()].map((c) => c.percent))
 
   /* ---------------------------------------------------------------- writing */
@@ -1410,7 +1432,12 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
               </div>
             )}
 
-            {alike.size > 0 && (
+            {anyBusy && (
+              <p className="sr-sim-wait" role="status" data-testid="record-similarity-wait">
+                다 쓰면 겹치는 글을 한 번에 검사해요.
+              </p>
+            )}
+            {!anyBusy && alike.size > 0 && (
               <div className="sr-sim-warn" role="status" data-testid="record-alike-summary">
                 <p>
                   <b>{alike.size}명</b>의 글이 다른 학생의 글과 {WARN_FLOOR}% 이상 겹쳐요. 같은
@@ -1427,7 +1454,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                 </button>
               </div>
             )}
-            {alike.size === 0 && closest.size > 1 && (
+            {!anyBusy && alike.size === 0 && closest.size > 1 && (
               <p className="sr-sim-ok" role="status" data-testid="record-similarity-ok">
                 <b>많이 겹치는 글이 없어요.</b> {closest.size}명의 글을 서로 비교했어요(가장 높은{' '}
                 {highest}%). {WARN_FLOOR}% 이상 겹치면 학생 카드에 알려 드려요.
@@ -1439,8 +1466,8 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                 const writing = modeBusy.includes(s.id)
                 const bytes = neisBytes(s.result)
                 const key = mode + ':' + s.id
-                const warn = alike.get(s.id)
-                const near = closest.get(s.id)
+                const warn = anyBusy ? undefined : alike.get(s.id)
+                const near = anyBusy ? undefined : closest.get(s.id)
                 // the rewording is undone only while the text is still what the AI gave
                 const undo = reworded[key] && reworded[key].now === s.result ? reworded[key] : null
                 return (

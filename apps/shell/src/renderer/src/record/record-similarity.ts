@@ -131,7 +131,11 @@ export interface Warning {
 }
 
 /** for each entry that reads like another: the one it is most like, by entry index */
-export function warnings(entries: readonly Entry[], floor: number): Map<number, Warning> {
+export const warnings = (entries: readonly Entry[], floor: number): Map<number, Warning> =>
+  warningsOf(similarPairs(entries, floor))
+
+/** the same, from pairs already counted */
+export function warningsOf(pairs: readonly Pair[]): Map<number, Warning> {
   const out = new Map<number, Warning>()
   const note = (self: number, other: number, percent: number): void => {
     const now = out.get(self)
@@ -144,7 +148,7 @@ export function warnings(entries: readonly Entry[], floor: number): Map<number, 
           : { ...now, count: now.count + 1 },
       )
   }
-  for (const p of similarPairs(entries, floor)) {
+  for (const p of pairs) {
     note(p.a, p.b, p.percent)
     note(p.b, p.a, p.percent)
   }

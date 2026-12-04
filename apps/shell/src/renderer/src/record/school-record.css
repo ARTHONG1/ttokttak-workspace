@@ -225,6 +225,16 @@
   min-width: 240px;
   margin: 0;
 }
+/* the AI is still writing: the check waits for the texts */
+.sr-sim-wait {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--sf-accent-soft);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--sf-ink-2);
+}
 /* the check came out clean: said once above the list */
 .sr-sim-ok {
   margin: 0 0 12px;
