@@ -7,6 +7,9 @@ import { FEATURES } from '../core/registry'
 import type { HeldWork, PopupReply, PopupState } from './messages'
 import { h } from './page-ui'
 
+/** the tasks whose send goes the whole way through NEIS (journey.ts) instead of filling the open page */
+const WHOLE_WAY: Readonly<Record<string, 'record'>> = { 'neis-record': 'record' }
+
 const send = <T>(type: string, payload?: unknown): Promise<T | null> =>
   new Promise((resolve) =>
     chrome.runtime.sendMessage({ type, payload }, (r: unknown) => resolve((r ?? null) as T | null)),
@@ -83,10 +86,11 @@ function init(): void {
               const button = event.currentTarget as HTMLButtonElement
               button.disabled = true
               status.textContent = ''
-              const reply = await send<PopupReply>('run:start', {
-                feature: f.id,
-                tabId: await pageTab(),
-              })
+              const kind = WHOLE_WAY[f.id]
+              const reply = await send<PopupReply>(
+                kind ? 'journey:start' : 'run:start',
+                kind ? { kind, tabId: await pageTab() } : { feature: f.id, tabId: await pageTab() },
+              )
               button.disabled = false
               say(reply)
               // the page asks one question and shows how it goes: get out of its way
@@ -115,12 +119,52 @@ function init(): void {
     file.value = ''
     if (chosen) void chosen.text().then(keepPaste)
   })
+  el('roster').addEventListener('click', async () => {
+    status.textContent = ''
+    const reply = await send<PopupReply>('journey:start', {
+      kind: 'roster',
+      tabId: await pageTab(),
+    })
+    say(reply)
+    if (reply?.ok && !__DEV__) window.close()
+  })
+  el('settings').addEventListener('click', () => void chrome.runtime.openOptionsPage())
+  el('record').addEventListener('click', async () => {
+    status.textContent = ''
+    const reply = await send<
+      { ok: true; text: string; name: string } | { ok: false; reason: string }
+    >('survey:record', { tabId: await pageTab() })
+    if (!reply?.ok) return say(reply ?? null)
+    const link = h('a', {
+      href: URL.createObjectURL(new Blob([reply.text], { type: 'application/json' })),
+      download: reply.name,
+    })
+    link.click()
+    say({
+      ok: true,
+      message:
+        '화면 구조를 파일로 저장했어요(' + reply.name + '). 그 파일을 개발자에게 보내 주세요.',
+    })
+  })
+  el('unlock').addEventListener('click', async () => {
+    const pin = el('pin') as HTMLInputElement
+    say(await send<PopupReply>('vault:open', { pin: pin.value }))
+    pin.value = ''
+    await drawLock()
+  })
   el('clear').addEventListener('click', async () => {
     if (!window.confirm('받은 자료를 모두 지울까요?')) return
     say(await send<PopupReply>('inbox:clear'))
     await drawHeld()
   })
   void drawHeld()
+  void drawLock()
+}
+
+/** the PIN line, while a kept 업무포털 sign-in is locked */
+async function drawLock(): Promise<void> {
+  const state = await send<{ saved: boolean; open: boolean }>('vault:state')
+  el('lock').hidden = !state?.saved || state.open
 }
 
 init()

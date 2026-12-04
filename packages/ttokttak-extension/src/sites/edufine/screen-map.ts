@@ -8,6 +8,7 @@
  * serves and ignore the block they do not know.
  * Source: docs/KEDUFINE_INTERFACE_NOTES.md (K-에듀파인's own names).
  */
+import { parseNeisRoutes, type NeisRoutes } from '../neis/route-map'
 
 export interface ScreenMap {
   /** format version of this table */
@@ -45,6 +46,8 @@ export interface ScreenMap {
     /** the 품의등록 menu */
     pumuiMenuId: string
   }
+  /** NEIS: changes to the way to each screen (sites/neis/route-map.ts). Optional. */
+  neis?: NeisRoutes
 }
 
 export const DEFAULT_SCREEN_MAP: ScreenMap = {
@@ -112,5 +115,8 @@ export function parseScreenMap(text: string): ScreenMap | null {
     const u = m.menu
     if (!u || ![u.openerPath, u.openFn, u.menuList, u.pumuiMenuId].every(isPath)) return null
   }
-  return m
+  // a NEIS block this version cannot read is left out; the K-에듀파인 names still count
+  const { neis, ...rest } = m
+  const routes = neis === undefined ? null : parseNeisRoutes(neis)
+  return routes ? { ...rest, neis: routes } : rest
 }

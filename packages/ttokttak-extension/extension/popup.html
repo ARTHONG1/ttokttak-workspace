@@ -113,6 +113,36 @@
       .foot {
         margin-top: 10px;
       }
+      .lock {
+        margin-top: 10px;
+        border-radius: 10px;
+        background: #fff8e6;
+        padding: 8px 10px;
+      }
+      .pinrow {
+        display: flex;
+        gap: 6px;
+      }
+      .pinrow input {
+        flex: 1;
+        min-width: 0;
+        border: 1px solid #d0d5dd;
+        border-radius: 8px;
+        padding: 8px 10px;
+        font: inherit;
+      }
+      .pinrow button {
+        width: auto;
+      }
+      .links {
+        display: flex;
+        justify-content: space-between;
+      }
+      .links button.quiet {
+        width: auto;
+        margin-top: 10px;
+        padding: 6px 4px;
+      }
     </style>
   </head>
   <body>
@@ -140,10 +170,32 @@
     </section>
     <section>
       <h2>2. 업무 화면에 보내기</h2>
+      <div id="lock" class="lock" hidden>
+        <p class="sub">업무포털 자동 로그인이 잠겨 있어요. PIN을 넣으면 로그인을 채워 드려요.</p>
+        <div class="pinrow">
+          <input
+            id="pin"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            aria-label="PIN"
+            placeholder="PIN"
+          />
+          <button id="unlock" type="button">풀기</button>
+        </div>
+      </div>
       <div id="sends"></div>
+      <div class="send">
+        <p class="sub">나이스에서 우리 반 명렬표를 엑셀로 내려받아요.</p>
+        <button id="roster" type="button">명부 받기 ▶</button>
+      </div>
     </section>
     <p id="status" class="status" role="status"></p>
-    <button id="clear" class="quiet" type="button">받은 자료 지우기</button>
+    <div class="links">
+      <button id="settings" class="quiet" type="button">설정</button>
+      <button id="record" class="quiet" type="button">화면 구조 기록</button>
+      <button id="clear" class="quiet" type="button">받은 자료 지우기</button>
+    </div>
     <p class="sub foot">저장·결재·제출은 채운 뒤 선생님이 직접 눌러요.</p>
     <script src="popup.js"></script>
   </body>

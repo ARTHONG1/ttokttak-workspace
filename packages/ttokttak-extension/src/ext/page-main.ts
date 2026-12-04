@@ -12,7 +12,7 @@ import { FAKE_NEIS_MARK, isNeisHost } from '../sites/neis/grid'
 import { localNexacro } from './edufine'
 import { PAGE_TAG } from './messages'
 import { call } from './page-channel'
-import { mountPanel, type Panel } from './page-ui'
+import { h, mountPanel, type Panel } from './page-ui'
 import { troubleTools } from './trouble'
 
 /** the page part of each task, by id (their names are in core/registry.ts) */
@@ -70,12 +70,44 @@ async function run(feature: string, ack: string): Promise<void> {
   await task.run(contextFor(panel), work.text)
 }
 
+const TONES = ['note', 'warn', 'done']
+
+/** how the way to a NEIS screen goes, in the panel (the background sends it to the top frame) */
+function showStatus(text: string, tone: unknown, stoppable: boolean): void {
+  panel ??= mountPanel()
+  panel.setLabel('똑딱작업실 · 나이스')
+  panel.show(
+    h('div', { class: TONES.includes(String(tone)) ? String(tone) : 'note' }, text),
+    stoppable
+      ? h(
+          'div',
+          { class: 'row' },
+          h(
+            'button',
+            {
+              class: 'btn',
+              type: 'button',
+              onclick: () => {
+                void call('journey:stop')
+                panel?.show(h('div', { class: 'note' }, '이동을 멈췄어요.'))
+              },
+            },
+            '멈추기',
+          ),
+        )
+      : null,
+  )
+}
+
 function start(): void {
   if (win.__ttokEdufineLoaded) return
   win.__ttokEdufineLoaded = true
   window.addEventListener('message', (e) => {
     const d = e.data
-    if (e.source !== window || !d || d[PAGE_TAG] !== 'cmd' || d.type !== 'run') return
+    if (e.source !== window || !d || d[PAGE_TAG] !== 'cmd') return
+    if (d.type === 'status' && typeof d.text === 'string' && window.top === window)
+      showStatus(d.text, d.tone, d.stoppable === true)
+    if (d.type !== 'run') return
     if (typeof d.feature === 'string' && typeof d.id === 'string') void run(d.feature, d.id)
   })
   // remember where each site runs, so the desktop app's /go page can bring it forward

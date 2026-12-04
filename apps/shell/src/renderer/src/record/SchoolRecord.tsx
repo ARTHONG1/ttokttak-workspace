@@ -1382,9 +1382,12 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                 data-testid="record-send-note"
               >
                 <p>{sendNote.text}</p>
-                <p className="sr-send-sub">
-                  나이스 [저장]은 채운 내용을 확인한 뒤 선생님이 직접 눌러요.
-                </p>
+                {/* the web edition's message says so already */}
+                {!isWebEdition() && (
+                  <p className="sr-send-sub">
+                    나이스 [저장]은 채운 내용을 확인한 뒤 선생님이 직접 눌러요.
+                  </p>
+                )}
                 <div className="sf-btn-row">
                   {isWebEdition() && (
                     <button

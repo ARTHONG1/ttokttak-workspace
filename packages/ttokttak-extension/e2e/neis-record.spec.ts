@@ -141,7 +141,7 @@ for (const mode of ['subject', 'behavior', 'activity'] as const) {
     expect(await webSend(work(mode))).toMatchObject({ ok: true, stored: true })
     await expect(panelOf(neis)).toHaveCount(0)
     const popup = await popupOver(neis)
-    await expect(popup.locator('#held')).toContainText('3명 · 과학 세특 · 3명')
+    await expect(popup.locator('#held')).toContainText('과학 세특 · 3명')
     await sendToNeis(popup)
     // no row picked yet: the first student's row is picked as a press would
     await expect(panelOf(neis).getByRole('heading', { name: '입력했어요' })).toBeVisible({

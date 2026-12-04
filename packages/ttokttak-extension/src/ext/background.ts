@@ -14,6 +14,17 @@ import { isNeisHost } from '../sites/neis/grid'
 import { parsePumuiPackage } from '../features/edufine-pumui/package'
 import { parseRecordPackage, RECORD_MODE_NAME, writtenCount } from '../features/neis-record/package'
 import { DEFAULT_SCREEN_MAP, parseScreenMap, type ScreenMap } from '../sites/edufine/screen-map'
+import { OFFICES } from '../sites/neis/route-map'
+import {
+  clearVault,
+  getSettings,
+  journeys,
+  lockVault,
+  openVault,
+  saveVault,
+  setSettings,
+  vaultState,
+} from './journey'
 import {
   PAGE_REQUESTS,
   POPUP_REQUESTS,
@@ -65,9 +76,11 @@ const TASKS: Readonly<
     check: (t) => parseRecordPackage(t),
     summary: (t) => {
       const p = parseRecordPackage(t)
-      return p.ok
-        ? RECORD_MODE_NAME[p.pkg.mode] + ' ' + writtenCount(p.pkg.students) + '명 · ' + p.pkg.title
-        : ''
+      if (!p.ok) return ''
+      // the web app's title already says what and how many ("과학 세특 · 3명")
+      return /\d+명$/.test(p.pkg.title)
+        ? p.pkg.title
+        : RECORD_MODE_NAME[p.pkg.mode] + ' ' + writtenCount(p.pkg.students) + '명 · ' + p.pkg.title
     },
   },
 }
@@ -198,8 +211,11 @@ function native(message: unknown): Promise<NativeReply> {
   })
 }
 
+/** the popup or the settings page of this extension */
 const fromPopup = (sender: { url?: string }): boolean =>
-  sender.url === 'chrome-extension://' + chrome.runtime.id + '/popup.html' ||
+  ['popup.html', 'options.html'].some(
+    (page) => sender.url === 'chrome-extension://' + chrome.runtime.id + '/' + page,
+  ) ||
   // the test build opens the popup in a tab, naming the page tab (?tab=)
   (__DEV__ &&
     String(sender.url).startsWith('chrome-extension://' + chrome.runtime.id + '/popup.html?'))
@@ -335,6 +351,27 @@ const NOT_READY: Readonly<Record<SiteId, string>> = {
     'K-에듀파인 화면을 찾지 못했어요. 품의등록 화면을 연 뒤 다시 눌러 주세요. 확장을 설치한 뒤 처음이라면 화면을 새로 고쳐(F5) 주세요.',
 }
 
+/** asks the page in that tab to fill the task's work; true when the task's site answered there */
+async function askToFill(tabId: number, task: string): Promise<boolean> {
+  await chrome.storage.session.set({ run: { tabId, feature: task, at: Date.now() } })
+  const answered = await Promise.race([
+    chrome.tabs.sendMessage(tabId, { type: 'run', feature: task }).then(
+      (r: { ok?: boolean } | undefined) => r?.ok === true,
+      () => false,
+    ),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), RUN_ANSWER_MS)),
+  ])
+  if (!answered) await chrome.storage.session.remove('run')
+  return answered
+}
+
+/** the way to a NEIS screen from wherever the teacher is ([나이스로 보내기], [명부 받기]) */
+const ways = journeys({
+  recordText: async () => (await withInbox(() => inbox('neis-record')))?.text ?? null,
+  fill: (tabId) => askToFill(tabId, 'neis-record'),
+  routes: async () => (await getMap()).neis ?? null,
+})
+
 /** a send button in the popup: the page open in that tab fills itself with the task's work */
 async function startRun(feature: unknown, tabId: unknown): Promise<PopupReply> {
   const task = taskOf(feature)
@@ -351,17 +388,8 @@ async function startRun(feature: unknown, tabId: unknown): Promise<PopupReply> {
   const tab = await tabOf(tabId)
   if (!tab?.id || !onSite(info.site, tab.url))
     return { ok: false, reason: SITE_NAMES[info.site].name + ' 화면에서 눌러 주세요.' }
-  await chrome.storage.session.set({ run: { tabId: tab.id, feature: task, at: Date.now() } })
-  const answered = await Promise.race([
-    chrome.tabs.sendMessage(tab.id, { type: 'run', feature: task }).then(
-      (r: { ok?: boolean } | undefined) => r?.ok === true,
-      () => false,
-    ),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), RUN_ANSWER_MS)),
-  ])
-  if (answered)
+  if (await askToFill(tab.id, task))
     return { ok: true, message: SITE_NAMES[info.site].name + ' 화면에서 입력을 시작해요.' }
-  await chrome.storage.session.remove('run')
   return { ok: false, reason: NOT_READY[info.site] }
 }
 
@@ -394,6 +422,12 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
     feature?: unknown
     tabId?: unknown
     text?: unknown
+    kind?: unknown
+    id?: unknown
+    password?: unknown
+    pin?: unknown
+    office?: unknown
+    reason?: unknown
   }
   switch (msg.type) {
     case 'map:get':
@@ -434,6 +468,26 @@ async function handle(msg: { type: string; payload?: unknown }, sender: Sender):
     case 'inbox:clear':
       await withInbox(() => chrome.storage.local.remove(FEATURES.map((f) => inboxKey(f.id))))
       return { ok: true, message: '받은 자료를 지웠어요.' }
+    case 'journey:start':
+      return ways.start(payload.kind === 'roster' ? 'roster' : 'record', payload.tabId)
+    case 'journey:stop':
+      return ways.stop()
+    case 'survey:record':
+      return ways.record(payload.tabId)
+    case 'vault:state':
+      return vaultState()
+    case 'vault:save':
+      return saveVault(payload)
+    case 'vault:open':
+      return openVault(payload.pin)
+    case 'vault:lock':
+      return lockVault()
+    case 'vault:clear':
+      return clearVault()
+    case 'settings:get':
+      return { ...(await getSettings()), offices: OFFICES }
+    case 'settings:set':
+      return setSettings(payload)
   }
   return { ok: false, reason: '알 수 없는 요청이에요.' }
 }
@@ -518,3 +572,9 @@ chrome.runtime.onInstalled.addListener(() => {
   void refreshMap()
 })
 chrome.runtime.onStartup.addListener(() => void refreshMapIfStale())
+// the way to a NEIS screen goes on as each page on it finishes loading
+chrome.tabs.onUpdated.addListener(
+  (tabId: number, change: { status?: string }, tab: { url?: string }) => {
+    if (change.status === 'complete') void ways.onTabLoaded(tabId, tab.url)
+  },
+)

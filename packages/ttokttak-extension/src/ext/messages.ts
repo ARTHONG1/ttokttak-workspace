@@ -13,6 +13,8 @@ export const PAGE_REQUESTS = [
   'web:state',
   /** { site }: the page found that site running; remember the address and tab */
   'site:seen',
+  /** [멈추기] on the page panel while the way to a NEIS screen runs */
+  'journey:stop',
 ] as const
 export type PageRequest = (typeof PAGE_REQUESTS)[number]
 
@@ -28,6 +30,22 @@ export const POPUP_REQUESTS = [
   'run:start',
   /** forget all held work */
   'inbox:clear',
+  /** { kind: 'record' | 'roster', tabId }: the whole way to the NEIS screen (journey.ts) */
+  'journey:start',
+  /** { tabId }: the 화면 구조 기록 of that tab, as a file's text */
+  'survey:record',
+  /** the kept 업무포털 sign-in: whether there is one and whether it is open */
+  'vault:state',
+  /** { id, password, pin }: keep a sign-in, locked with the PIN */
+  'vault:save',
+  /** { pin }: open the kept sign-in until Chrome closes */
+  'vault:open',
+  'vault:lock',
+  'vault:clear',
+  /** the 교육청 and the 다운로드 사유 (NeisSettings) */
+  'settings:get',
+  /** { office?, reason? } */
+  'settings:set',
 ] as const
 
 export const PAGE_TAG = '__ttokEdufine'

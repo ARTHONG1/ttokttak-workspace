@@ -12,7 +12,7 @@ export const FEATURES: readonly FeatureInfo[] = [
     title: '생기부',
     site: 'neis',
     send: '나이스로 보내기',
-    before: '나이스 입력 화면에서 첫 학생 줄을 누른 뒤',
+    before: '어느 화면에서 눌러도 나이스 입력 화면까지 이동해 채워요.',
   },
   {
     id: 'edufine-pumui',

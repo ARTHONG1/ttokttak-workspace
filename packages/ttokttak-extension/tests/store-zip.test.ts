@@ -14,10 +14,14 @@ describe('the Chrome Web Store package', () => {
     expect(storeManifest({ ...manifest, key: 'K' })).not.toHaveProperty('key')
   })
 
-  it('is called 똑딱작업실 and asks only for go.kr and the web app', () => {
+  it('is called 똑딱작업실 and asks only for go.kr, the 업무포털 and the web app', () => {
     const m = storeManifest(manifest)
     expect(m.name).toBe('똑딱작업실')
-    expect(m.host_permissions).toEqual(['https://*.go.kr/*', WEB_APP_ORIGINS[0] + '/*'])
+    expect(m.host_permissions).toEqual([
+      'https://*.go.kr/*',
+      'https://*.eduptl.kr/*',
+      WEB_APP_ORIGINS[0] + '/*',
+    ])
     expect(m.permissions).toEqual(['storage', 'scripting', 'nativeMessaging'])
     expect(m.description.length).toBeLessThanOrEqual(132)
   })

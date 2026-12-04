@@ -94,7 +94,7 @@ export type RecordSendOutcome =
   | { ok: false; route: 'direct' | 'none'; message: string }
 
 const HOW_TO_FILL =
-  '나이스 입력 화면에서 첫 학생 줄을 누른 뒤, 크롬 오른쪽 위의 똑딱작업실 확장 아이콘을 눌러 [나이스로 보내기]를 누르세요. 저장은 확인한 뒤 직접 눌러 주세요.'
+  '크롬 오른쪽 위의 똑딱작업실 확장 아이콘에서 [나이스로 보내기]를 누르면, 나이스 입력 화면까지 이동해 채워요. 저장은 확인한 뒤 직접 눌러 주세요.'
 
 export const NO_RECORD_EXTENSION =
   '이 브라우저에 「똑딱작업실」 확장 프로그램이 없어요. 설치한 뒤 다시 누르거나, 아래 [클립보드로 복사]로 넘겨 주세요.'

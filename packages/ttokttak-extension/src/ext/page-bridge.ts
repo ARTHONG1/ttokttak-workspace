@@ -12,10 +12,24 @@ const ACK_MS = 2_500
 
 chrome.runtime.onMessage.addListener(
   (
-    msg: { type?: string; feature?: unknown },
+    msg: { type?: string; feature?: unknown; text?: unknown; tone?: unknown; stoppable?: unknown },
     _sender: unknown,
     sendResponse: (r: unknown) => void,
   ) => {
+    // how the way to a NEIS screen goes: the page shows it in its panel
+    if (msg?.type === 'status' && typeof msg.text === 'string') {
+      window.postMessage(
+        {
+          [PAGE_TAG]: 'cmd',
+          type: 'status',
+          text: msg.text,
+          tone: msg.tone,
+          stoppable: msg.stoppable === true,
+        },
+        location.origin,
+      )
+      return false
+    }
     if (msg?.type !== 'run' || typeof msg.feature !== 'string') return false
     const id = crypto.randomUUID()
     const onAck = (e: MessageEvent): void => {

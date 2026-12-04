@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>똑딱작업실 확장 설정</title>
+    <style>
+      body {
+        max-width: 560px;
+        margin: 32px auto;
+        padding: 0 20px;
+        font:
+          14px/1.6 'Pretendard',
+          'Apple SD Gothic Neo',
+          'Malgun Gothic',
+          sans-serif;
+        color: #1d2433;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 20px;
+      }
+      section {
+        margin-bottom: 20px;
+        border: 1px solid #eaecf0;
+        border-radius: 14px;
+        padding: 16px 18px;
+      }
+      h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+      }
+      .sub {
+        margin: 0 0 12px;
+        color: #667085;
+        font-size: 13px;
+      }
+      label {
+        display: block;
+        margin: 10px 0 4px;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      input,
+      select {
+        box-sizing: border-box;
+        width: 100%;
+        border: 1px solid #d0d5dd;
+        border-radius: 8px;
+        padding: 9px 10px;
+        font: inherit;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      button {
+        border: 1px solid #d0d5dd;
+        border-radius: 8px;
+        background: #fff;
+        padding: 9px 14px;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.primary {
+        border-color: #2f6bff;
+        background: #2f6bff;
+        color: #fff;
+      }
+      .status {
+        margin: 12px 0 0;
+        border-radius: 8px;
+        padding: 8px 10px;
+      }
+      .status:empty {
+        display: none;
+      }
+      .status.ok {
+        background: #ecfdf3;
+        color: #067647;
+      }
+      .status.bad {
+        background: #fef3f2;
+        color: #b42318;
+      }
+      .state {
+        margin: 0 0 6px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>똑딱작업실 확장 설정</h1>
+    <section aria-labelledby="officeTitle">
+      <h2 id="officeTitle">나이스</h2>
+      <p class="sub">[나이스로 보내기]와 [명부 받기]를 누르면 이 교육청의 업무포털부터 열어요.</p>
+      <label for="office">교육청</label>
+      <select id="office"></select>
+      <label for="reason">명부를 받을 때 나이스에 적을 다운로드 사유</label>
+      <input id="reason" maxlength="100" />
+      <div class="row"><button id="saveSettings" class="primary" type="button">저장</button></div>
+      <p id="settingsStatus" class="status" role="status"></p>
+    </section>
+    <section aria-labelledby="vaultTitle">
+      <h2 id="vaultTitle">업무포털 자동 로그인 (선택)</h2>
+      <p class="sub">
+        비밀번호를 PIN으로 암호화해 이 PC의 크롬에만 둬요. 똑딱작업실 서버나 웹앱으로는 보내지
+        않아요. 크롬을 켤 때마다 확장 아이콘에서 PIN을 한 번 넣으면, 크롬을 닫을 때까지 업무포털
+        로그인 칸을 채워 줘요. PIN을 5번 틀리면 저장한 정보를 지워요. 여러 사람이 쓰는 PC에서는 쓰지
+        마세요.
+      </p>
+      <p id="vaultState" class="state"></p>
+      <label for="signInId">아이디 (인증서 로그인이면 비워 두세요)</label>
+      <input id="signInId" autocomplete="off" />
+      <label for="password">비밀번호 (인증서 비밀번호)</label>
+      <input id="password" type="password" autocomplete="new-password" />
+      <label for="pin">PIN (6자 이상)</label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off" />
+      <label for="pin2">PIN 한 번 더</label>
+      <input id="pin2" type="password" inputmode="numeric" autocomplete="off" />
+      <div class="row">
+        <button id="vaultSave" class="primary" type="button">PIN으로 잠가 저장</button>
+        <button id="vaultLock" type="button" hidden>지금 잠그기</button>
+        <button id="vaultClear" type="button" hidden>지우기</button>
+      </div>
+      <p id="vaultStatus" class="status" role="status"></p>
+    </section>
+    <script src="options.js"></script>
+  </body>
+</html>

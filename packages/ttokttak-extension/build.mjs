@@ -16,7 +16,7 @@ if (!key) throw new Error('EXTENSION_PUBLIC_KEY not found in src/core/ids.ts')
 await rm(DIST, { recursive: true, force: true })
 await mkdir(DIST, { recursive: true })
 await build({
-  entryPoints: ['page-main', 'page-bridge', 'background', 'popup'].map((n) =>
+  entryPoints: ['page-main', 'page-bridge', 'background', 'popup', 'options'].map((n) =>
     join(HERE, 'src/ext', n + '.ts'),
   ),
   outdir: DIST,
@@ -39,6 +39,7 @@ if (dev) {
 }
 await writeFile(join(DIST, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
 await cp(join(HERE, 'extension/popup.html'), join(DIST, 'popup.html'))
+await cp(join(HERE, 'extension/options.html'), join(DIST, 'options.html'))
 await cp(join(HERE, 'extension/icons'), join(DIST, 'icons'), { recursive: true })
 
 if (dev) {
