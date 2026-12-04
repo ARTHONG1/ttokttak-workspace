@@ -159,6 +159,8 @@
   min-width: 0;
 }
 .sr-page {
+  --sr-alike-soft: rgb(234 110 24 / 14%);
+  --sr-alike-ink: #b0480a;
   --sr-high-soft: rgb(217 45 58 / 13%);
   --sr-mark: rgb(250 204 21 / 42%);
 }
@@ -240,14 +242,14 @@
   margin: 0 0 12px;
   padding: 10px 14px;
   border-radius: 10px;
-  background: rgb(22 163 74 / 10%);
+  background: var(--sf-ok-soft);
   font-size: 13.5px;
   line-height: 1.55;
   color: var(--sf-ink);
 }
 .sr-sim-ok b {
   font-weight: 800;
-  color: rgb(21 128 61);
+  color: var(--sf-ok);
 }
 .sr-count {
   display: inline-flex;
@@ -342,8 +344,8 @@
   font-variant-numeric: tabular-nums;
 }
 .sr-overlap.is-warn {
-  background: rgb(234 110 24 / 14%);
-  color: #b0480a;
+  background: var(--sr-alike-soft);
+  color: var(--sr-alike-ink);
 }
 .sr-overlap.is-high {
   background: var(--sr-high-soft);
