@@ -566,8 +566,8 @@ async function handleHttp(req, res) {
           'Content-Type': 'application/zip',
           // header values stay ASCII; the Korean name goes in the RFC 5987 form
           'Content-Disposition':
-            'attachment; filename="ttokttak-extension-test.zip"; filename*=UTF-8\'\'' +
-            encodeURIComponent('똑딱작업실-확장-테스트.zip'),
+            'attachment; filename="ttokttak-extension-0.13.0.zip"; filename*=UTF-8\'\'' +
+            encodeURIComponent('똑딱작업실-크롬확장-0.13.0.zip'),
           'Cache-Control': 'no-store',
         })
       : send(res, 404, 'not found')
