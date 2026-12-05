@@ -4,6 +4,10 @@
 
 <!-- GITHUB-RELEASES:START -->
 
+### [v0.23.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.23.0) · 2026-12-05
+
+생기부 화면에서 학생 글끼리 얼마나 겹치는지 바로 보이고, 화면 위 [사용법 동영상] 버튼으로 사용법 영상을 볼 수 있습니다.
+
 ### [v0.22.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.22.0) · 2026-12-03
 
 웹에서 만든 학교 업무 자료를 크롬 확장 프로그램의 작업함으로 보내고, 나이스와 K-에듀파인에서 확인한 뒤 입력할 수 있습니다.
@@ -119,8 +123,4 @@ K-에듀파인 품의 보내기에 쓰는 크롬 확장의 이름이 「똑딱�
 ### [v0.14.2](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.14.2) · 2026-11-02
 
 Codex를 로컬 중계 프로그램으로 연결해 쓰는 경우에도 그 모델로 AI를 쓸 수 있게 했습니다. 0.14.1의 문서 양식 분석과 ‘서식 고정’도 그대로 들어 있습니다.
-
-### [v0.14.1](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.14.1) · 2026-11-02
-
-한글 문서를 열면 AI가 먼저 양식을 분석해 알려 주고, ‘서식 고정’을 켜면 서식은 그대로 둔 채 내용만 양식에 맞춰 고칩니다.
 <!-- GITHUB-RELEASES:END -->

@@ -56,7 +56,7 @@
 
 <!-- GITHUB-RELEASES:START -->
 
-**[v0.22.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.22.0) · 2026-12-03** — 웹에서 만든 학교 업무 자료를 크롬 확장 프로그램의 작업함으로 보내고, 나이스와 K-에듀파인에서 확인한 뒤 입력할 수 있습니다.
+**[v0.23.0](https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/v0.23.0) · 2026-12-05** — 생기부 화면에서 학생 글끼리 얼마나 겹치는지 바로 보이고, 화면 위 [사용법 동영상] 버튼으로 사용법 영상을 볼 수 있습니다.
 
 [모든 버전의 변경 내역 보기](https://github.com/ARTHONG1/ttokttak-workspace/releases)
 <!-- GITHUB-RELEASES:END -->
