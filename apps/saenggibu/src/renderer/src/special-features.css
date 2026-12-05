@@ -1115,12 +1115,12 @@ button.sf-card:hover .sf-card-go svg {
   padding: 0 15px 0 12px;
   border-color: var(--sf-danger);
   background: var(--sf-danger);
-  color: #fff;
+  color: var(--sf-on-color);
   font-size: 14px;
   font-weight: 700;
 }
 .sf-video-btn-highlight svg {
-  color: #fff;
+  color: var(--sf-on-color);
 }
 .sf-video-btn-highlight svg path {
   fill: var(--sf-danger);
