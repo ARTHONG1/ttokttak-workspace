@@ -219,17 +219,16 @@ class Session {
       return
     }
     if (msg.t === 'dialog') return void this.dialog(msg)
-    if (msg.t === 'ai-abuse') return void this.blockForAbuse()
+    if (msg.t === 'ai-flood') return void this.closeForFlood()
     this.toBrowser(msg)
   }
   /**
-   * A work space that kept sending AI requests past its limit (vertex-auth.cjs): no person
-   * does that, so it is closed and its address blocked like one opening too many.
+   * A work space that sent AI requests past its limit (vertex-auth.cjs): no person does that,
+   * so it is closed. Its address is not blocked; other people there go on as before.
    */
-  blockForAbuse() {
-    console.warn('[gateway] work space closed and its address blocked: AI requests past the limit')
-    guard.ban(this.ip)
-    this.toBrowser({ t: 'refused', ...REFUSALS.banned })
+  closeForFlood() {
+    console.warn('[gateway] work space closed: AI requests past the limit')
+    this.toBrowser({ t: 'refused', ...REFUSALS['ai-flood'] })
     const ws = this.ws
     this.ws = null
     if (ws) ws.close()

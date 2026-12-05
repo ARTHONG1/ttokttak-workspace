@@ -87,13 +87,11 @@ const AI_WINDOW_MS = 15_000
 const sentAt = []
 
 /**
- * Running into the limit AI_STRIKES times within AI_STRIKE_WINDOW_MS (once per AI_WINDOW_MS
- * at most) is no person's use: the gateway is told, and it closes this work space and blocks
- * its address (abuse-guard.mjs).
+ * No person's use comes near AI_LIMIT (the busiest, a 생기부 class, writes three students at
+ * a time), so the first request past it tells the gateway, which closes this work space. Its
+ * address stays open: a school's teachers share one.
  */
-const AI_STRIKES = 3
-const AI_STRIKE_WINDOW_MS = 10 * 60_000
-const strikesAt = []
+let reported = false
 
 /** 0 when this request may go (and it is counted), else the seconds until one may */
 function waitForTurn(now) {
@@ -103,12 +101,10 @@ function waitForTurn(now) {
   return 0
 }
 
-/** a refused request: counts a strike (one per window) and reports the work space at the last */
-function strike(now) {
-  if (strikesAt.length > 0 && now - strikesAt[strikesAt.length - 1] < AI_WINDOW_MS) return
-  while (strikesAt.length > 0 && now - strikesAt[0] >= AI_STRIKE_WINDOW_MS) strikesAt.shift()
-  strikesAt.push(now)
-  if (strikesAt.length >= AI_STRIKES && process.connected) process.send({ t: 'ai-abuse' })
+function reportFlood() {
+  if (reported || !process.connected) return
+  reported = true
+  process.send({ t: 'ai-flood' })
 }
 
 /** a refusal the desktop's Gemini code reads as an ordinary HTTP error */
@@ -145,7 +141,7 @@ function install() {
     const now = Date.now()
     const wait = waitForTurn(now)
     if (wait > 0) {
-      strike(now)
+      reportFlood()
       return refusal(429, 'RESOURCE_EXHAUSTED', 'AI 요청이 너무 많아요. 잠시 뒤 다시 해 주세요.', {
         'Retry-After': String(wait),
       })

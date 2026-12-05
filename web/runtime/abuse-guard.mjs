@@ -9,8 +9,6 @@
  *   the one idle longest (its tab closed, still waiting out its idle time) makes room;
  * - at most `newPerIp` new work spaces from one address per `windowMs`; going past it
  *   is a strike, and `strikes` strikes within the window block the address for `banMs`.
- * - a work space that keeps sending AI requests past its limit (vertex-auth.cjs) has its
- *   address blocked for `banMs` too (`ban`).
  *
  * Schools share one address among many teachers, so the limits are wide.
  */
@@ -51,7 +49,7 @@ export const REFUSALS = {
   banned: {
     title: '잠시 이용이 제한됐어요',
     detail:
-      '짧은 시간에 작업 공간을 너무 많이 열거나 AI 요청을 너무 많이 보내 이 연결을 30분 동안 막았어요. 잠시 뒤 다시 와 주세요.',
+      '짧은 시간에 작업 공간을 너무 많이 열어 이 연결을 30분 동안 막았어요. 잠시 뒤 다시 와 주세요.',
   },
   'too-fast': {
     title: '조금 천천히 열어 주세요',
@@ -65,6 +63,12 @@ export const REFUSALS = {
   'server-full': {
     title: '지금 사용하는 분이 많아요',
     detail: '잠시 뒤 다시 해 주세요. PC에 설치하는 똑딱작업실은 기다리지 않고 쓸 수 있어요.',
+  },
+  // not the guard's: the gateway closes a work space that sent AI requests past its limit
+  'ai-flood': {
+    title: '작업 공간을 닫았어요',
+    detail:
+      '짧은 시간에 AI 요청이 너무 많이 와서 이 작업 공간을 닫았어요. 페이지를 새로 고치면 새 작업 공간이 열려요.',
   },
 }
 
@@ -87,11 +91,6 @@ export function createSessionGuard(options = guardOptionsFromEnv()) {
       return 0
     }
     return until
-  }
-
-  /** block `ip` for `banMs` from now */
-  function ban(ip, now = Date.now()) {
-    bans.set(ip, now + options.banMs)
   }
 
   /**
@@ -132,5 +131,5 @@ export function createSessionGuard(options = guardOptionsFromEnv()) {
     return { ok: true, evict }
   }
 
-  return { admit, bannedUntil, ban }
+  return { admit, bannedUntil }
 }
