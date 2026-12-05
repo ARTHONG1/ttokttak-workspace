@@ -77,11 +77,28 @@ function allowedModel(model) {
   return ADVANCED_ENABLED && model === ADVANCED_MODEL
 }
 
+/**
+ * Each work space runs in its own process, so this counts one work space's AI requests: at
+ * most AI_LIMIT in any AI_WINDOW_MS. More are refused before they reach Vertex (a bot or a
+ * runaway page would otherwise run up the bill); a person's 생기부 class stays well under.
+ */
+const AI_LIMIT = 80
+const AI_WINDOW_MS = 15_000
+const sentAt = []
+
+/** 0 when this request may go (and it is counted), else the seconds until one may */
+function waitForTurn(now) {
+  while (sentAt.length > 0 && now - sentAt[0] >= AI_WINDOW_MS) sentAt.shift()
+  if (sentAt.length >= AI_LIMIT) return Math.ceil((sentAt[0] + AI_WINDOW_MS - now) / 1000)
+  sentAt.push(now)
+  return 0
+}
+
 /** a refusal the desktop's Gemini code reads as an ordinary HTTP error */
-function refusal(status, reason, message) {
+function refusal(status, reason, message, headers = {}) {
   return new Response(JSON.stringify({ error: { code: status, status: reason, message } }), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
   })
 }
 
@@ -107,6 +124,12 @@ function install() {
         'PERMISSION_DENIED',
         '고급형 모델은 아직 열리지 않았어요. 기본형으로 바꿔서 다시 해 주세요.',
       )
+    // Retry-After lets the desktop's AI code wait out the window and send again by itself
+    const wait = waitForTurn(Date.now())
+    if (wait > 0)
+      return refusal(429, 'RESOURCE_EXHAUSTED', 'AI 요청이 너무 많아요. 잠시 뒤 다시 해 주세요.', {
+        'Retry-After': String(wait),
+      })
     const headers = new Headers(init && init.headers)
     headers.delete('x-goog-api-key')
     headers.set('Authorization', 'Bearer ' + (await token(original)))
