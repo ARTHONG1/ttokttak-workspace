@@ -1121,6 +1121,32 @@ button.sf-card:hover .sf-card-go svg {
   top: 18px;
   right: 18px;
 }
+/* 생기부's 설명 동영상: filled so it stands out at the top of the page */
+.sf-video-btn-highlight {
+  flex: none;
+  height: 34px;
+  padding: 0 15px 0 12px;
+  border-color: var(--sf-danger);
+  background: var(--sf-danger);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.sf-video-btn-highlight svg {
+  color: #fff;
+}
+.sf-video-btn-highlight svg path {
+  fill: var(--sf-danger);
+}
+.sf-video-btn-highlight:hover {
+  border-color: var(--sf-danger);
+  background: var(--sf-danger);
+  filter: brightness(0.92);
+}
+.sf-video-btn-highlight:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: 2px;
+}
 .sf-video-foot {
   display: flex;
   justify-content: flex-end;

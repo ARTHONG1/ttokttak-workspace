@@ -62,6 +62,7 @@ import {
 } from './record-send'
 import type { NeisClassResult } from '../../../shared/neis-class'
 import { SimilarityCheck } from './SimilarityCheck'
+import { RecordVideoButton } from './record-video'
 import {
   NOT_REWORDED,
   WARN_FLOOR,
@@ -837,6 +838,7 @@ export function SchoolRecord(): ReactElement {
             써요.
           </p>
         </div>
+        <RecordVideoButton />
         <div
           className="sf-save"
           role="group"

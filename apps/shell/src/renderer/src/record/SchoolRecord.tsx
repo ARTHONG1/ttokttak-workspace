@@ -2,6 +2,7 @@ import { DirectTransferControls, useDirectTransferProgress } from '../direct-tra
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { isWebEdition } from '../edition'
+import { FeatureVideoButton, RECORD_VIDEO } from '../sign/sign-video'
 import {
   Back,
   Modal,
@@ -996,6 +997,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
             써요.
           </p>
         </div>
+        <FeatureVideoButton video={RECORD_VIDEO} variant="highlight" label="사용법 동영상" />
         <div
           className="sf-save"
           role="group"

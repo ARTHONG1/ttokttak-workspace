@@ -25,7 +25,7 @@ const SIGN_VIDEO: FeatureVideo = {
 export const RECORD_VIDEO: FeatureVideo = {
   youtubeId: 'Yfx4MP6UrtA',
   site: 'recordVideo',
-  title: '생기부 소개 영상',
+  title: '생기부 사용법 동영상',
   testId: 'record-video',
 }
 
@@ -100,29 +100,37 @@ export function SignVideoPreview(): ReactElement {
   return <FeatureVideoPreview video={SIGN_VIDEO} />
 }
 
-/** a 소개 영상 button; pressing it plays the video in a dialog over the page */
-export function SignVideoButton({ variant }: { variant: 'card' | 'page' }): ReactElement {
+/** a video button; pressing it plays the video in a dialog over the page */
+export function FeatureVideoButton({
+  video,
+  variant,
+  label = '소개 영상',
+}: {
+  video: FeatureVideo
+  variant: 'card' | 'page' | 'highlight'
+  label?: string
+}): ReactElement {
   const [open, setOpen] = useState(false)
   return (
     <>
       <button
         type="button"
         className={'sf-video-btn sf-video-btn-' + variant}
-        data-testid={'sign-video-' + variant}
+        data-testid={video.testId + '-' + variant}
         onClick={(e) => {
           e.stopPropagation()
           setOpen(true)
         }}
       >
         <PlayIcon />
-        소개 영상
+        {label}
       </button>
       {open && (
-        <Modal title="똑딱서명 소개 영상" onClose={() => setOpen(false)} wide>
-          <div className="ct-video-wrap" data-testid="sign-video-player">
+        <Modal title={video.title} onClose={() => setOpen(false)} wide>
+          <div className="ct-video-wrap" data-testid={video.testId + '-player'}>
             <iframe
-              src={TTOK_SIGN_EMBED_URL + '&autoplay=1'}
-              title="똑딱서명 소개 영상"
+              src={'https://www.youtube.com/embed/' + video.youtubeId + '?rel=0&autoplay=1'}
+              title={video.title}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               referrerPolicy="strict-origin-when-cross-origin"
               allowFullScreen
@@ -130,11 +138,11 @@ export function SignVideoButton({ variant }: { variant: 'card' | 'page' }): Reac
           </div>
           <div className="sf-video-foot">
             <a
-              href={TTOK_SIGN_VIDEO_URL}
+              href={'https://youtu.be/' + video.youtubeId}
               target="_blank"
               rel="noopener noreferrer"
               className="ct-video-link"
-              onClick={(e) => openOnYouTube(e, 'ttokSignVideo')}
+              onClick={(e) => openOnYouTube(e, video.site)}
             >
               유튜브에서 보기 ↗
             </a>
@@ -143,4 +151,8 @@ export function SignVideoButton({ variant }: { variant: 'card' | 'page' }): Reac
       )}
     </>
   )
+}
+
+export function SignVideoButton({ variant }: { variant: 'card' | 'page' }): ReactElement {
+  return <FeatureVideoButton video={SIGN_VIDEO} variant={variant} />
 }

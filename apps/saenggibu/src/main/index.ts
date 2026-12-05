@@ -368,6 +368,16 @@ if (!app.requestSingleInstanceLock()) {
     win.focus()
   })
   void app.whenReady().then(() => {
+    // YouTube's embedded player refuses a page that sends no Referer (error 153); the page is a
+    // file page and sends none, so the 사용법 동영상 names the app's site (as 똑딱작업실 does)
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      { urls: ['https://www.youtube.com/embed/*'] },
+      (details, callback) => {
+        callback({
+          requestHeaders: { ...details.requestHeaders, Referer: 'https://classddok.com/' },
+        })
+      },
+    )
     registerIpc()
     createWindow()
     // the model is checked (or downloaded once) and loaded while the teacher fills in the
