@@ -219,7 +219,21 @@ class Session {
       return
     }
     if (msg.t === 'dialog') return void this.dialog(msg)
+    if (msg.t === 'ai-abuse') return void this.blockForAbuse()
     this.toBrowser(msg)
+  }
+  /**
+   * A work space that kept sending AI requests past its limit (vertex-auth.cjs): no person
+   * does that, so it is closed and its address blocked like one opening too many.
+   */
+  blockForAbuse() {
+    console.warn('[gateway] work space closed and its address blocked: AI requests past the limit')
+    guard.ban(this.ip)
+    this.toBrowser({ t: 'refused', ...REFUSALS.banned })
+    const ws = this.ws
+    this.ws = null
+    if (ws) ws.close()
+    this.dispose()
   }
   /** dialogs: the browser answers in its own terms, paths are made here */
   async dialog(msg) {

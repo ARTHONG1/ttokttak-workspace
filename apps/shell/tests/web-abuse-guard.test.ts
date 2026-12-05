@@ -71,6 +71,15 @@ describe('createSessionGuard', () => {
     for (let i = 0; i < 3; i++) g.admit({ ip: 'a', sid: 'n' + i, live: [] }, i)
     expect(g.admit({ ip: 'a', sid: 'later', live: [] }, 61_000).ok).toBe(true)
   })
+
+  it('blocks an address it is told to (AI requests past the limit) for the ban time', () => {
+    const g = createSessionGuard(opts)
+    g.ban('a', 1_000)
+    expect(g.bannedUntil('a', 2_000)).toBe(601_000)
+    expect(g.admit({ ip: 'a', sid: 'n', live: [] }, 2_000)).toEqual({ ok: false, reason: 'banned' })
+    expect(g.admit({ ip: 'b', sid: 'm', live: [] }, 2_000).ok).toBe(true)
+    expect(g.admit({ ip: 'a', sid: 'n', live: [] }, 601_000).ok).toBe(true)
+  })
 })
 
 describe('clientIp', () => {

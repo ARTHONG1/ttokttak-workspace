@@ -86,12 +86,29 @@ const AI_LIMIT = 80
 const AI_WINDOW_MS = 15_000
 const sentAt = []
 
+/**
+ * Running into the limit AI_STRIKES times within AI_STRIKE_WINDOW_MS (once per AI_WINDOW_MS
+ * at most) is no person's use: the gateway is told, and it closes this work space and blocks
+ * its address (abuse-guard.mjs).
+ */
+const AI_STRIKES = 3
+const AI_STRIKE_WINDOW_MS = 10 * 60_000
+const strikesAt = []
+
 /** 0 when this request may go (and it is counted), else the seconds until one may */
 function waitForTurn(now) {
   while (sentAt.length > 0 && now - sentAt[0] >= AI_WINDOW_MS) sentAt.shift()
   if (sentAt.length >= AI_LIMIT) return Math.ceil((sentAt[0] + AI_WINDOW_MS - now) / 1000)
   sentAt.push(now)
   return 0
+}
+
+/** a refused request: counts a strike (one per window) and reports the work space at the last */
+function strike(now) {
+  if (strikesAt.length > 0 && now - strikesAt[strikesAt.length - 1] < AI_WINDOW_MS) return
+  while (strikesAt.length > 0 && now - strikesAt[0] >= AI_STRIKE_WINDOW_MS) strikesAt.shift()
+  strikesAt.push(now)
+  if (strikesAt.length >= AI_STRIKES && process.connected) process.send({ t: 'ai-abuse' })
 }
 
 /** a refusal the desktop's Gemini code reads as an ordinary HTTP error */
@@ -125,11 +142,14 @@ function install() {
         '고급형 모델은 아직 열리지 않았어요. 기본형으로 바꿔서 다시 해 주세요.',
       )
     // Retry-After lets the desktop's AI code wait out the window and send again by itself
-    const wait = waitForTurn(Date.now())
-    if (wait > 0)
+    const now = Date.now()
+    const wait = waitForTurn(now)
+    if (wait > 0) {
+      strike(now)
       return refusal(429, 'RESOURCE_EXHAUSTED', 'AI 요청이 너무 많아요. 잠시 뒤 다시 해 주세요.', {
         'Retry-After': String(wait),
       })
+    }
     const headers = new Headers(init && init.headers)
     headers.delete('x-goog-api-key')
     headers.set('Authorization', 'Bearer ' + (await token(original)))

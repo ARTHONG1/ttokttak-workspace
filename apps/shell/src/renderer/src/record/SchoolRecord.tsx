@@ -213,11 +213,13 @@ const REWORD_FLOOR = 30
 const SIMILARITY_SETTLE_MS = 1000
 
 /**
- * The web edition's AI buttons (생성, 다시 생성, 표현 바꾸기, and their whole-class runs) take
- * one press in this long: repeated presses on the free web AI are kept off its bill. The
- * server holds its own limit per work space (web/runtime/vertex-auth.cjs).
+ * The web edition's AI buttons wait after a press, so repeated presses on the free web AI are
+ * kept off its bill: a whole-class button (전체 생성, 겹치는 글 한꺼번에 바꾸기) this long, a
+ * student's own button (생성, 다시 생성, 표현 바꾸기) this long for that student and button
+ * only. The server holds its own limit per work space (web/runtime/vertex-auth.cjs).
  */
-const AI_WAIT_MS = 15_000
+const CLASS_AI_WAIT_MS = 30_000
+const STUDENT_AI_WAIT_MS = 15_000
 
 /** the students' texts, as the similarity counting reads them */
 const textsOf = (work: Work): (Entry & { id: string })[] =>
@@ -302,29 +304,36 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
   const [countText, setCountText] = useState<string | null>(null)
   const csvRef = useRef<HTMLInputElement>(null)
   const [toast, say] = useToast()
-  /** web: until when the AI buttons wait after the last press, and the seconds left shown */
-  const aiWaitUntil = useRef(0)
-  const [aiWaitLeft, setAiWaitLeft] = useState(0)
-  const aiWaiting = aiWaitLeft > 0
+  /** web: until when each AI button waits after its last press, by button (and student) */
+  const aiWaitUntil = useRef(new Map<string, number>())
+  /** the time the shown waits are counted from, moved on while any wait runs */
+  const [aiClock, setAiClock] = useState(() => Date.now())
+  const aiWaiting = [...aiWaitUntil.current.values()].some((until) => until > aiClock)
   useEffect(() => {
     if (!aiWaiting) return
-    const timer = setInterval(
-      () => setAiWaitLeft(Math.max(0, Math.ceil((aiWaitUntil.current - Date.now()) / 1000))),
-      250,
-    )
+    const timer = setInterval(() => setAiClock(Date.now()), 250)
     return () => clearInterval(timer)
   }, [aiWaiting])
-  /** an AI press: on the web it starts the wait, or is refused while one is running */
-  const takeAiTurn = (): boolean => {
+  /** the seconds a button still waits (0: it may be pressed) */
+  const aiWaitLeft = (button: string): number =>
+    Math.max(0, Math.ceil(((aiWaitUntil.current.get(button) ?? 0) - aiClock) / 1000))
+  /** an AI press: on the web it starts that button's wait, or is refused while one runs */
+  const takeAiTurn = (button: string, waitMs: number): boolean => {
     if (!isWebEdition()) return true
     const now = Date.now()
-    if (now < aiWaitUntil.current) {
-      say(Math.ceil((aiWaitUntil.current - now) / 1000) + '초 뒤에 다시 할 수 있어요.', true)
+    const until = aiWaitUntil.current.get(button) ?? 0
+    if (now < until) {
+      say(Math.ceil((until - now) / 1000) + '초 뒤에 다시 할 수 있어요.', true)
       return false
     }
-    aiWaitUntil.current = now + AI_WAIT_MS
-    setAiWaitLeft(AI_WAIT_MS / 1000)
+    aiWaitUntil.current.set(button, now + waitMs)
+    setAiClock(now)
     return true
+  }
+  /** a wait shown after a button's label */
+  const waitText = (button: string): string => {
+    const left = aiWaitLeft(button)
+    return left > 0 ? ' · ' + left + '초' : ''
   }
   /** the student whose shared wording is shown, as mode + ':' + id */
   const [phrasesOf, setPhrasesOf] = useState<string | null>(null)
@@ -547,7 +556,8 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
     }
     const ids = targets.map((s) => s.id)
     if (wholePending.current[m] || ids.some((id) => pending.current[m].has(id))) return
-    if (!takeAiTurn()) return
+    const button = whole ? 'generate-all:' + m : 'generate:' + m + ':' + ids[0]
+    if (!takeAiTurn(button, whole ? CLASS_AI_WAIT_MS : STUDENT_AI_WAIT_MS)) return
     const currentRevision = revision.current[m]
     ids.forEach((id) => pending.current[m].add(id))
     if (whole) wholePending.current[m] = true
@@ -695,7 +705,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
 
   const reword = async (m: RecordMode, id: string, name: string) => {
     if (pending.current[m].has(id) || wholePending.current[m]) return
-    if (!takeAiTurn()) return
+    if (!takeAiTurn('reword:' + m + ':' + id, STUDENT_AI_WAIT_MS)) return
     const currentRevision = revision.current[m]
     pending.current[m].add(id)
     setBusy((prev) => ({ ...prev, [m]: [...pending.current[m]] }))
@@ -728,7 +738,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
     const list = textsOf(worksRef.current[m])
     const ids = rewordTargets(list, WARN_FLOOR).map((i) => list[i].id)
     if (ids.length === 0) return
-    if (!takeAiTurn()) return
+    if (!takeAiTurn('reword-all:' + m, CLASS_AI_WAIT_MS)) return
     const currentRevision = revision.current[m]
     wholePending.current[m] = true
     ids.forEach((id) => pending.current[m].add(id))
@@ -1395,18 +1405,14 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                   type="button"
                   className="sf-primary sf-sm"
                   data-testid="record-generate-all"
-                  disabled={anyBusy || aiWaiting}
+                  disabled={anyBusy || aiWaitLeft('generate-all:' + mode) > 0}
                   onClick={() => void generate(mode, wholeTargets, true)}
                 >
                   {wholeLabel}
+                  {waitText('generate-all:' + mode)}
                 </button>
               )}
             </div>
-            {aiWaiting && !anyBusy && (
-              <p className="sr-note" role="status" data-testid="record-ai-wait">
-                AI는 15초에 한 번 부를 수 있어요. {aiWaitLeft}초 뒤에 다시 할 수 있어요.
-              </p>
-            )}
 
             {sending && !isWebEdition() && direct.progress && (
               <DirectTransferControls
@@ -1491,10 +1497,11 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                   type="button"
                   className="sf-secondary sf-sm"
                   data-testid="record-reword-all"
-                  disabled={anyBusy || aiWaiting}
+                  disabled={anyBusy || aiWaitLeft('reword-all:' + mode) > 0}
                   onClick={() => void rewordAll(mode)}
                 >
                   겹치는 글 한꺼번에 바꾸기
+                  {waitText('reword-all:' + mode)}
                 </button>
               </div>
             )}
@@ -1563,7 +1570,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                         type="button"
                         className="sf-primary sf-sm"
                         data-testid="record-generate-one"
-                        disabled={writing || aiWaiting}
+                        disabled={writing || aiWaitLeft('generate:' + mode + ':' + s.id) > 0}
                         onClick={() => generateOne(s)}
                       >
                         {writing ? (
@@ -1571,10 +1578,9 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                             <span className="sf-spinner" aria-hidden="true" />
                             쓰는 중…
                           </>
-                        ) : s.result.trim() ? (
-                          '다시 생성'
                         ) : (
-                          '생성'
+                          (s.result.trim() ? '다시 생성' : '생성') +
+                          waitText('generate:' + mode + ':' + s.id)
                         )}
                       </button>
                       <button
@@ -1665,12 +1671,13 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                           type="button"
                           className="sf-secondary sf-sm"
                           data-testid="record-reword"
-                          disabled={anyBusy || aiWaiting}
+                          disabled={anyBusy || aiWaitLeft('reword:' + mode + ':' + s.id) > 0}
                           onClick={() =>
                             void reword(mode, s.id, s.name.trim() || i + 1 + '번 학생')
                           }
                         >
                           표현 바꾸기
+                          {waitText('reword:' + mode + ':' + s.id)}
                         </button>
                       </div>
                     )}
