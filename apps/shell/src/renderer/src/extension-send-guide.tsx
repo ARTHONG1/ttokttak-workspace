@@ -27,10 +27,15 @@ export function ExtensionSendGuide({ target }: { target: 'neis' | 'edufine' }): 
             확장 프로그램 다운로드
           </a>
           로 받아 크롬에 설치해요. 설치 방법은{' '}
-          <a href="/intro" target="_blank" rel="noreferrer">
-            소개 및 다운로드
-          </a>{' '}
-          화면에 있어요.
+          <a
+            href={'https://www.youtube.com/watch?v=' + RECORD_VIDEO.youtubeId}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="ext-guide-install-video"
+          >
+            사용법 동영상
+          </a>
+          에 있어요. 영상을 보며 따라 설치해 주세요.
         </li>
         <li>
           <b>보내기</b>: 크롬 오른쪽 위의 똑딱작업실 확장 아이콘을 누르고 {sendButton}를 눌러요.
