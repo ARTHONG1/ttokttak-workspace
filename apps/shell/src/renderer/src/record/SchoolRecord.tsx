@@ -2,6 +2,7 @@ import { DirectTransferControls, useDirectTransferProgress } from '../direct-tra
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { isWebEdition } from '../edition'
+import { ExtensionSendGuide } from '../extension-send-guide'
 import { FeatureVideoButton, RECORD_VIDEO } from '../sign/sign-video'
 import {
   Back,
@@ -1429,6 +1430,7 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
                 data-testid="record-send-note"
               >
                 <p>{sendNote.text}</p>
+                {isWebEdition() && <ExtensionSendGuide target="neis" />}
                 {/* the web edition's message says so already */}
                 {!isWebEdition() && (
                   <p className="sr-send-sub">

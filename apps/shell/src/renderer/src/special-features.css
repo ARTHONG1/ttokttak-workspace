@@ -1018,6 +1018,37 @@ button.sf-card:hover .sf-card-go svg {
   background: var(--sf-warn-soft);
 }
 
+/* web: how to send through the Chrome extension (extension-send-guide.tsx) */
+.sf-ext-guide {
+  margin: 4px 0 10px;
+}
+.sf-ext-guide .sf-ext-guide-alert {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--sf-danger);
+  border-radius: 8px;
+  background: var(--sf-warn-soft);
+  color: var(--sf-danger);
+  font-weight: 600;
+}
+.sf-ext-guide-steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.sf-ext-guide-steps li {
+  margin: 0 0 4px;
+}
+.sf-ext-guide-steps a {
+  color: var(--sf-accent);
+  font-weight: 600;
+}
+.sf-ext-guide-video {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* 품의서 생성: the money check above the 품의 목록, and the rows it flags */
 .sf-check {
   margin: 2px 0 10px;

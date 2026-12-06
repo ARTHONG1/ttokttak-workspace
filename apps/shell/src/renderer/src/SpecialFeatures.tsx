@@ -3,6 +3,7 @@ import type { ReactElement } from 'react'
 import { PUMUI_FILE_EXTENSION } from '@genoffice/ttokttak-extension/package'
 import type { CartFileKind } from '../../shared/home-api'
 import { clearWebAddressFeature, isWebEdition, webAddressFeature } from './edition'
+import { ExtensionSendGuide } from './extension-send-guide'
 import { PARSE_SYSTEM, PUMUI_EXTRACT_SYSTEM } from './proposal-prompts'
 import { PUMUI, pumuiPackageFromWork, sendPumui, workProblem } from './pumui-send'
 import { offerWork, type OfferedWork } from './work-pull'
@@ -937,6 +938,7 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
                 data-testid="pumui-send-note"
               >
                 <p>{sendNote.text}</p>
+                {isWebEdition() && <ExtensionSendGuide target="edufine" />}
                 {!isWebEdition() && (
                   <p>
                     앱이 연 전용 브라우저에서 로그인해 주세요. 저장·결재는 입력 내용을 확인한 뒤
