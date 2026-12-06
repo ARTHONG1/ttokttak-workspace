@@ -606,14 +606,17 @@ async function handleHttp(req, res) {
       'Content-Type': 'text/html; charset=utf-8',
     })
   }
-  // /saenggibu is the same app, opened straight on 똑딱업무 › 생기부 (edition.ts webAddressFeature)
+  // /saenggibu and /ttoksign are the same app, opened straight on 똑딱업무 › 생기부 or 똑딱서명
+  // (edition.ts webAddressFeature)
   if (
     p === '/' ||
     p === '/index.html' ||
     p === '/app' ||
     p === '/app/' ||
     p === '/saenggibu' ||
-    p === '/saenggibu/'
+    p === '/saenggibu/' ||
+    p === '/ttoksign' ||
+    p === '/ttoksign/'
   ) {
     // an address blocked for opening too many work spaces is told so at the door
     if (guard.bannedUntil(clientIp(req))) {

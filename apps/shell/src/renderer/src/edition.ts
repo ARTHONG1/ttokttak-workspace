@@ -9,14 +9,17 @@ export function isWebEdition(): boolean {
 }
 
 /**
- * The web address that opens a page straight away: /saenggibu opens 똑딱업무 › 생기부 (the
- * link shared on Instagram). The pages run in frames of the same origin, so the address is the
- * top window's.
+ * The web addresses that open a page straight away (links shared on Instagram):
+ * /saenggibu opens 똑딱업무 › 생기부 and /ttoksign opens 똑딱업무 › 똑딱서명. The pages run in
+ * frames of the same origin, so the address is the top window's.
  */
-export function webAddressFeature(): 'record' | null {
+export function webAddressFeature(): 'record' | 'sign' | null {
   if (!isWebEdition()) return null
   try {
-    return /^\/saenggibu\/?$/.test(window.top?.location.pathname ?? '') ? 'record' : null
+    const address = window.top?.location.pathname ?? ''
+    if (/^\/saenggibu\/?$/.test(address)) return 'record'
+    if (/^\/ttoksign\/?$/.test(address)) return 'sign'
+    return null
   } catch {
     return null
   }
