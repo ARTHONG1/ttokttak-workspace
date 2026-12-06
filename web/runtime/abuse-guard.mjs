@@ -44,8 +44,28 @@ export function clientIp(req) {
   return last || (req.socket && req.socket.remoteAddress) || 'unknown'
 }
 
+// crawlers, scripts and headless browsers name themselves in the User-Agent header
+const AUTOMATED_AGENT =
+  /bot|crawl|spider|slurp|curl|wget|python|httpclient|okhttp|go-http|java\/|node-fetch|axios|headless|phantomjs|puppeteer|playwright|selenium/i
+
+/**
+ * A work space runs a whole desktop process, so it is only for people in a browser: a
+ * request with no browser User-Agent, or one from a script or headless browser, does not
+ * get one. A local run (the preview on this PC) is not checked.
+ */
+export function isAutomated(req) {
+  const ip = clientIp(req)
+  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return false
+  const agent = String((req.headers && req.headers['user-agent']) || '')
+  return !/Mozilla\//.test(agent) || AUTOMATED_AGENT.test(agent)
+}
+
 /** what the browser shows when a work space is refused */
 export const REFUSALS = {
+  automated: {
+    title: '브라우저에서 열어 주세요',
+    detail: '자동 프로그램의 접속은 받지 않아요. 크롬이나 엣지에서 열어 주세요.',
+  },
   banned: {
     title: '잠시 이용이 제한됐어요',
     detail:

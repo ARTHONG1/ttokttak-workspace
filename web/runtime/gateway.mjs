@@ -12,7 +12,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
-import { REFUSALS, clientIp, createSessionGuard } from './abuse-guard.mjs'
+import { REFUSALS, clientIp, createSessionGuard, isAutomated } from './abuse-guard.mjs'
 import { createPopupRoutes, popupDevEnabled, popupLocalRequest } from './popup-routes.mjs'
 import { createNoticeFeed } from './notice-feed.mjs'
 import zlib from 'node:zlib'
@@ -579,8 +579,8 @@ async function handleHttp(req, res) {
           'Content-Type': 'application/zip',
           // header values stay ASCII; the Korean name goes in the RFC 5987 form
           'Content-Disposition':
-            'attachment; filename="ttokttak-extension-0.13.2.zip"; filename*=UTF-8\'\'' +
-            encodeURIComponent('똑딱작업실-크롬확장-0.13.2.zip'),
+            'attachment; filename="ttokttak-extension-0.13.4.zip"; filename*=UTF-8\'\'' +
+            encodeURIComponent('똑딱작업실-크롬확장-0.13.4.zip'),
           'Cache-Control': 'no-store',
         })
       : send(res, 404, 'not found')
@@ -835,13 +835,15 @@ server.on('upgrade', (req, socket, head) => {
   // a work space that exists (a reload) always comes back; a new one asks the guard
   const verdict = sessions.has(sid)
     ? { ok: true, evict: [] }
-    : guard.admit({
-        ip,
-        sid,
-        live: [...sessions.values()]
-          .filter((s) => s.child)
-          .map((s) => ({ sid: s.id, ip: s.ip, idleSince: s.ws ? null : s.idleSince })),
-      })
+    : isAutomated(req)
+      ? { ok: false, reason: 'automated' }
+      : guard.admit({
+          ip,
+          sid,
+          live: [...sessions.values()]
+            .filter((s) => s.child)
+            .map((s) => ({ sid: s.id, ip: s.ip, idleSince: s.ws ? null : s.idleSince })),
+        })
   wss.handleUpgrade(req, socket, head, (ws) => {
     if (!verdict.ok) {
       console.warn('[gateway] work space refused:', verdict.reason)

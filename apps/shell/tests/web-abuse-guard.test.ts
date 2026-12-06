@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // the web edition's gateway module (plain ESM, no build)
-import { clientIp, createSessionGuard } from '../../../web/runtime/abuse-guard.mjs'
+import { clientIp, createSessionGuard, isAutomated } from '../../../web/runtime/abuse-guard.mjs'
 
 const opts = {
   maxSessions: 4,
@@ -79,5 +79,31 @@ describe('clientIp', () => {
       '203.0.113.9',
     )
     expect(clientIp({ headers: {}, socket: { remoteAddress: '127.0.0.1' } })).toBe('127.0.0.1')
+  })
+})
+
+describe('isAutomated', () => {
+  const req = (agent: string | undefined, ip = '203.0.113.5') => ({
+    headers: { 'x-forwarded-for': ip, ...(agent === undefined ? {} : { 'user-agent': agent }) },
+    socket: { remoteAddress: '10.0.0.1' },
+  })
+  const chrome =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+  it('lets a teacher in Chrome or Edge open a work space', () => {
+    expect(isAutomated(req(chrome))).toBe(false)
+    expect(isAutomated(req(chrome + ' Edg/131.0.0.0'))).toBe(false)
+  })
+
+  it('turns away scripts, crawlers and headless browsers', () => {
+    expect(isAutomated(req(undefined))).toBe(true)
+    expect(isAutomated(req('curl/8.4.0'))).toBe(true)
+    expect(isAutomated(req('python-requests/2.31'))).toBe(true)
+    expect(isAutomated(req('Mozilla/5.0 (compatible; Googlebot/2.1)'))).toBe(true)
+    expect(isAutomated(req(chrome.replace('Chrome/', 'HeadlessChrome/')))).toBe(true)
+  })
+
+  it('does not check the preview on this PC', () => {
+    expect(isAutomated(req(undefined, '127.0.0.1'))).toBe(false)
   })
 })
