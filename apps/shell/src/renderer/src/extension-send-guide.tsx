@@ -17,8 +17,8 @@ export function ExtensionSendGuide({ target }: { target: 'neis' | 'edufine' }): 
   return (
     <div className="sf-ext-guide" data-testid={'ext-guide-' + target}>
       <p className="sf-ext-guide-alert">
-        꼭 <b>크롬</b>에서 <b>{place}(업무포털)에 로그인한 상태</b>로 확장 프로그램을 써야 오류
-        없이 들어가요.
+        꼭 <b>크롬</b>에서 <b>{place}(업무포털)에 로그인한 상태</b>로 확장 프로그램을 써야 오류 없이
+        들어가요.
       </p>
       <ol className="sf-ext-guide-steps">
         <li>
@@ -36,13 +36,12 @@ export function ExtensionSendGuide({ target }: { target: 'neis' | 'edufine' }): 
           <b>보내기</b>: 크롬 오른쪽 위의 똑딱작업실 확장 아이콘을 누르고 {sendButton}를 눌러요.
         </li>
         <li>
-          <b>교육청 고르기</b>: 업무포털로 이동하는 중에 교육청을 묻는 화면이 나오면 우리
-          교육청을 골라요. 처음 한 번만 물어요.
+          <b>교육청 고르기</b>: 업무포털로 이동하는 중에 교육청을 묻는 화면이 나오면 우리 교육청을
+          골라요. 처음 한 번만 물어요.
         </li>
         <li>
           <b>로그인</b>: 업무포털 로그인 화면이 나오면 로그인해요. 로그인 정보는 어느 서버에도
-          저장되지 않아요. 원하면 확장 프로그램 설정에서 이 PC의 크롬에만 PIN으로 잠가 둘 수
-          있어요.
+          저장되지 않아요. 원하면 확장 프로그램 설정에서 이 PC의 크롬에만 PIN으로 잠가 둘 수 있어요.
         </li>
         <li>
           <b>자동 입력</b>: {lastStep}
