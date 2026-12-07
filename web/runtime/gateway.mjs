@@ -848,7 +848,11 @@ server.on('upgrade', (req, socket, head) => {
     if (!verdict.ok) {
       console.warn('[gateway] work space refused:', verdict.reason)
       // said over the socket, so the page shows why instead of reconnecting
-      ws.send(encode({ t: 'refused', ...REFUSALS[verdict.reason] }))
+      // when this server is full and a second server is set (WEB_OVERFLOW_URL, another
+      // region's Cloud Run service), the page moves there instead
+      const moveTo =
+        verdict.reason === 'server-full' ? process.env.WEB_OVERFLOW_URL || undefined : undefined
+      ws.send(encode({ t: 'refused', ...REFUSALS[verdict.reason], moveTo }))
       ws.close()
       return
     }

@@ -983,6 +983,13 @@
           '프로그램이 종료되었습니다. 다시 시작하면 새 작업 공간이 열립니다.',
         )
       case 'refused':
+        // this server is full and names a second one: open the same address there
+        if (msg.moveTo) {
+          location.replace(
+            String(msg.moveTo).replace(/\/$/, '') + location.pathname + location.search,
+          )
+          return
+        }
         // the gateway would not open a work space (abuse-guard.mjs): say why, do not retry
         return ended(msg.title, msg.detail)
       case 'ready':
