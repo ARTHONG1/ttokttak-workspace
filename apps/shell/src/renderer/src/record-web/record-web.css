@@ -1,6 +1,10 @@
 /* the light 생기부 page (/saenggibu): the web app's 똑딱업무 page surface around the 생기부 screen */
+:root {
+  /* the web 똑딱업무 page background (special-features.css .sf-web --sf-bg) */
+  --record-web-bg: #f4f6fb;
+}
 body {
   margin: 0;
-  background: #f4f6fb;
+  background: var(--record-web-bg);
   font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', sans-serif;
 }
