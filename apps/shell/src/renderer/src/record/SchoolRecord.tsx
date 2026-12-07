@@ -241,7 +241,17 @@ class Stopped extends Error {
   }
 }
 
-export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
+export function SchoolRecord({
+  onBack,
+  backLabel = '똑딱업무',
+  showAiPicker = true,
+}: {
+  onBack: () => void
+  /** the light 생기부 page (/saenggibu) goes back to the whole app instead */
+  backLabel?: string
+  /** the light 생기부 page asks the server's model, so it shows no AI picker */
+  showAiPicker?: boolean
+}): ReactElement {
   const [mode, setMode] = useState<RecordMode>('subject')
   const [works, setWorks] = useState<Works>(initialWorks)
   const worksRef = useRef(works)
@@ -1028,8 +1038,8 @@ export function SchoolRecord({ onBack }: { onBack: () => void }): ReactElement {
   return (
     <div className="sf-page sr-page">
       <div className="sf-page-bar">
-        <Back onClick={onBack} label="똑딱업무" />
-        <SpecialAiPicker />
+        <Back onClick={onBack} label={backLabel} />
+        {showAiPicker && <SpecialAiPicker />}
       </div>
       <header className="sf-page-head">
         <span className="sf-card-icon">

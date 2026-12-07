@@ -15,12 +15,15 @@ import { WebSocketServer } from 'ws'
 import { REFUSALS, clientIp, createSessionGuard, isAutomated } from './abuse-guard.mjs'
 import { createPopupRoutes, popupDevEnabled, popupLocalRequest } from './popup-routes.mjs'
 import { createNoticeFeed } from './notice-feed.mjs'
+import { createRecordAiLimiter, generateRecordText, parseRecordAiRequest } from './record-ai.mjs'
 import zlib from 'node:zlib'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const vertexTiers = createRequire(import.meta.url)('./vertex-auth.cjs')
 const APP_ROOT = path.resolve(process.env.WEB_APP_ROOT || path.join(HERE, '..', '..'))
 const CLIENT = path.join(HERE, 'client')
+// the light 생기부 page (/saenggibu): the shell's record-web.html entry, built with its renderer
+const RECORD_PAGE_DIR = path.join(APP_ROOT, 'apps', 'shell', 'out', 'renderer')
 const SAMPLES = path.join(HERE, 'samples')
 // short: the desktop's control socket lives under the session and Unix sockets cap paths near 104 bytes
 const SESSIONS_ROOT = process.env.WEB_SESSIONS_ROOT || '/tmp/hs'
@@ -555,6 +558,70 @@ function allowedAppFile(file) {
   )
 }
 
+const recordAiLimiter = createRecordAiLimiter()
+/** an answer the light 생기부 page waits for at most this long (one Vertex request rarely takes 20s) */
+const RECORD_AI_TIMEOUT_MS = 90_000
+/** the page sends an instruction and a text of at most MAX_TEXT characters each (record-ai.mjs) */
+const RECORD_AI_BODY_LIMIT = 256 * 1024
+
+/**
+ * POST /__web/record-ai from the light 생기부 page: { system, text, maxTokens } → { text }.
+ * Only this site's own page in a person's browser may ask; the limits and the models are
+ * record-ai.mjs's and vertex-auth.cjs's, whatever the request says.
+ */
+async function answerRecordAi(req, res) {
+  const json = (status, body, headers = {}) =>
+    send(res, status, JSON.stringify(body), {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...headers,
+    })
+  if (req.method !== 'POST') return json(405, { error: '요청을 읽지 못했어요.' })
+  const fetchSite = req.headers['sec-fetch-site']
+  if (!sameOrigin(req) || (fetchSite && fetchSite !== 'same-origin') || isAutomated(req))
+    return json(403, { error: '똑딱작업실 생기부 화면에서만 쓸 수 있어요.' })
+  let parsed
+  try {
+    const body = await readBody(req, RECORD_AI_BODY_LIMIT)
+    parsed = parseRecordAiRequest(JSON.parse(body.toString('utf8')))
+  } catch {
+    parsed = { ok: false, error: '보낼 내용이 너무 길거나 읽을 수 없어요.' }
+  }
+  if (!parsed.ok) return json(400, { error: parsed.error })
+  const ip = clientIp(req)
+  const turn = recordAiLimiter.take({ ip, client: sessionFromCookie(req) || 'address:' + ip })
+  if (!turn.ok)
+    return json(
+      429,
+      { error: 'rate-limit', retryAfter: turn.retryAfter },
+      { 'Retry-After': String(turn.retryAfter) },
+    )
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), RECORD_AI_TIMEOUT_MS)
+  // the page called the request off ([멈추기]) or went away
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort()
+  })
+  try {
+    const text = await generateRecordText(parsed.request, {
+      fetch: globalThis.fetch,
+      token: vertexTiers.accessToken,
+      baseUrl: vertexTiers.vertexBaseUrl(),
+      chain: vertexTiers.basicModelChain,
+      onRefused: vertexTiers.noteRefused,
+      signal: controller.signal,
+    })
+    return json(200, { text })
+  } catch (err) {
+    if (res.destroyed) return
+    if (controller.signal.aborted) return json(504, { error: 'timeout' })
+    console.warn('[record-ai] ' + (err && err.status ? 'AI HTTP ' + err.status : String(err)))
+    return json(502, { error: err && err.status === 429 ? 'overloaded' : 'upstream' })
+  } finally {
+    clearTimeout(timer)
+    turn.release()
+  }
+}
+
 async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://localhost')
   const p = url.pathname
@@ -613,15 +680,40 @@ async function handleHttp(req, res) {
       'Content-Type': 'text/html; charset=utf-8',
     })
   }
-  // /saenggibu and /ttoksign are the same app, opened straight on 똑딱업무 › 생기부 or 똑딱서명
-  // (edition.ts webAddressFeature)
+  // /saenggibu (with a trailing slash or a query such as ?utm_source=…, too) is the light
+  // 생기부 page: the 생기부 screen as a plain page that asks the AI at /__web/record-ai, with no
+  // work space behind it. It is never moved to the next server: the 똑딱작업실 extension talks
+  // only to this address.
+  if (p === '/saenggibu' || p === '/saenggibu/') {
+    const page = await fsp
+      .readFile(path.join(RECORD_PAGE_DIR, 'record-web.html'), 'utf8')
+      .catch(() => null)
+    if (!page) return send(res, 503, '생기부 화면을 준비하고 있어요. 잠시 뒤 다시 열어 주세요.')
+    // the built page names its files relative to itself, which the app-file route serves;
+    // the icon and the 알림·홍보 popups are the web app's own (client/)
+    const head =
+      '<base href="/__file' +
+      encodeURI(RECORD_PAGE_DIR) +
+      '/"><link rel="icon" href="/__web/icon.png"><link rel="stylesheet" href="/__web/announcements.css">'
+    const popups = '<script type="module" src="/__web/announcements.js"></script></body>'
+    const headers = { 'Content-Type': 'text/html; charset=utf-8' }
+    // the AI route counts requests per browser by this cookie (record-ai.mjs)
+    if (!sessionFromCookie(req))
+      headers['Set-Cookie'] = sessionCookie(req, randomBytes(18).toString('base64url'))
+    return send(
+      res,
+      200,
+      page.replace('<head>', '<head>' + head).replace('</body>', popups),
+      headers,
+    )
+  }
+  if (p === '/__web/record-ai') return answerRecordAi(req, res)
+  // /ttoksign is the same app, opened straight on 똑딱업무 › 똑딱서명 (edition.ts webAddressFeature)
   if (
     p === '/' ||
     p === '/index.html' ||
     p === '/app' ||
     p === '/app/' ||
-    p === '/saenggibu' ||
-    p === '/saenggibu/' ||
     p === '/ttoksign' ||
     p === '/ttoksign/'
   ) {

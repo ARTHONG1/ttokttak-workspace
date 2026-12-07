@@ -89,24 +89,33 @@ function recentlyRefused(name) {
   }
 }
 
+/** a model Vertex refused with 429: every work space skips it for FALLBACK_COOLDOWN_MS */
+function noteRefused(name) {
+  console.warn('[vertex] ' + name + ' refused (429), skipped for a while')
+  try {
+    fs.writeFileSync(refusedMarker(name), '')
+  } catch {}
+}
+
+/**
+ * the 기본형 model and its fallbacks in order, without those refused a moment ago; the last
+ * model is always kept, so a request is never dropped by the cooldown
+ */
+function basicModelChain() {
+  const chain = [BASIC_MODEL, ...FALLBACK_MODELS]
+  return chain.filter((name, index) => index === chain.length - 1 || !recentlyRefused(name))
+}
+
 async function sendWithFallback(original, input, options, url, model) {
   // a Request object carries its own body, which cannot be sent twice
   const canResend = typeof input === 'string' || input instanceof URL
   if (!canResend || model !== BASIC_MODEL || FALLBACK_MODELS.length === 0)
     return original(input, options)
-  const chain = [model, ...FALLBACK_MODELS]
-  // the last model is always sent, so a request is never dropped by the cooldown
-  const candidates = chain.filter(
-    (name, index) => index === chain.length - 1 || !recentlyRefused(name),
-  )
   let res
-  for (const name of candidates) {
+  for (const name of basicModelChain()) {
     res = await original(url.replace('models/' + model + ':', 'models/' + name + ':'), options)
     if (res.status !== 429) return res
-    console.warn('[vertex] ' + name + ' refused (429), skipped for a while')
-    try {
-      fs.writeFileSync(refusedMarker(name), '')
-    } catch {}
+    noteRefused(name)
   }
   return res
 }
@@ -246,6 +255,10 @@ function install() {
 module.exports = {
   install,
   vertexBaseUrl,
+  // the light 생기부 page's AI route (record-ai.mjs, gateway.mjs) asks the same models
+  accessToken: () => token(globalThis.fetch),
+  basicModelChain,
+  noteRefused,
   BASIC_MODEL,
   ADVANCED_MODEL,
   ADVANCED_ENABLED,
