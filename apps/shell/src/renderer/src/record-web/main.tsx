@@ -9,6 +9,8 @@ import '../special-features.css'
 import './record-web.css'
 
 // the light 생기부 page at /saenggibu (gateway.mjs): the 생기부 screen with no work space
+// record-web.html names the page HangulAIWorkbench before any script runs, like every window
+document.title = '똑딱 생기부'
 installRecordWebBridge()
 
 createRoot(document.getElementById('root')!).render(
