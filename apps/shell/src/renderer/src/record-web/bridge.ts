@@ -33,8 +33,7 @@ function emit(chunk: AiStreamChunk): void {
 
 /** the server's refusal as the error the 생기부 screen shows (special-common.tsx aiErrorText) */
 function failure(requestId: string, status: number, body: { error?: string }): AiStreamChunk {
-  if (status === 429 || body.error === 'overloaded' || body.error === 'rate-limit')
-    return { requestId, type: 'error', errorCode: 'overloaded' }
+  if (status === 429 || status === 503) return { requestId, type: 'error', errorCode: 'overloaded' }
   if (status === 504) return { requestId, type: 'error', errorCode: 'timeout' }
   return {
     requestId,

@@ -10,11 +10,17 @@
  * - only a pace no person keeps is stopped: one browser may have IN_FLIGHT requests
  *   waiting and send PER_BROWSER in a window. The 생기부 screen writes a class three students
  *   at a time (at most 50 students, about two seconds each), so a teacher, even with two
- *   or three tabs, stays well under. Nothing is counted per address or for the whole
- *   server: a school's teachers share one address, and the page is used by many at once.
+ *   or three tabs, stays well under. A browser is the id in its signed cookie
+ *   (createRecordCookie); a request without one counts by its address. A school's teachers
+ *   share one address but each has a signed cookie, so they are not held up by each other;
+ * - two emergency limits guard the server and the AI credits against a script that keeps
+ *   fetching new cookies: at most TOTAL_IN_FLIGHT requests wait on the AI at once, and at
+ *   most MAX_BROWSERS browsers are told apart (more are counted by address).
  *
  * The gateway checks that the request comes from this site's own page before it gets here.
  */
+
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export const MAX_TEXT = 40_000
 export const MAX_TOKENS = 4000
@@ -29,51 +35,83 @@ export function recordAiLimitsFromEnv(env = process.env) {
     perClient: num(env.WEB_RECORD_AI_PER_BROWSER, 300),
     inFlight: num(env.WEB_RECORD_AI_IN_FLIGHT, 12),
     windowMs: num(env.WEB_RECORD_AI_WINDOW_MS, 60_000),
+    totalInFlight: num(env.WEB_RECORD_AI_TOTAL_IN_FLIGHT, 400),
+    maxBrowsers: num(env.WEB_RECORD_AI_MAX_BROWSERS, 10_000),
   }
 }
 
 /**
- * take(client) → { ok: true, release } while that browser keeps a person's pace (call
- * release when the answer is done), else { ok: false, retryAfter } in seconds. client is
- * the browser's cookie, or its address when it sends none.
+ * take({ browser, address }) → { ok: true, release } while that browser keeps a person's pace
+ * (call release when the answer is done), else { ok: false, retryAfter } in seconds, with
+ * busy: true when the whole server has its emergency number waiting. browser is the id
+ * from the signed cookie, or null; address is the request's.
  */
 export function createRecordAiLimiter(limits = recordAiLimitsFromEnv()) {
-  const browsers = new Map() // client -> { sent: times in the window, waiting }
+  const browsers = new Map() // 'browser:id' or 'address:ip' -> { sent: times in the window, waiting }
+  let waitingInAll = 0
   let sweptAt = 0
 
   /** forget the browsers that have gone quiet, so the map does not grow with every visitor */
   function sweep(now) {
     sweptAt = now
-    for (const [client, browser] of browsers) {
+    for (const [key, browser] of browsers) {
       const last = browser.sent[browser.sent.length - 1] ?? 0
-      if (browser.waiting === 0 && now - last >= limits.windowMs) browsers.delete(client)
+      if (browser.waiting === 0 && now - last >= limits.windowMs) browsers.delete(key)
     }
   }
 
-  function take(client, now = Date.now()) {
+  function take({ browser, address }, now = Date.now()) {
     if (now - sweptAt >= limits.windowMs) sweep(now)
-    const browser = browsers.get(client) || { sent: [], waiting: 0 }
-    while (browser.sent.length > 0 && now - browser.sent[0] >= limits.windowMs) browser.sent.shift()
-    if (browser.sent.length >= limits.perClient) {
-      const retryAfter = Math.ceil((browser.sent[0] + limits.windowMs - now) / 1000)
+    let key = browser ? 'browser:' + browser : 'address:' + address
+    if (browser && !browsers.has(key) && browsers.size >= limits.maxBrowsers)
+      key = 'address:' + address
+    const counted = browsers.get(key) || { sent: [], waiting: 0 }
+    while (counted.sent.length > 0 && now - counted.sent[0] >= limits.windowMs) counted.sent.shift()
+    if (counted.sent.length >= limits.perClient) {
+      const retryAfter = Math.ceil((counted.sent[0] + limits.windowMs - now) / 1000)
       return { ok: false, retryAfter: Math.max(1, retryAfter) }
     }
-    if (browser.waiting >= limits.inFlight) return { ok: false, retryAfter: 5 }
-    browser.sent.push(now)
-    browser.waiting++
-    browsers.set(client, browser)
+    if (counted.waiting >= limits.inFlight) return { ok: false, retryAfter: 5 }
+    if (waitingInAll >= limits.totalInFlight) return { ok: false, busy: true, retryAfter: 5 }
+    counted.sent.push(now)
+    counted.waiting++
+    waitingInAll++
+    browsers.set(key, counted)
     let released = false
     return {
       ok: true,
       release: () => {
         if (released) return
         released = true
-        browser.waiting--
+        counted.waiting--
+        waitingInAll--
       },
     }
   }
 
   return { take, size: () => browsers.size }
+}
+
+/**
+ * The light 생기부 page's browser id, signed with the server's secret
+ * (WEB_RECORD_COOKIE_SECRET, the same on every server and after every restart) so a script
+ * cannot make up a new browser for each request. issue() → 'id.signature';
+ * verify(value) → the id, or null when this secret did not sign it.
+ */
+export function createRecordCookie(secret) {
+  const sign = (id) => createHmac('sha256', secret).update(id).digest('base64url').slice(0, 22)
+  return {
+    issue() {
+      const id = randomBytes(18).toString('base64url')
+      return id + '.' + sign(id)
+    },
+    verify(value) {
+      const parts = /^([A-Za-z0-9_-]{24})\.([A-Za-z0-9_-]{22})$/.exec(String(value ?? ''))
+      if (!parts) return null
+      const expected = Buffer.from(sign(parts[1]))
+      return timingSafeEqual(expected, Buffer.from(parts[2])) ? parts[1] : null
+    },
+  }
 }
 
 /** the page's JSON → { ok: true, request: { system, text, maxTokens } } or { ok: false, error } */
@@ -101,13 +139,14 @@ export class RecordAiError extends Error {
 
 /**
  * The answer to one request from the server's models, in order: a model refused with 429
- * (its shared capacity full) is reported through onRefused and the next one is asked.
+ * (its shared capacity full) is reported through onRefused and the next one is asked, as is
+ * the next one after a 503 (briefly unavailable, not noted). When every model is busy the
+ * error is 503.
  * deps: { fetch, token, baseUrl, chain, onRefused, signal }
  */
 export async function generateRecordText({ system, text, maxTokens }, deps) {
   const models = deps.chain()
   const authorization = 'Bearer ' + (await deps.token())
-  let lastStatus = 0
   for (const model of models) {
     const res = await deps.fetch(deps.baseUrl + '/models/' + model + ':generateContent', {
       method: 'POST',
@@ -122,11 +161,8 @@ export async function generateRecordText({ system, text, maxTokens }, deps) {
         },
       }),
     })
-    if (res.status === 429) {
-      lastStatus = 429
-      deps.onRefused?.(model)
-      continue
-    }
+    if (res.status === 429) deps.onRefused?.(model)
+    if (res.status === 429 || res.status === 503) continue
     if (!res.ok) throw new RecordAiError(res.status, 'AI HTTP ' + res.status)
     const body = await res.json()
     const parts = body?.candidates?.[0]?.content?.parts ?? []
@@ -135,5 +171,5 @@ export async function generateRecordText({ system, text, maxTokens }, deps) {
       .map((part) => part.text)
       .join('')
   }
-  throw new RecordAiError(lastStatus || 502, 'AI HTTP ' + (lastStatus || 502))
+  throw new RecordAiError(503, 'every model is busy')
 }

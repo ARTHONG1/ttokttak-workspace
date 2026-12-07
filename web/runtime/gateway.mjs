@@ -15,7 +15,12 @@ import { WebSocketServer } from 'ws'
 import { REFUSALS, clientIp, createSessionGuard, isAutomated } from './abuse-guard.mjs'
 import { createPopupRoutes, popupDevEnabled, popupLocalRequest } from './popup-routes.mjs'
 import { createNoticeFeed } from './notice-feed.mjs'
-import { createRecordAiLimiter, generateRecordText, parseRecordAiRequest } from './record-ai.mjs'
+import {
+  createRecordAiLimiter,
+  createRecordCookie,
+  generateRecordText,
+  parseRecordAiRequest,
+} from './record-ai.mjs'
 import zlib from 'node:zlib'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -559,6 +564,25 @@ function allowedAppFile(file) {
 }
 
 const recordAiLimiter = createRecordAiLimiter()
+/**
+ * the light 생기부 page's signed browser cookie (record-ai.mjs createRecordCookie). Its secret
+ * is the same on every server and after a restart (WEB_RECORD_COOKIE_SECRET); without it a
+ * server makes its own, and the browsers it signed count by address after a restart.
+ */
+if (!process.env.WEB_RECORD_COOKIE_SECRET && process.env.K_SERVICE)
+  console.warn(
+    '[record-ai] WEB_RECORD_COOKIE_SECRET is not set: browsers are told apart only until a restart',
+  )
+const recordCookie = createRecordCookie(
+  process.env.WEB_RECORD_COOKIE_SECRET || randomBytes(32).toString('hex'),
+)
+const RECORD_COOKIE = 'hr'
+function recordBrowser(req) {
+  const value = new RegExp('(?:^|;\\s*)' + RECORD_COOKIE + '=([^;]+)').exec(
+    req.headers.cookie || '',
+  )
+  return value ? recordCookie.verify(value[1]) : null
+}
 /** an answer the light 생기부 page waits for at most this long (one Vertex request rarely takes 20s) */
 const RECORD_AI_TIMEOUT_MS = 90_000
 /** the page sends an instruction and a text of at most MAX_TEXT characters each (record-ai.mjs) */
@@ -587,12 +611,12 @@ async function answerRecordAi(req, res) {
     parsed = { ok: false, error: '보낼 내용이 너무 길거나 읽을 수 없어요.' }
   }
   if (!parsed.ok) return json(400, { error: parsed.error })
-  // one browser is its cookie (set with the page); a request without one counts by address
-  const turn = recordAiLimiter.take(sessionFromCookie(req) || 'address:' + clientIp(req))
+  // one browser is its signed cookie (set with the page); a request without one counts by address
+  const turn = recordAiLimiter.take({ browser: recordBrowser(req), address: clientIp(req) })
   if (!turn.ok)
     return json(
-      429,
-      { error: 'rate-limit', retryAfter: turn.retryAfter },
+      turn.busy ? 503 : 429,
+      { error: turn.busy ? 'busy' : 'rate-limit', retryAfter: turn.retryAfter },
       { 'Retry-After': String(turn.retryAfter) },
     )
   const controller = new AbortController()
@@ -615,7 +639,10 @@ async function answerRecordAi(req, res) {
     if (res.destroyed) return
     if (controller.signal.aborted) return json(504, { error: 'timeout' })
     console.warn('[record-ai] ' + (err && err.status ? 'AI HTTP ' + err.status : String(err)))
-    return json(502, { error: err && err.status === 429 ? 'overloaded' : 'upstream' })
+    // every model busy is the AI's capacity (503); anything else is an AI error (502)
+    return err && err.status === 503
+      ? json(503, { error: 'overloaded' }, { 'Retry-After': '10' })
+      : json(502, { error: 'upstream' })
   } finally {
     clearTimeout(timer)
     turn.release()
@@ -697,9 +724,14 @@ async function handleHttp(req, res) {
       '/"><link rel="icon" href="/__web/icon.png"><link rel="stylesheet" href="/__web/announcements.css">'
     const popups = '<script type="module" src="/__web/announcements.js"></script></body>'
     const headers = { 'Content-Type': 'text/html; charset=utf-8' }
-    // the AI route counts requests per browser by this cookie (record-ai.mjs)
-    if (!sessionFromCookie(req))
-      headers['Set-Cookie'] = sessionCookie(req, randomBytes(18).toString('base64url'))
+    // the AI route tells browsers apart by this signed cookie (record-ai.mjs)
+    if (!recordBrowser(req))
+      headers['Set-Cookie'] =
+        RECORD_COOKIE +
+        '=' +
+        recordCookie.issue() +
+        '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' +
+        (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '')
     return send(
       res,
       200,

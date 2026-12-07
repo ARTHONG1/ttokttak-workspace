@@ -67,7 +67,8 @@ const VERTEX = /^https:\/\/([a-z0-9-]+-)?aiplatform\.googleapis\.com\//
  * Vertex refuses a model with 429 RESOURCE_EXHAUSTED while Google's shared capacity for it is
  * full, however little this project sends (2026-12-07: gemini-3.5-flash-lite refused almost
  * every request for an hour while gemini-3.1-flash-lite answered). A 기본형 request refused
- * that way goes on to the next model in WEB_FALLBACK_MODELS (comma separated), in order.
+ * that way, or answered 503 (briefly unavailable), goes on to the next model in
+ * WEB_FALLBACK_MODELS (comma separated), in order.
  * A refused model is then skipped for WEB_FALLBACK_COOLDOWN_MS (5 minutes by default) by every
  * work space on this server, so requests do not keep waiting on a refusal; after that it is
  * tried again and used once it answers.
@@ -78,8 +79,10 @@ const FALLBACK_MODELS = String(process.env.WEB_FALLBACK_MODELS || '')
   .filter(Boolean)
 const FALLBACK_COOLDOWN_MS = Number(process.env.WEB_FALLBACK_COOLDOWN_MS) || 5 * 60 * 1000
 
-// each work space runs in its own process, so a refusal is noted in a file they all see
-const refusedMarker = (name) => path.join(os.tmpdir(), 'vertex-refused-' + name)
+// each work space runs in its own process, so a refusal is noted in a file they all see; the
+// gateway gives every work space its own TMPDIR, so the file goes to the server's shared one
+const refusedMarker = (name) =>
+  path.join(process.env.WEB_SHARED_TMP || '/tmp', 'vertex-refused-' + name)
 
 function recentlyRefused(name) {
   try {
@@ -114,8 +117,9 @@ async function sendWithFallback(original, input, options, url, model) {
   let res
   for (const name of basicModelChain()) {
     res = await original(url.replace('models/' + model + ':', 'models/' + name + ':'), options)
-    if (res.status !== 429) return res
-    noteRefused(name)
+    // 429: the model's shared capacity is full (skipped for a while); 503: briefly unavailable
+    if (res.status === 429) noteRefused(name)
+    else if (res.status !== 503) return res
   }
   return res
 }
