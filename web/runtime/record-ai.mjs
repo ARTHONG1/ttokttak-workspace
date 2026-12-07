@@ -7,10 +7,11 @@
  *   for capacity); a model named in the request is ignored;
  * - an instruction or a text past MAX_TEXT characters is refused, and the answer is capped
  *   at MAX_TOKENS;
- * - requests are counted per browser, per address and for the whole server within one
- *   window, and only so many may wait on the AI at once. Schools share one address among
- *   many teachers, so the address limit is wide; a browser's limit is what one teacher
- *   writing a class needs.
+ * - only a pace no person keeps is stopped: one browser may have IN_FLIGHT requests
+ *   waiting and send PER_BROWSER in a window. The 생기부 screen writes a class three students
+ *   at a time (at most 50 students, about two seconds each), so a teacher, even with two
+ *   or three tabs, stays well under. Nothing is counted per address or for the whole
+ *   server: a school's teachers share one address, and the page is used by many at once.
  *
  * The gateway checks that the request comes from this site's own page before it gets here.
  */
@@ -25,63 +26,54 @@ const num = (value, fallback) => {
 
 export function recordAiLimitsFromEnv(env = process.env) {
   return {
-    perClient: num(env.WEB_RECORD_AI_PER_BROWSER, 60),
-    perIp: num(env.WEB_RECORD_AI_PER_IP, 300),
-    total: num(env.WEB_RECORD_AI_TOTAL, 3000),
+    perClient: num(env.WEB_RECORD_AI_PER_BROWSER, 300),
+    inFlight: num(env.WEB_RECORD_AI_IN_FLIGHT, 12),
     windowMs: num(env.WEB_RECORD_AI_WINDOW_MS, 60_000),
-    inFlight: num(env.WEB_RECORD_AI_IN_FLIGHT, 120),
   }
 }
 
 /**
- * take({ ip, client }) → { ok: true, release } while every count is under its limit (call
- * release when the answer is done), else { ok: false, retryAfter } in seconds.
+ * take(client) → { ok: true, release } while that browser keeps a person's pace (call
+ * release when the answer is done), else { ok: false, retryAfter } in seconds. client is
+ * the browser's cookie, or its address when it sends none.
  */
 export function createRecordAiLimiter(limits = recordAiLimitsFromEnv()) {
-  const byClient = new Map()
-  const byIp = new Map()
-  const all = []
-  let waiting = 0
+  const browsers = new Map() // client -> { sent: times in the window, waiting }
+  let sweptAt = 0
 
-  const recent = (list, now) => {
-    while (list.length > 0 && now - list[0] >= limits.windowMs) list.shift()
-    return list
+  /** forget the browsers that have gone quiet, so the map does not grow with every visitor */
+  function sweep(now) {
+    sweptAt = now
+    for (const [client, browser] of browsers) {
+      const last = browser.sent[browser.sent.length - 1] ?? 0
+      if (browser.waiting === 0 && now - last >= limits.windowMs) browsers.delete(client)
+    }
   }
-  const listFor = (map, key, now) => {
-    const list = recent(map.get(key) || [], now)
-    if (list.length > 0) map.set(key, list)
-    else map.delete(key)
-    return list
-  }
-  const secondsUntilFree = (list, now) =>
-    Math.max(1, Math.ceil((list[0] + limits.windowMs - now) / 1000))
 
-  function take({ ip, client }, now = Date.now()) {
-    const mine = listFor(byClient, client, now)
-    const school = listFor(byIp, ip, now)
-    recent(all, now)
-    if (mine.length >= limits.perClient)
-      return { ok: false, retryAfter: secondsUntilFree(mine, now) }
-    if (school.length >= limits.perIp)
-      return { ok: false, retryAfter: secondsUntilFree(school, now) }
-    if (all.length >= limits.total) return { ok: false, retryAfter: secondsUntilFree(all, now) }
-    if (waiting >= limits.inFlight) return { ok: false, retryAfter: 5 }
-    byClient.set(client, [...mine, now])
-    byIp.set(ip, [...school, now])
-    all.push(now)
-    waiting++
+  function take(client, now = Date.now()) {
+    if (now - sweptAt >= limits.windowMs) sweep(now)
+    const browser = browsers.get(client) || { sent: [], waiting: 0 }
+    while (browser.sent.length > 0 && now - browser.sent[0] >= limits.windowMs) browser.sent.shift()
+    if (browser.sent.length >= limits.perClient) {
+      const retryAfter = Math.ceil((browser.sent[0] + limits.windowMs - now) / 1000)
+      return { ok: false, retryAfter: Math.max(1, retryAfter) }
+    }
+    if (browser.waiting >= limits.inFlight) return { ok: false, retryAfter: 5 }
+    browser.sent.push(now)
+    browser.waiting++
+    browsers.set(client, browser)
     let released = false
     return {
       ok: true,
       release: () => {
         if (released) return
         released = true
-        waiting--
+        browser.waiting--
       },
     }
   }
 
-  return { take }
+  return { take, size: () => browsers.size }
 }
 
 /** the page's JSON → { ok: true, request: { system, text, maxTokens } } or { ok: false, error } */

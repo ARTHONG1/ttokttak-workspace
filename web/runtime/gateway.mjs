@@ -587,8 +587,8 @@ async function answerRecordAi(req, res) {
     parsed = { ok: false, error: '보낼 내용이 너무 길거나 읽을 수 없어요.' }
   }
   if (!parsed.ok) return json(400, { error: parsed.error })
-  const ip = clientIp(req)
-  const turn = recordAiLimiter.take({ ip, client: sessionFromCookie(req) || 'address:' + ip })
+  // one browser is its cookie (set with the page); a request without one counts by address
+  const turn = recordAiLimiter.take(sessionFromCookie(req) || 'address:' + clientIp(req))
   if (!turn.ok)
     return json(
       429,

@@ -6,45 +6,48 @@ import {
   parseRecordAiRequest,
 } from '../../../web/runtime/record-ai.mjs'
 
-const limits = { perClient: 2, perIp: 3, total: 4, windowMs: 60_000, inFlight: 10 }
+const limits = { perClient: 2, inFlight: 1, windowMs: 60_000 }
 
 describe('createRecordAiLimiter', () => {
-  it('holds one browser to its own limit while others at the same school keep going', () => {
-    const limiter = createRecordAiLimiter(limits)
-    expect(limiter.take({ ip: 'school', client: 'a' }, 0).ok).toBe(true)
-    expect(limiter.take({ ip: 'school', client: 'a' }, 1).ok).toBe(true)
-    const third = limiter.take({ ip: 'school', client: 'a' }, 2)
+  it('stops only the browser that goes past its pace, however many share an address', () => {
+    const limiter = createRecordAiLimiter({ ...limits, inFlight: 9 })
+    expect(limiter.take('a', 0).ok).toBe(true)
+    expect(limiter.take('a', 1).ok).toBe(true)
+    const third = limiter.take('a', 2)
     expect(third.ok).toBe(false)
     expect(third.retryAfter).toBe(60)
-    expect(limiter.take({ ip: 'school', client: 'b' }, 3).ok).toBe(true)
-    // the school's address has now used its three
-    expect(limiter.take({ ip: 'school', client: 'c' }, 4).ok).toBe(false)
-    expect(limiter.take({ ip: 'home', client: 'd' }, 5).ok).toBe(true)
-    // and the whole server its four
-    expect(limiter.take({ ip: 'other', client: 'e' }, 6).ok).toBe(false)
+    // every other teacher at the same school, and everyone else, keeps going
+    for (let i = 0; i < 50; i++) expect(limiter.take('teacher-' + i, 3).ok).toBe(true)
   })
 
-  it('lets requests through again once the window has passed', () => {
-    const limiter = createRecordAiLimiter(limits)
-    limiter.take({ ip: 'x', client: 'a' }, 0)
-    limiter.take({ ip: 'x', client: 'a' }, 0)
-    expect(limiter.take({ ip: 'x', client: 'a' }, 59_999).ok).toBe(false)
-    expect(limiter.take({ ip: 'x', client: 'a' }, 60_000).ok).toBe(true)
+  it('lets a browser go on once the window has passed', () => {
+    const limiter = createRecordAiLimiter({ ...limits, inFlight: 9 })
+    limiter.take('a', 0)
+    limiter.take('a', 0)
+    expect(limiter.take('a', 59_999).ok).toBe(false)
+    expect(limiter.take('a', 60_000).ok).toBe(true)
   })
 
-  it('limits the requests waiting on the AI at once until they finish', () => {
-    const limiter = createRecordAiLimiter({
-      ...limits,
-      perClient: 9,
-      perIp: 9,
-      total: 9,
-      inFlight: 1,
-    })
-    const first = limiter.take({ ip: 'x', client: 'a' }, 0)
+  it('limits how many requests one browser has waiting on the AI at once', () => {
+    const limiter = createRecordAiLimiter({ ...limits, perClient: 9 })
+    const first = limiter.take('a', 0)
     expect(first.ok).toBe(true)
-    expect(limiter.take({ ip: 'y', client: 'b' }, 1).ok).toBe(false)
+    expect(limiter.take('a', 1).ok).toBe(false)
+    // another browser is not held up by it
+    expect(limiter.take('b', 1).ok).toBe(true)
     if (first.ok) first.release()
-    expect(limiter.take({ ip: 'y', client: 'b' }, 2).ok).toBe(true)
+    expect(limiter.take('a', 2).ok).toBe(true)
+  })
+
+  it('forgets browsers that have gone quiet', () => {
+    const limiter = createRecordAiLimiter({ ...limits, inFlight: 9 })
+    for (let i = 0; i < 5; i++) {
+      const turn = limiter.take('visitor-' + i, 0)
+      if (turn.ok) turn.release()
+    }
+    expect(limiter.size()).toBe(5)
+    limiter.take('later', 60_000)
+    expect(limiter.size()).toBe(1)
   })
 })
 
