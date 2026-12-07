@@ -68,21 +68,45 @@ const VERTEX = /^https:\/\/([a-z0-9-]+-)?aiplatform\.googleapis\.com\//
  * full, however little this project sends (2026-12-07: gemini-3.5-flash-lite refused almost
  * every request for an hour while gemini-3.1-flash-lite answered). A 기본형 request refused
  * that way goes on to the next model in WEB_FALLBACK_MODELS (comma separated), in order.
+ * A refused model is then skipped for WEB_FALLBACK_COOLDOWN_MS (5 minutes by default) by every
+ * work space on this server, so requests do not keep waiting on a refusal; after that it is
+ * tried again and used once it answers.
  */
 const FALLBACK_MODELS = String(process.env.WEB_FALLBACK_MODELS || '')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean)
+const FALLBACK_COOLDOWN_MS = Number(process.env.WEB_FALLBACK_COOLDOWN_MS) || 5 * 60 * 1000
+
+// each work space runs in its own process, so a refusal is noted in a file they all see
+const refusedMarker = (name) => path.join(os.tmpdir(), 'vertex-refused-' + name)
+
+function recentlyRefused(name) {
+  try {
+    return Date.now() - fs.statSync(refusedMarker(name)).mtimeMs < FALLBACK_COOLDOWN_MS
+  } catch {
+    return false
+  }
+}
 
 async function sendWithFallback(original, input, options, url, model) {
-  let res = await original(input, options)
   // a Request object carries its own body, which cannot be sent twice
   const canResend = typeof input === 'string' || input instanceof URL
-  if (!canResend || model !== BASIC_MODEL) return res
-  for (const next of FALLBACK_MODELS) {
+  if (!canResend || model !== BASIC_MODEL || FALLBACK_MODELS.length === 0)
+    return original(input, options)
+  const chain = [model, ...FALLBACK_MODELS]
+  // the last model is always sent, so a request is never dropped by the cooldown
+  const candidates = chain.filter(
+    (name, index) => index === chain.length - 1 || !recentlyRefused(name),
+  )
+  let res
+  for (const name of candidates) {
+    res = await original(url.replace('models/' + model + ':', 'models/' + name + ':'), options)
     if (res.status !== 429) return res
-    console.warn('[vertex] ' + model + ' refused (429), sending to ' + next)
-    res = await original(url.replace('models/' + model + ':', 'models/' + next + ':'), options)
+    console.warn('[vertex] ' + name + ' refused (429), skipped for a while')
+    try {
+      fs.writeFileSync(refusedMarker(name), '')
+    } catch {}
   }
   return res
 }

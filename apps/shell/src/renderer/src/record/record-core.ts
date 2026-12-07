@@ -188,9 +188,9 @@ export const SUBJECT_SYSTEM = [
   "1. 마크다운 서식 절대 금지: '#', '##', '**' 등 어떠한 마크다운 기호도 사용하지 마십시오.",
   "2. 제목 및 헤더 금지: '교과 세부능력 및 특기사항', 과목명, 과제명 등 어떠한 제목이나 머리말도 포함하지 마십시오. 나이스에 바로 입력할 수 있는 순수 문장들만 출력하십시오.",
   '3. 분량 가이드:',
-  '   - 매우 짧게: 1문장 (핵심 성취 위주)',
-  '   - 짧게/보통: 2~3문장 (활동 동기 + 수행 과정 + 성취 결과) - 가장 권장되는 형태',
-  '   - 길게/매우 길게: 4~5문장 이상 (심화 확장 및 구체적 사례 포함)',
+  '   - 매우 짧게/짧게/보통: 1문장 - 가장 권장되는 형태. 실제 학교생활기록부처럼 활동 동기, 수행 과정, 성취 결과와 역량을 한 문장 안에 자연스럽게 이어 쓰고, 문장 끝에서만 종결 어미를 씀. 요청한 글자 수에 맞춰 길이만 달리함',
+  '   - 길게: 2~3문장 (구체적 사례 포함)',
+  '   - 매우 길게: 4~5문장 (심화 확장 및 구체적 사례 포함)',
   "4. 사용자 지시사항 우선: 사용자가 별도의 '사용자(교사)의 최우선 지시사항'을 제공한 경우, 이를 절대적으로 우선하여 반영하십시오.",
   '',
   '# General Guidelines (일반 지침)',
@@ -302,7 +302,11 @@ export function subjectRequest(
     '- 과제 설명: ' + info.assignmentDesc.trim(),
     '- 성취기준: ' + info.achievementStandard.trim(),
     '- 학생 성취도: ' + student.level,
-    '- 요청된 분량 수준: ' + lengthLabel(length),
+    '- 요청된 분량 수준: ' +
+      lengthLabel(length) +
+      ' (' +
+      LENGTH_TARGETS[info.schoolLevel === 'elementary' ? 'elementary' : 'subject'][length] +
+      ')',
   )
   if (student.notes.trim()) lines.push('- 개별 관찰 기록: ' + student.notes.trim())
   lines.push(...variationLine(order))
@@ -412,18 +416,18 @@ const LENGTH_TARGETS: Record<
     'very-long': '8~9문장, 500자 이내',
   },
   subject: {
-    'very-short': '1~2문장, 100자 안팎',
-    short: '3~4문장, 180자 안팎',
-    medium: '4~5문장, 250자 안팎',
-    long: '6~7문장, 400자 안팎',
-    'very-long': '8문장, 500자 이내',
+    'very-short': '1문장, 60자 안팎',
+    short: '1문장, 100자 안팎',
+    medium: '1문장, 150자 안팎',
+    long: '2~3문장, 300자 안팎',
+    'very-long': '4~5문장, 450자 이내',
   },
   elementary: {
-    'very-short': '1문장, 70자 안팎',
-    short: '2문장, 120자 안팎',
-    medium: '3~4문장, 150자 안팎',
-    long: '5문장, 250자 안팎',
-    'very-long': '6~7문장, 350자 안팎',
+    'very-short': '1문장, 50자 안팎',
+    short: '1문장, 80자 안팎',
+    medium: '1문장, 120자 안팎',
+    long: '2문장, 200자 안팎',
+    'very-long': '3~4문장, 300자 안팎',
   },
   activity: {
     'very-short': '1문장, 80자 안팎',
