@@ -13,6 +13,13 @@ import './record-web.css'
 document.title = '똑딱 생기부'
 installRecordWebBridge()
 
+/**
+ * a whole class is written six students at a time: the server's model answers in two or
+ * three seconds and keeps up, and the server's limits per browser leave room for it
+ * (web/runtime/record-ai.mjs)
+ */
+const STUDENTS_AT_ONCE = 6
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <LocaleProvider initial="ko">
@@ -21,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
           onBack={() => window.location.assign('/')}
           backLabel="똑딱작업실 전체 기능"
           showAiPicker={false}
+          studentsAtOnceOverride={STUDENTS_AT_ONCE}
         />
       </div>
     </LocaleProvider>

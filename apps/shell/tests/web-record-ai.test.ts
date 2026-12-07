@@ -235,4 +235,77 @@ describe('generateRecordText', () => {
       ),
     ).rejects.toMatchObject({ status: 503 })
   })
+
+  /** a fetch that answers each request after its own delay, and records how each one ended */
+  function delayedFetch(answers: { ms: number; status: number }[]) {
+    const calls: { aborted: boolean }[] = []
+    const fetch = (_url: string, init: RequestInit): Promise<Response> => {
+      const { ms, status } = answers[calls.length]
+      const call = { aborted: false }
+      calls.push(call)
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(reply(status, answer)), ms)
+        init.signal?.addEventListener('abort', () => {
+          call.aborted = true
+          clearTimeout(timer)
+          reject(new DOMException('aborted', 'AbortError'))
+        })
+      })
+    }
+    return { fetch, calls }
+  }
+  const deps = (fetch: (url: string, init: RequestInit) => Promise<Response>) => ({
+    chain: () => ['gemini-3.1-flash-lite'],
+    token: async () => 'tok',
+    baseUrl: 'https://vertex.test',
+    slowMs: 30,
+    fetch,
+  })
+  const request = { system: '지시', text: '관찰', maxTokens: 300 }
+
+  it('asks a slow answer a second time, keeps the first answer and calls the other off', async () => {
+    const { fetch, calls } = delayedFetch([
+      { ms: 1000, status: 200 },
+      { ms: 10, status: 200 },
+    ])
+    const started = Date.now()
+    expect(await generateRecordText(request, deps(fetch))).toBe('성실함.')
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(calls).toEqual([{ aborted: true }, { aborted: false }])
+  })
+
+  it('asks a quick answer only once', async () => {
+    const { fetch, calls } = delayedFetch([{ ms: 5, status: 200 }])
+    expect(await generateRecordText(request, deps(fetch))).toBe('성실함.')
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(calls).toHaveLength(1)
+  })
+
+  it('waits on the slow request when the second one is refused', async () => {
+    const refused: string[] = []
+    const { fetch, calls } = delayedFetch([
+      { ms: 120, status: 200 },
+      { ms: 5, status: 429 },
+    ])
+    const text = await generateRecordText(request, {
+      ...deps(fetch),
+      onRefused: (model: string) => refused.push(model),
+    })
+    expect(text).toBe('성실함.')
+    expect(calls).toHaveLength(2)
+    expect(refused).toEqual([])
+  })
+
+  it('calls both requests off when the page stops waiting', async () => {
+    const { fetch, calls } = delayedFetch([
+      { ms: 1000, status: 200 },
+      { ms: 1000, status: 200 },
+    ])
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(), 60)
+    await expect(
+      generateRecordText(request, { ...deps(fetch), signal: controller.signal }),
+    ).rejects.toBeDefined()
+    expect(calls).toEqual([{ aborted: true }, { aborted: true }])
+  })
 })

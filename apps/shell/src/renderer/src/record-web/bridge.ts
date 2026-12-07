@@ -10,7 +10,7 @@ import type { CartFileResult, HomeApi } from '../../../shared/home-api'
 import { decodeCsvBytes } from '../record/record-core'
 
 /** what the page's AI settings read as: a connected AI (not the built-in one), so a class is
- * written three students at a time (record-ai.ts studentsAtOnce) */
+ * written several students at a time (record-web/main.tsx STUDENTS_AT_ONCE) */
 const WEB_AI_SETTINGS = { provider: 'gemini' }
 
 /** the desktop app reads at most this much from a picked file (main/cart-file.ts) */

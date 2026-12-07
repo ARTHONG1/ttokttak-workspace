@@ -245,12 +245,15 @@ export function SchoolRecord({
   onBack,
   backLabel = '똑딱업무',
   showAiPicker = true,
+  studentsAtOnceOverride,
 }: {
   onBack: () => void
   /** the light 생기부 page (/saenggibu) goes back to the whole app instead */
   backLabel?: string
   /** the light 생기부 page asks the server's model, so it shows no AI picker */
   showAiPicker?: boolean
+  /** students a whole-class run writes at once, in place of the chosen AI's (studentsAtOnce) */
+  studentsAtOnceOverride?: number
 }): ReactElement {
   const [mode, setMode] = useState<RecordMode>('subject')
   const [works, setWorks] = useState<Works>(initialWorks)
@@ -581,7 +584,7 @@ export function SchoolRecord({
     let streak = 0
     let firstError = ''
     try {
-      const parallel = await studentsAtOnce()
+      const parallel = studentsAtOnceOverride ?? (await studentsAtOnce())
       if (currentRevision !== revision.current[m] || stop.current[m]) return
       await runPool(
         targets,

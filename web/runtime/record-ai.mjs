@@ -8,9 +8,9 @@
  * - an instruction or a text past MAX_TEXT characters is refused, and the answer is capped
  *   at MAX_TOKENS;
  * - only a pace no person keeps is stopped: one browser may have IN_FLIGHT requests
- *   waiting and send PER_BROWSER in a window. The 생기부 screen writes a class three students
+ *   waiting and send PER_BROWSER in a window. The 생기부 page writes a class six students
  *   at a time (at most 50 students, about two seconds each), so a teacher, even with two
- *   or three tabs, stays well under. A browser is the id in its signed cookie
+ *   or three tabs, stays under. A browser is the id in its signed cookie
  *   (createRecordCookie); a request without one counts by its address. A school's teachers
  *   share one address but each has a signed cookie, so they are not held up by each other;
  * - two emergency limits guard the server and the AI credits against a script that keeps
@@ -32,8 +32,8 @@ const num = (value, fallback) => {
 
 export function recordAiLimitsFromEnv(env = process.env) {
   return {
-    perClient: num(env.WEB_RECORD_AI_PER_BROWSER, 300),
-    inFlight: num(env.WEB_RECORD_AI_IN_FLIGHT, 12),
+    perClient: num(env.WEB_RECORD_AI_PER_BROWSER, 450),
+    inFlight: num(env.WEB_RECORD_AI_IN_FLIGHT, 18),
     windowMs: num(env.WEB_RECORD_AI_WINDOW_MS, 60_000),
     totalInFlight: num(env.WEB_RECORD_AI_TOTAL_IN_FLIGHT, 400),
     maxBrowsers: num(env.WEB_RECORD_AI_MAX_BROWSERS, 10_000),
@@ -129,6 +129,13 @@ export function parseRecordAiRequest(body) {
 /** Gemini 3 and later Flash models answer at 'low' thinking, as the desktop's Gemini code asks */
 const LOW_THINKING = /(^|\/)gemini-[3-9][\w.]*-flash/i
 
+/**
+ * A model's answer not back after this long is asked for once more, and the first answer to
+ * come is kept. Most answers take two or three seconds, but now and then Vertex holds one for
+ * 10-20 seconds, and a whole class waits for its slowest student.
+ */
+export const SLOW_ANSWER_MS = 6_000
+
 /** an AI answer that was not OK, with its HTTP status */
 export class RecordAiError extends Error {
   constructor(status, message) {
@@ -138,38 +145,92 @@ export class RecordAiError extends Error {
 }
 
 /**
+ * One model's answer: { status, text }, text only when status is 200.
+ */
+async function askModel(model, { system, text, maxTokens }, authorization, deps, signal) {
+  const res = await deps.fetch(deps.baseUrl + '/models/' + model + ':generateContent', {
+    method: 'POST',
+    signal,
+    headers: { 'Content-Type': 'application/json', Authorization: authorization },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts: [{ text }] }],
+      generationConfig: {
+        maxOutputTokens: maxTokens,
+        ...(LOW_THINKING.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+      },
+    }),
+  })
+  if (!res.ok) return { status: res.status }
+  const body = await res.json()
+  const parts = body?.candidates?.[0]?.content?.parts ?? []
+  const answer = parts
+    .filter((part) => !part.thought && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('')
+  return { status: 200, text: answer }
+}
+
+/**
+ * One model's answer, asked a second time when the first has not come back after
+ * deps.slowMs (SLOW_ANSWER_MS). The first 200 answer is kept and the other request is called
+ * off. A request that ends with an error waits on the other one still running; when none is
+ * left, its result (or its thrown error) is the answer. deps.signal calls both off.
+ */
+function askModelTwiceIfSlow(model, request, authorization, deps) {
+  return new Promise((resolve, reject) => {
+    const requests = []
+    let running = 0
+    let settled = false
+    /** settle once and call off every request but the one whose answer is kept */
+    const finish = (settle, kept) => {
+      if (settled) return
+      settled = true
+      clearTimeout(slowTimer)
+      deps.signal?.removeEventListener('abort', onAbort)
+      for (const controller of requests) if (controller !== kept) controller.abort()
+      settle()
+    }
+    const onAbort = () => finish(() => reject(deps.signal.reason ?? new Error('aborted')))
+    const endOne = (settle) => {
+      running -= 1
+      if (running === 0) finish(settle)
+    }
+    const start = () => {
+      const controller = new AbortController()
+      requests.push(controller)
+      running += 1
+      askModel(model, request, authorization, deps, controller.signal).then(
+        (result) =>
+          result.status === 200
+            ? finish(() => resolve(result), controller)
+            : endOne(() => resolve(result)),
+        (error) => endOne(() => reject(error)),
+      )
+    }
+    const slowTimer = setTimeout(start, deps.slowMs ?? SLOW_ANSWER_MS)
+    if (deps.signal?.aborted) return onAbort()
+    deps.signal?.addEventListener('abort', onAbort)
+    start()
+  })
+}
+
+/**
  * The answer to one request from the server's models, in order: a model refused with 429
  * (its shared capacity full) is reported through onRefused and the next one is asked, as is
  * the next one after a 503 (briefly unavailable, not noted). When every model is busy the
- * error is 503.
- * deps: { fetch, token, baseUrl, chain, onRefused, signal }
+ * error is 503. A slow answer is asked for a second time (askModelTwiceIfSlow).
+ * deps: { fetch, token, baseUrl, chain, onRefused, signal, slowMs }
  */
-export async function generateRecordText({ system, text, maxTokens }, deps) {
+export async function generateRecordText(request, deps) {
   const models = deps.chain()
   const authorization = 'Bearer ' + (await deps.token())
   for (const model of models) {
-    const res = await deps.fetch(deps.baseUrl + '/models/' + model + ':generateContent', {
-      method: 'POST',
-      signal: deps.signal,
-      headers: { 'Content-Type': 'application/json', Authorization: authorization },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text }] }],
-        generationConfig: {
-          maxOutputTokens: maxTokens,
-          ...(LOW_THINKING.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
-        },
-      }),
-    })
-    if (res.status === 429) deps.onRefused?.(model)
-    if (res.status === 429 || res.status === 503) continue
-    if (!res.ok) throw new RecordAiError(res.status, 'AI HTTP ' + res.status)
-    const body = await res.json()
-    const parts = body?.candidates?.[0]?.content?.parts ?? []
-    return parts
-      .filter((part) => !part.thought && typeof part.text === 'string')
-      .map((part) => part.text)
-      .join('')
+    const result = await askModelTwiceIfSlow(model, request, authorization, deps)
+    if (result.status === 429) deps.onRefused?.(model)
+    if (result.status === 429 || result.status === 503) continue
+    if (result.status !== 200) throw new RecordAiError(result.status, 'AI HTTP ' + result.status)
+    return result.text
   }
   throw new RecordAiError(503, 'every model is busy')
 }
