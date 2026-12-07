@@ -64,6 +64,30 @@ async function token(original) {
 const VERTEX = /^https:\/\/([a-z0-9-]+-)?aiplatform\.googleapis\.com\//
 
 /**
+ * Vertex refuses a model with 429 RESOURCE_EXHAUSTED while Google's shared capacity for it is
+ * full, however little this project sends (2026-12-07: gemini-3.5-flash-lite refused almost
+ * every request for an hour while gemini-3.1-flash-lite answered). A 기본형 request refused
+ * that way goes on to the next model in WEB_FALLBACK_MODELS (comma separated), in order.
+ */
+const FALLBACK_MODELS = String(process.env.WEB_FALLBACK_MODELS || '')
+  .split(',')
+  .map((name) => name.trim())
+  .filter(Boolean)
+
+async function sendWithFallback(original, input, options, url, model) {
+  let res = await original(input, options)
+  // a Request object carries its own body, which cannot be sent twice
+  const canResend = typeof input === 'string' || input instanceof URL
+  if (!canResend || model !== BASIC_MODEL) return res
+  for (const next of FALLBACK_MODELS) {
+    if (res.status !== 429) return res
+    console.warn('[vertex] ' + model + ' refused (429), sending to ' + next)
+    res = await original(url.replace('models/' + model + ':', 'models/' + next + ':'), options)
+  }
+  return res
+}
+
+/**
  * The web edition's two tiers: 기본형 answers every request; 고급형 (Argon) is listed but
  * locked until WEB_ADVANCED_MODEL_ENABLED=1. The server holds the line itself, so a page
  * that asks for another model is refused here whatever its settings say.
@@ -149,7 +173,8 @@ function install() {
     const headers = new Headers(init && init.headers)
     headers.delete('x-goog-api-key')
     headers.set('Authorization', 'Bearer ' + (await token(original)))
-    if (!process.env.WEB_AI_TRACE) return original(input, { ...(init || {}), headers })
+    if (!process.env.WEB_AI_TRACE)
+      return sendWithFallback(original, input, { ...(init || {}), headers }, url, model)
     // diagnostics only: model, status and timing, never request or response content
     const started = Date.now()
     const at = () => new Date().toISOString().slice(11, 19)
@@ -165,7 +190,7 @@ function install() {
       } catch {}
     }
     try {
-      const res = await original(input, { ...(init || {}), headers })
+      const res = await sendWithFallback(original, input, { ...(init || {}), headers }, url, model)
       console.warn(
         '[vertex] ' +
           at() +
