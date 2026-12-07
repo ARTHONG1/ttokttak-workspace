@@ -319,6 +319,13 @@ class Session {
   }
 }
 
+/** the running work spaces, as the guard counts them (abuse-guard.mjs) */
+function liveWorkSpaces() {
+  return [...sessions.values()]
+    .filter((s) => s.child)
+    .map((s) => ({ sid: s.id, ip: s.ip, idleSince: s.ws ? null : s.idleSince }))
+}
+
 function sessionFromCookie(req) {
   const m = /(?:^|;\s*)hs=([A-Za-z0-9_-]{16,64})/.exec(req.headers.cookie || '')
   if (m) return m[1]
@@ -634,6 +641,13 @@ async function handleHttp(req, res) {
     }
     const headers = {}
     let sid = sessionFromCookie(req)
+    // a newcomer to a full server goes straight to the next one (WEB_OVERFLOW_URL, another
+    // Cloud Run service) at the same address, before loading the app here; a work space
+    // already open on this server (a reload) stays
+    const overflow = process.env.WEB_OVERFLOW_URL
+    if (overflow && !(sid && sessions.has(sid)) && guard.isFull(liveWorkSpaces())) {
+      return send(res, 302, '', { Location: new URL(req.url, overflow).href })
+    }
     if (!sid) {
       sid = randomBytes(18).toString('base64url')
       headers['Set-Cookie'] = sessionCookie(req, sid)
@@ -840,9 +854,7 @@ server.on('upgrade', (req, socket, head) => {
       : guard.admit({
           ip,
           sid,
-          live: [...sessions.values()]
-            .filter((s) => s.child)
-            .map((s) => ({ sid: s.id, ip: s.ip, idleSince: s.ws ? null : s.idleSince })),
+          live: liveWorkSpaces(),
         })
   wss.handleUpgrade(req, socket, head, (ws) => {
     if (!verdict.ok) {

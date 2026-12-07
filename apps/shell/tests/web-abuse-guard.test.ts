@@ -49,6 +49,16 @@ describe('createSessionGuard', () => {
     expect(g.admit({ ip: 'e', sid: 'x', live: oneIdle }, 0)).toEqual({ ok: true, evict: ['2'] })
   })
 
+  it('tells the page door the server is full only when a new work space would be refused', () => {
+    const g = createSessionGuard(opts)
+    const busy = live(['1', 'a', null], ['2', 'b', null], ['3', 'c', null], ['4', 'd', null])
+    expect(g.isFull(busy)).toBe(true)
+    // an idle work space makes room, so the server still takes a new one
+    const oneIdle = live(['1', 'a', null], ['2', 'b', 5], ['3', 'c', null], ['4', 'd', null])
+    expect(g.isFull(oneIdle)).toBe(false)
+    expect(g.isFull(live(['1', 'a', null]))).toBe(false)
+  })
+
   it('slows an address that opens too many, then blocks it for a while after repeated tries', () => {
     const g = createSessionGuard(opts)
     for (let i = 0; i < 3; i++)

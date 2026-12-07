@@ -151,5 +151,14 @@ export function createSessionGuard(options = guardOptionsFromEnv()) {
     return { ok: true, evict }
   }
 
-  return { admit, bannedUntil }
+  /**
+   * Would a new work space be refused because the server is full? The same rule as
+   * admit's 'server-full': every work space is in use and none is idle to make room.
+   * The page door asks this so a newcomer goes to the next server before loading the app.
+   */
+  function isFull(live) {
+    return live.length >= options.maxSessions && !live.some((s) => s.idleSince != null)
+  }
+
+  return { admit, bannedUntil, isFull }
 }
