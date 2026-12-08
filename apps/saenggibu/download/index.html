@@ -3,18 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f8fafc" />
-    <title>똑딱생기부 — 내 PC 안에서 쓰고 나이스까지 바로 채우는 무료 생기부 프로그램</title>
+    <meta name="theme-color" content="#ffffff" />
+    <title>똑딱생기부 무료 다운로드</title>
     <meta
       name="description"
-      content="학생 개인정보 외부 전송 0%. 내 컴퓨터 속 무료 똑딱AI로 교과 세특·행발·창체 초안을 만들고, 크롬 확장 설치 없이 버튼 한 번으로 나이스까지 바로 채우세요."
+      content="내 컴퓨터 안에서 생기부를 쓰고 나이스까지 바로 채우는 무료 프로그램. Windows · Mac 지원."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="똑딱생기부" />
-    <meta property="og:title" content="똑딱생기부 무료 다운로드 — 내 PC에서 만들고 나이스까지 바로" />
+    <meta property="og:title" content="똑딱생기부 무료 다운로드" />
     <meta
       property="og:description"
-      content="학생 글 외부 전송 없음 · 평생 무료 · 크롬 확장 없이 나이스 바로 입력 (Windows · Mac)"
+      content="학생 글 외부 전송 없음 · 평생 무료 · 나이스 바로 입력 (Windows · Mac)"
     />
     <meta property="og:url" content="https://arthong1.github.io/ttokttak-saenggibu/" />
     <meta
@@ -36,31 +36,17 @@
     />
     <style>
       :root {
-        --bg: #f8fafc;
-        --bg-2: #f1f5f9;
-        --card: #ffffff;
-        --soft: #eef2f8;
-        --line: #e2e8f0;
-        --line-2: #cbd5e1;
-        --ink: #0f172a;
-        --ink-2: #475569;
-        --ink-3: #64748b;
+        --bg: #ffffff;
+        --surface: #f8fafc;
+        --line: #e5e7eb;
+        --line-2: #d1d5db;
+        --ink: #111827;
+        --ink-2: #4b5563;
+        --ink-3: #6b7280;
         --accent: #2563eb;
         --accent-hover: #1d4ed8;
-        --accent-soft: #eff6ff;
-        --accent-ring: rgba(37, 99, 235, 0.16);
-        --ok: #047857;
-        --ok-soft: #ecfdf5;
-        --ok-line: #a7f3d0;
-        --warn: #b45309;
-        --warn-soft: #fffbeb;
-        --warn-line: #fde68a;
         --win-blue: #0067c0;
         --win-blue-dark: #005096;
-        --radius: 20px;
-        --radius-sm: 13px;
-        --shadow: 0 18px 42px -24px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.04);
-        --shadow-lg: 0 28px 64px -28px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(15, 23, 42, 0.05);
       }
 
       * {
@@ -71,10 +57,7 @@
       }
       body {
         margin: 0;
-        background:
-          radial-gradient(1200px 560px at 82% -8%, rgba(37, 99, 235, 0.08), transparent 62%),
-          radial-gradient(880px 440px at 10% 4%, rgba(16, 185, 129, 0.05), transparent 60%),
-          var(--bg);
+        background: var(--bg);
         color: var(--ink);
         font-family:
           'Pretendard Variable',
@@ -85,114 +68,104 @@
           BlinkMacSystemFont,
           sans-serif;
         font-size: 15.5px;
-        line-height: 1.65;
+        line-height: 1.6;
         word-break: keep-all;
         -webkit-font-smoothing: antialiased;
       }
       a {
-        color: var(--accent);
+        color: inherit;
         text-decoration: none;
       }
-      a:hover {
-        text-decoration: underline;
+
+      .wrap {
+        width: min(680px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 28px 0 88px;
       }
 
-      /* Sticky Topbar */
-      .nav-wrap {
-        position: sticky;
-        top: 0;
-        z-index: 90;
-        backdrop-filter: saturate(180%) blur(14px);
-        -webkit-backdrop-filter: saturate(180%) blur(14px);
-        background: rgba(248, 250, 252, 0.84);
-        border-bottom: 1px solid rgba(226, 232, 240, 0.85);
-      }
+      /* Minimal Top Header */
       .topbar {
-        width: min(1080px, calc(100% - 32px));
-        margin: 0 auto;
-        min-height: 62px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
+        gap: 12px;
+        margin-bottom: 56px;
       }
       .brand {
         display: inline-flex;
         align-items: center;
-        gap: 10px;
+        gap: 9px;
+        font-weight: 800;
+        font-size: 16px;
+        letter-spacing: -0.02em;
         color: var(--ink);
-        font-weight: 850;
-        font-size: 17.5px;
-        letter-spacing: -0.025em;
-      }
-      .brand:hover {
-        text-decoration: none;
       }
       .brand-mark {
         display: grid;
         place-items: center;
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
-        background: linear-gradient(145deg, #2563eb, #1d4ed8);
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: var(--accent);
         color: #fff;
-        font-size: 16px;
-        font-weight: 850;
-        box-shadow: 0 6px 14px -6px rgba(37, 99, 235, 0.55);
-      }
-      .brand-sub {
-        font-size: 12px;
-        font-weight: 650;
-        color: var(--ink-3);
-        padding: 2px 8px;
-        border-radius: 999px;
-        background: var(--soft);
-      }
-      .nav-links {
-        display: flex;
-        align-items: center;
-        gap: 20px;
-      }
-      .nav-links a {
         font-size: 14px;
-        font-weight: 600;
-        color: var(--ink-2);
-      }
-      .nav-links a:hover {
-        color: var(--ink);
-        text-decoration: none;
-      }
-      .nav-right {
-        display: flex;
-        align-items: center;
-        gap: 10px;
+        font-weight: 850;
       }
       .ver-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 5px 12px;
-        border-radius: 999px;
-        background: var(--card);
-        border: 1px solid var(--line);
-        color: var(--ink-2);
-        font-size: 12.5px;
-        font-weight: 650;
-        white-space: nowrap;
-      }
-      .ver-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: #10b981;
-        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink-3);
       }
 
-      /* Page Container */
-      .wrap {
-        width: min(1080px, calc(100% - 32px));
-        margin: 0 auto;
-        padding: 34px 0 80px;
+      /* Hero: Title + Download Only */
+      .hero {
+        text-align: center;
+        padding: 4px 0 44px;
+      }
+      .hero h1 {
+        margin: 0 0 14px;
+        font-size: clamp(32px, 5.4vw, 48px);
+        line-height: 1.18;
+        letter-spacing: -0.035em;
+        font-weight: 850;
+        color: var(--ink);
+      }
+      .hero-sub {
+        margin: 0 auto 30px;
+        max-width: 560px;
+        font-size: 17px;
+        line-height: 1.6;
+        color: var(--ink-2);
+        font-weight: 450;
+      }
+
+      /* Mobile / Instagram DM Copy Box */
+      .mobile-box {
+        display: none;
+        margin: 0 auto 24px;
+        padding: 18px;
+        max-width: 420px;
+        border-radius: 16px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        text-align: left;
+      }
+      .mobile-box.is-show {
+        display: block;
+      }
+      .mobile-box strong {
+        display: block;
+        font-size: 15px;
+        margin-bottom: 4px;
+      }
+      .mobile-box p {
+        margin: 0 0 12px;
+        font-size: 14px;
+        color: var(--ink-2);
+      }
+      .mobile-actions {
+        display: grid;
+        gap: 8px;
       }
 
       /* Buttons */
@@ -201,701 +174,186 @@
         align-items: center;
         justify-content: center;
         gap: 8px;
-        border-radius: 13px;
+        border-radius: 12px;
         font: inherit;
-        font-weight: 750;
+        font-weight: 700;
         cursor: pointer;
         border: 1px solid transparent;
-        text-decoration: none;
         transition:
-          transform 0.14s ease,
           background-color 0.15s ease,
           border-color 0.15s ease,
-          box-shadow 0.15s ease;
-      }
-      .btn:hover {
-        text-decoration: none;
+          transform 0.12s ease;
       }
       .btn:active {
         transform: translateY(1px);
       }
       .btn-primary {
-        padding: 15px 24px;
+        padding: 15px 30px;
         font-size: 16.5px;
         color: #fff;
-        background: linear-gradient(180deg, #2563eb, #1d4ed8);
-        box-shadow: 0 12px 26px -10px rgba(37, 99, 235, 0.65);
+        background: var(--accent);
       }
       .btn-primary:hover {
-        background: linear-gradient(180deg, #1d4ed8, #1e40af);
-        box-shadow: 0 16px 32px -12px rgba(37, 99, 235, 0.72);
+        background: var(--accent-hover);
       }
       .btn-secondary {
-        padding: 11px 16px;
+        padding: 10px 15px;
         font-size: 14px;
-        font-weight: 650;
+        font-weight: 600;
         color: var(--ink);
-        background: var(--card);
+        background: #fff;
         border-color: var(--line-2);
       }
       .btn-secondary:hover {
-        background: var(--soft);
-        border-color: #94a3b8;
+        background: var(--surface);
       }
       .btn-sm {
-        padding: 8px 13px;
+        padding: 7px 12px;
         font-size: 13.5px;
-        border-radius: 10px;
+        border-radius: 9px;
       }
 
-      /* Hero Section */
-      .hero {
-        display: grid;
-        grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
-        gap: 34px;
-        align-items: center;
-        padding: 16px 0 28px;
-      }
-      .eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 6px 13px;
-        border-radius: 999px;
-        background: var(--ok-soft);
-        border: 1px solid var(--ok-line);
-        color: var(--ok);
-        font-size: 13px;
-        font-weight: 750;
-        margin-bottom: 16px;
-      }
-      .hero h1 {
-        margin: 0 0 14px;
-        font-size: clamp(29px, 4.1vw, 44px);
-        line-height: 1.22;
-        letter-spacing: -0.035em;
-        font-weight: 850;
-        color: var(--ink);
-      }
-      .hero h1 .hl {
-        color: var(--accent);
-      }
-      .hero-sub {
-        margin: 0 0 22px;
-        font-size: 16.5px;
-        line-height: 1.65;
-        color: var(--ink-2);
-        max-width: 520px;
-      }
-
-      /* Mobile / Instagram DM Helper Card */
-      .mobile-box {
-        display: none;
-        margin: 0 0 20px;
-        padding: 18px 18px 16px;
-        border-radius: 16px;
-        background: #fff;
-        border: 2px solid #93c5fd;
-        box-shadow: 0 12px 28px -16px rgba(37, 99, 235, 0.35);
-      }
-      .mobile-box.is-show {
-        display: block;
-      }
-      .mobile-box-head {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 6px;
-      }
-      .mobile-box strong {
-        font-size: 16px;
-        color: var(--ink);
-      }
-      .mobile-box p {
-        margin: 0 0 13px;
-        font-size: 14.5px;
-        color: var(--ink-2);
-      }
-      .mobile-actions {
-        display: grid;
-        gap: 8px;
-      }
-
-      /* CTA Block */
       .cta-area {
         display: flex;
         flex-direction: column;
-        gap: 10px;
-        max-width: 470px;
+        align-items: center;
+        gap: 14px;
       }
-      .cta-primary-wrap {
+      .cta-primary {
+        min-width: min(320px, 100%);
+      }
+      .cta-links {
         display: flex;
+        align-items: center;
+        justify-content: center;
         flex-wrap: wrap;
-        gap: 10px;
+        gap: 6px 14px;
+        font-size: 14px;
+        color: var(--ink-2);
       }
-      .cta-primary-wrap .btn-primary {
-        flex: 1 1 250px;
+      .cta-links a {
+        font-weight: 600;
+        color: var(--ink-2);
       }
-      .cta-sub {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
+      .cta-links a:hover {
+        color: var(--ink);
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      .cta-sep {
+        color: var(--line-2);
+        user-select: none;
       }
       .cta-note {
-        margin: 2px 0 0;
+        margin: 0;
         font-size: 13.5px;
         color: var(--ink-3);
-      }
-      .cta-note strong {
-        color: var(--ink-2);
-      }
-      .trust-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-top: 18px;
-      }
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 6px 12px;
-        border-radius: 999px;
-        background: var(--card);
-        border: 1px solid var(--line);
-        font-size: 13px;
-        font-weight: 650;
-        color: var(--ink-2);
-      }
-      .chip b {
-        color: var(--ok);
       }
 
-      /* Interactive App Showcase Window */
-      .showcase-card {
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 22px;
-        box-shadow: var(--shadow-lg);
+      /* YouTube Video Section */
+      .video-sec {
+        margin-top: 8px;
+      }
+      .video-frame {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        border-radius: 18px;
         overflow: hidden;
-      }
-      .win-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 11px 16px;
-        background: #f8fafc;
-        border-bottom: 1px solid var(--line);
-      }
-      .win-dots {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .win-dots i {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        display: block;
-      }
-      .win-title {
-        font-size: 12.5px;
-        font-weight: 700;
-        color: var(--ink-2);
-      }
-      .offline-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        padding: 3px 9px;
-        border-radius: 999px;
-        background: var(--ok-soft);
-        color: var(--ok);
-        font-size: 11.5px;
-        font-weight: 750;
-      }
-      .offline-badge::before {
-        content: '';
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: #10b981;
-      }
-      .demo-tabs {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 6px;
-        padding: 12px 14px 0;
-        background: #fff;
-      }
-      .demo-tab {
-        padding: 9px 10px;
-        border-radius: 11px;
+        background: var(--surface);
         border: 1px solid var(--line);
-        background: #f8fafc;
-        color: var(--ink-2);
-        font: inherit;
-        font-size: 13px;
-        font-weight: 700;
-        cursor: pointer;
-        text-align: center;
-        transition: all 0.15s ease;
       }
-      .demo-tab:hover {
-        border-color: var(--line-2);
-        color: var(--ink);
-      }
-      .demo-tab.is-on {
-        background: var(--accent-soft);
-        border-color: #93c5fd;
-        color: var(--accent);
-      }
-      .demo-stage {
-        padding: 14px 16px 18px;
-        min-height: 318px;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-      }
-      .demo-pane {
-        display: none;
-      }
-      .demo-pane.is-on {
-        display: block;
-      }
-      .mini-label {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        font-size: 12px;
-        font-weight: 700;
-        color: var(--ink-3);
-        margin-bottom: 6px;
-      }
-      .mini-input {
-        padding: 10px 12px;
-        border-radius: 11px;
-        background: #f8fafc;
-        border: 1px solid var(--line);
-        font-size: 13.5px;
-        color: var(--ink);
-        margin-bottom: 12px;
-      }
-      .mini-output {
-        padding: 12px 13px;
-        border-radius: 12px;
-        background: #ffffff;
-        border: 1.5px solid #bfdbfe;
-        font-size: 13.5px;
-        line-height: 1.65;
-        color: var(--ink);
-        min-height: 108px;
-        box-shadow: inset 0 1px 2px rgba(37, 99, 235, 0.04);
-      }
-      .byte-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        margin-top: 10px;
-        font-size: 12px;
-        color: var(--ink-3);
-      }
-      .byte-meter {
-        flex: 1;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--soft);
-        overflow: hidden;
-      }
-      .byte-meter span {
-        display: block;
+      .video-frame iframe {
+        position: absolute;
+        inset: 0;
+        width: 100%;
         height: 100%;
-        border-radius: 999px;
-        background: linear-gradient(90deg, #2563eb, #10b981);
-        transition: width 0.35s ease;
+        border: 0;
       }
-      .demo-foot {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        margin-top: 12px;
-        padding-top: 12px;
-        border-top: 1px solid var(--line);
-      }
-      .demo-hint {
-        font-size: 12px;
-        color: var(--ink-3);
-      }
-
-      /* Similarity Demo */
-      .sim-list {
+      .video-placeholder {
+        position: absolute;
+        inset: 0;
         display: flex;
         flex-direction: column;
-        gap: 8px;
-      }
-      .sim-item {
-        padding: 10px 12px;
-        border-radius: 11px;
-        border: 1px solid var(--line);
-        background: #fcfdff;
-        font-size: 13px;
-        line-height: 1.55;
-      }
-      .sim-item-head {
-        display: flex;
         align-items: center;
-        justify-content: space-between;
-        margin-bottom: 4px;
-        font-size: 12px;
-        font-weight: 750;
-      }
-      .sim-badge {
-        padding: 2px 8px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 750;
-      }
-      .sim-badge.is-warn {
-        background: #fef3c7;
-        color: #b45309;
-      }
-      .sim-badge.is-ok {
-        background: var(--ok-soft);
-        color: var(--ok);
-      }
-      mark.overlap {
-        background: #fef08a;
-        color: #854d0e;
-        padding: 1px 4px;
-        border-radius: 4px;
-        font-weight: 650;
-      }
-      mark.fresh {
-        background: #d1fae5;
-        color: #065f46;
-        padding: 1px 4px;
-        border-radius: 4px;
-        font-weight: 650;
-      }
-
-      /* NEIS Grid Demo */
-      .neis-table {
-        border: 1px solid var(--line-2);
-        border-radius: 12px;
-        overflow: hidden;
-        font-size: 12.5px;
-      }
-      .neis-row {
-        display: grid;
-        grid-template-columns: 64px 1fr 72px;
-        border-top: 1px solid var(--line);
-        background: #fff;
-        transition: background-color 0.2s ease;
-      }
-      .neis-row.is-head {
-        border-top: 0;
-        background: #f1f5f9;
-        font-weight: 750;
-        color: var(--ink-2);
-      }
-      .neis-row.is-active {
-        background: #eff6ff;
-      }
-      .neis-row.is-done {
-        background: #f0fdf4;
-      }
-      .neis-cell {
-        padding: 8px 9px;
-        border-right: 1px solid var(--line);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .neis-cell:last-child {
-        border-right: 0;
-        text-align: right;
-        font-variant-numeric: tabular-nums;
-        color: var(--ink-3);
-      }
-      .neis-save-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-top: 10px;
-        padding: 9px 12px;
-        border-radius: 10px;
-        background: var(--ok-soft);
-        border: 1px solid var(--ok-line);
-        font-size: 12.5px;
-        color: var(--ok);
-        font-weight: 650;
-      }
-      .neis-save-pill {
-        padding: 3px 9px;
-        border-radius: 7px;
-        background: #fff;
-        border: 1px solid #6ee7b7;
-        color: var(--ok);
-        font-weight: 800;
-        font-size: 11.5px;
-        white-space: nowrap;
-      }
-
-      /* Section Shared Styles */
-      .section-block {
-        margin-top: 52px;
-      }
-      .sec-label {
-        display: inline-block;
-        padding: 4px 11px;
-        border-radius: 999px;
-        background: var(--accent-soft);
-        color: var(--accent);
-        font-size: 12.5px;
-        font-weight: 800;
-        margin-bottom: 10px;
-      }
-      .sec-title {
-        margin: 0 0 8px;
-        font-size: clamp(22px, 3vw, 30px);
-        line-height: 1.28;
-        letter-spacing: -0.03em;
-        font-weight: 850;
-      }
-      .sec-lead {
-        margin: 0 0 24px;
-        font-size: 15.5px;
-        color: var(--ink-2);
-        max-width: 680px;
-      }
-
-      /* Bento Feature Grid */
-      .bento {
-        display: grid;
-        grid-template-columns: repeat(12, minmax(0, 1fr));
-        gap: 16px;
-      }
-      .bento-card {
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
+        justify-content: center;
+        gap: 12px;
         padding: 24px;
-        box-shadow: var(--shadow);
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: 14px;
+        text-align: center;
+        color: var(--ink-3);
       }
-      .bento-card.span-7 {
-        grid-column: span 7;
-      }
-      .bento-card.span-5 {
-        grid-column: span 5;
-      }
-      .bento-card.span-6 {
-        grid-column: span 6;
-      }
-      .bento-card.is-privacy {
-        background: linear-gradient(155deg, #ffffff 42%, #ecfdf5 100%);
-        border-color: #bbf7d0;
-      }
-      .bento-card.is-neis {
-        background: linear-gradient(155deg, #ffffff 42%, #eff6ff 100%);
-        border-color: #bfdbfe;
-      }
-      .bento-icon {
-        width: 44px;
-        height: 44px;
-        border-radius: 13px;
+      .play-circle {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: #fff;
+        border: 1px solid var(--line);
         display: grid;
         place-items: center;
-        background: var(--soft);
-        color: var(--accent);
-      }
-      .bento-card.is-privacy .bento-icon {
-        background: #d1fae5;
-        color: var(--ok);
-      }
-      .bento-card h3 {
-        margin: 0 0 6px;
-        font-size: 19px;
-        font-weight: 800;
-        letter-spacing: -0.02em;
-      }
-      .bento-card p {
-        margin: 0;
-        font-size: 14.5px;
         color: var(--ink-2);
+        box-shadow: 0 6px 20px rgba(17, 24, 39, 0.06);
       }
-      .privacy-diagram {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 8px;
-        padding: 12px 14px;
-        border-radius: 13px;
-        background: rgba(255, 255, 255, 0.9);
-        border: 1px solid var(--ok-line);
-        font-size: 13px;
+      .video-placeholder strong {
+        font-size: 15.5px;
         font-weight: 700;
-      }
-      .p-node {
-        padding: 5px 10px;
-        border-radius: 8px;
-        background: #f8fafc;
-        border: 1px solid var(--line);
         color: var(--ink);
       }
-      .p-node.is-ok {
-        background: var(--ok-soft);
-        border-color: var(--ok-line);
-        color: var(--ok);
-      }
-      .p-arrow {
+      .video-placeholder span {
+        font-size: 13.5px;
         color: var(--ink-3);
       }
-      .bento-tags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      .bento-tag {
-        padding: 4px 10px;
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.85);
-        border: 1px solid var(--line);
-        font-size: 12.5px;
-        font-weight: 650;
-        color: var(--ink-2);
-      }
 
-      /* Surface Card Section (Steps, Install Guide, FAQ) */
-      .sec {
-        margin-top: 26px;
-        padding: 30px 28px;
-        border-radius: 22px;
-        background: var(--card);
-        border: 1px solid var(--line);
-        box-shadow: var(--shadow);
+      /* Quiet Minimal Install Guide & FAQ Below */
+      .divider {
+        margin: 56px 0 36px;
+        border: 0;
+        border-top: 1px solid var(--line);
       }
-      .sec-head {
+      .quiet-head {
         display: flex;
-        align-items: flex-end;
+        align-items: center;
         justify-content: space-between;
-        gap: 14px;
+        gap: 12px;
         flex-wrap: wrap;
         margin-bottom: 16px;
       }
-      .sec-num {
-        display: inline-block;
-        padding: 4px 11px;
-        border-radius: 999px;
-        background: var(--accent-soft);
-        color: var(--accent);
-        font-size: 12.5px;
-        font-weight: 800;
-        margin-bottom: 8px;
-      }
-      .sec h2 {
-        margin: 0 0 6px;
-        font-size: clamp(20px, 2.6vw, 26px);
-        line-height: 1.3;
-        letter-spacing: -0.025em;
-        font-weight: 850;
-      }
-      .sec-desc {
+      .quiet-head h2 {
         margin: 0;
-        font-size: 15px;
-        color: var(--ink-2);
+        font-size: 17px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+      }
+      .quiet-sub {
+        margin: 0 0 18px;
+        font-size: 14px;
+        color: var(--ink-3);
       }
 
-      /* 3-Step Flow */
-      .easy-steps {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 14px;
-        margin-top: 20px;
-      }
-      .easy-card {
-        padding: 20px 18px;
-        border-radius: 16px;
-        background: #f8fafc;
-        border: 1px solid var(--line);
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      .step-num-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        width: fit-content;
-        padding: 3px 10px;
-        border-radius: 999px;
-        background: var(--accent-soft);
-        color: var(--accent);
-        font-size: 12px;
-        font-weight: 800;
-      }
-      .easy-card b {
-        font-size: 16.5px;
-        font-weight: 800;
-        color: var(--ink);
-      }
-      .easy-card p {
-        margin: 0;
-        font-size: 14px;
-        color: var(--ink-2);
-      }
-      .safe-strip {
-        margin-top: 16px;
-        padding: 14px 16px;
-        border-radius: 14px;
-        background: var(--ok-soft);
-        border: 1px solid var(--ok-line);
-        font-size: 14px;
-        color: #065f46;
-      }
-
-      /* OS Tabs & 5-Second Security Guide */
       .tabs {
         display: inline-flex;
-        padding: 4px;
-        border-radius: 12px;
-        background: var(--soft);
+        gap: 4px;
+        padding: 3px;
+        border-radius: 10px;
+        background: var(--surface);
         border: 1px solid var(--line);
       }
       .tab {
         border: 0;
         background: transparent;
-        color: var(--ink-2);
+        color: var(--ink-3);
         font: inherit;
-        font-size: 14px;
-        font-weight: 700;
-        padding: 8px 18px;
-        border-radius: 9px;
+        font-size: 13px;
+        font-weight: 650;
+        padding: 6px 14px;
+        border-radius: 7px;
         cursor: pointer;
-        transition: all 0.15s ease;
       }
       .tab.is-on {
-        background: var(--card);
+        background: #fff;
         color: var(--ink);
-        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+        box-shadow: 0 1px 3px rgba(17, 24, 39, 0.08);
       }
-      .trust-banner {
-        margin: 0 0 18px;
-        padding: 13px 16px;
-        border-radius: 13px;
-        background: var(--warn-soft);
-        border: 1px solid var(--warn-line);
-        color: #78350f;
-        font-size: 14px;
-      }
+
       .guide-panel {
         display: none;
         gap: 14px;
@@ -905,179 +363,136 @@
         grid-template-columns: 1fr 1fr;
       }
       .step-card {
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        background: #fcfdff;
-        padding: 16px;
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 10px;
       }
       .step-title {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-        font-size: 15px;
-        font-weight: 800;
-      }
-      .step-badge {
-        display: grid;
-        place-items: center;
-        width: 24px;
-        height: 24px;
-        border-radius: 50%;
-        background: var(--accent);
-        color: #fff;
-        font-size: 13px;
-        font-weight: 800;
-        flex: none;
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--ink);
       }
       .step-card p {
         margin: 0;
-        font-size: 14px;
+        font-size: 13.5px;
         color: var(--ink-2);
       }
 
-      /* Visual OS Mockups */
+      /* Clean OS Mockups */
       .mock-win {
-        border-radius: 11px;
+        border-radius: 10px;
         background: var(--win-blue);
         color: #fff;
-        padding: 16px;
-        font-size: 12.5px;
+        padding: 14px;
+        font-size: 12px;
         line-height: 1.5;
-        min-height: 158px;
+        min-height: 140px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
       }
       .mock-win-title {
-        font-size: 15px;
-        font-weight: 750;
-        margin-bottom: 6px;
+        font-size: 14px;
+        font-weight: 700;
+        margin-bottom: 4px;
       }
       .mock-win-meta {
-        font-size: 12px;
-        opacity: 0.92;
-        margin-top: 6px;
+        font-size: 11.5px;
+        opacity: 0.9;
+        margin-top: 4px;
       }
       .mock-win-link {
         display: inline-block;
         margin-top: 8px;
-        padding: 3px 9px;
-        border-radius: 6px;
+        padding: 2px 8px;
+        border-radius: 5px;
         color: #fff;
         text-decoration: underline;
-        font-weight: 750;
-        border: 2px solid #fde047;
-        background: rgba(253, 224, 71, 0.24);
+        font-weight: 700;
+        border: 1.5px solid #fde047;
+        background: rgba(253, 224, 71, 0.22);
       }
       .mock-win-actions {
         display: flex;
         justify-content: flex-end;
-        gap: 8px;
-        margin-top: 12px;
+        gap: 6px;
+        margin-top: 10px;
       }
       .mock-win-btn {
-        padding: 5px 14px;
+        padding: 4px 12px;
         border-radius: 4px;
         background: rgba(255, 255, 255, 0.16);
-        border: 1px solid rgba(255, 255, 255, 0.45);
+        border: 1px solid rgba(255, 255, 255, 0.4);
         color: #fff;
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 600;
       }
       .mock-win-btn.is-hi {
         background: #fff;
         color: var(--win-blue-dark);
-        border: 2px solid #fde047;
-        font-weight: 850;
-        box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.35);
+        border: 1.5px solid #fde047;
+        font-weight: 800;
       }
       .mock-mac {
-        border-radius: 12px;
-        background: #f8fafc;
-        border: 1px solid var(--line-2);
-        padding: 14px;
-        font-size: 12.5px;
+        border-radius: 10px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        padding: 13px;
+        font-size: 12px;
         line-height: 1.5;
-        min-height: 158px;
+        min-height: 140px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
       }
       .mock-mac-head {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-bottom: 8px;
         font-size: 11.5px;
         color: var(--ink-3);
-        font-weight: 650;
-      }
-      .mac-dots {
-        display: inline-flex;
-        gap: 4px;
-      }
-      .mac-dots i {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
       }
       .mock-mac-box {
         background: #fff;
         border: 1px solid var(--line);
-        border-radius: 9px;
-        padding: 10px 12px;
+        border-radius: 8px;
+        padding: 9px 11px;
       }
       .mock-mac-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-top: 8px;
+        margin-top: 7px;
       }
       .mock-mac-btn {
         display: inline-block;
-        padding: 5px 11px;
-        border-radius: 7px;
-        background: var(--soft);
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: var(--surface);
         border: 1px solid var(--line-2);
         color: var(--ink);
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 700;
       }
       .mock-mac-btn.is-hi {
         background: var(--accent);
         border-color: var(--accent);
         color: #fff;
-        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.24);
       }
 
-      /* FAQ Accordion */
+      /* Clean Line Accordions */
       .faq-list {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        margin-top: 16px;
+        margin-top: 32px;
+        border-top: 1px solid var(--line);
       }
       details.faq {
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        background: #fcfdff;
-        padding: 14px 18px;
-        transition: border-color 0.15s ease;
-      }
-      details.faq[open] {
-        border-color: #bfdbfe;
-        background: #fff;
+        border-bottom: 1px solid var(--line);
+        padding: 15px 0;
       }
       details.faq summary {
         cursor: pointer;
-        font-weight: 750;
-        font-size: 15px;
+        font-weight: 650;
+        font-size: 14.5px;
         color: var(--ink);
         list-style: none;
         display: flex;
@@ -1090,28 +505,21 @@
       }
       details.faq summary::after {
         content: '+';
-        font-size: 20px;
-        font-weight: 500;
+        font-size: 18px;
+        font-weight: 400;
         color: var(--ink-3);
         flex: none;
       }
       details.faq[open] summary::after {
         content: '−';
-        color: var(--accent);
       }
       .faq-body {
-        margin-top: 12px;
-        padding-top: 12px;
-        border-top: 1px solid var(--line);
-        font-size: 14.5px;
+        margin-top: 10px;
+        font-size: 14px;
         color: var(--ink-2);
       }
-      .faq-body ol {
-        margin: 6px 0 12px;
-        padding-left: 20px;
-      }
-      .faq-body li + li {
-        margin-top: 4px;
+      .faq-body p {
+        margin: 0 0 8px;
       }
       .file-links {
         display: flex;
@@ -1123,67 +531,28 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 9px 12px;
-        border-radius: 10px;
-        background: var(--soft);
+        padding: 8px 10px;
+        border-radius: 9px;
+        background: var(--surface);
         border: 1px solid var(--line);
-        margin: 10px 0;
+        margin: 8px 0;
       }
       .code-copy code {
         flex: 1;
         min-width: 0;
-        font-size: 13.5px;
+        font-size: 13px;
         color: var(--ink);
         word-break: break-all;
       }
 
-      /* Bottom Conversion Banner */
-      .bottom-cta {
-        margin-top: 32px;
-        padding: 36px 30px;
-        border-radius: 24px;
-        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
-        color: #fff;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 24px;
-        flex-wrap: wrap;
-        box-shadow: var(--shadow-lg);
-      }
-      .bottom-cta h2 {
-        margin: 0 0 6px;
-        font-size: clamp(21px, 2.8vw, 28px);
-        letter-spacing: -0.025em;
-        font-weight: 850;
-      }
-      .bottom-cta p {
-        margin: 0;
-        color: #cbd5e1;
-        font-size: 15px;
-      }
-      .btn-light {
-        padding: 14px 24px;
-        font-size: 15.5px;
-        font-weight: 800;
-        background: #fff;
-        color: #0f172a;
-        border-radius: 13px;
-        box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.35);
-      }
-      .btn-light:hover {
-        background: #eff6ff;
-        color: var(--accent);
-      }
-
-      /* Modal Popup */
+      /* Post-download Modal */
       .modal-back {
         display: none;
         position: fixed;
         inset: 0;
         z-index: 200;
-        background: rgba(15, 23, 42, 0.58);
-        backdrop-filter: blur(4px);
+        background: rgba(17, 24, 39, 0.5);
+        backdrop-filter: blur(3px);
         padding: 18px;
         align-items: center;
         justify-content: center;
@@ -1192,52 +561,52 @@
         display: flex;
       }
       .modal-card {
-        width: min(580px, 100%);
+        width: min(560px, 100%);
         max-height: 90vh;
         overflow-y: auto;
-        background: var(--card);
-        border-radius: 22px;
-        padding: 26px 24px;
-        box-shadow: 0 28px 68px rgba(15, 23, 42, 0.36);
+        background: #fff;
+        border-radius: 18px;
+        padding: 24px 22px;
+        box-shadow: 0 24px 60px rgba(17, 24, 39, 0.25);
       }
       .modal-head {
         display: flex;
-        align-items: flex-start;
+        align-items: center;
         justify-content: space-between;
         gap: 10px;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
       }
       .modal-head h3 {
         margin: 0;
-        font-size: 20px;
-        font-weight: 850;
+        font-size: 18px;
+        font-weight: 800;
       }
       .modal-close {
         border: 0;
         background: none;
-        font-size: 24px;
+        font-size: 22px;
         line-height: 1;
         color: var(--ink-3);
         cursor: pointer;
         padding: 2px 6px;
       }
       .modal-sub {
-        margin: 0 0 16px;
-        font-size: 14.5px;
+        margin: 0 0 14px;
+        font-size: 14px;
         color: var(--ink-2);
       }
       .modal-steps {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 10px;
-        margin-bottom: 18px;
+        margin-bottom: 16px;
       }
       .modal-foot {
         display: flex;
         justify-content: flex-end;
       }
 
-      /* Manual Copy Fallback Box */
+      /* Manual Copy Fallback */
       .copy-fallback {
         display: none;
         margin-top: 8px;
@@ -1249,47 +618,38 @@
       .copy-fallback input {
         flex: 1;
         min-width: 0;
-        padding: 8px 10px;
-        border-radius: 9px;
+        padding: 7px 10px;
+        border-radius: 8px;
         border: 1px solid var(--line-2);
         font-size: 13px;
         color: var(--ink);
         background: #fff;
       }
 
-      /* Footer & Toast */
       .foot {
-        margin-top: 34px;
-        padding-top: 22px;
-        border-top: 1px solid var(--line);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 12px;
-        font-size: 13.5px;
+        margin-top: 44px;
+        text-align: center;
+        font-size: 13px;
         color: var(--ink-3);
       }
-      .foot-links {
-        display: flex;
-        gap: 16px;
-      }
-      .foot-links a {
+      .foot a {
         color: var(--ink-2);
-        font-weight: 600;
       }
+      .foot a:hover {
+        text-decoration: underline;
+      }
+
       .toast {
         position: fixed;
         left: 50%;
         bottom: 24px;
         transform: translateX(-50%) translateY(16px);
-        background: #0f172a;
+        background: var(--ink);
         color: #fff;
-        padding: 11px 20px;
+        padding: 10px 18px;
         border-radius: 999px;
         font-size: 14px;
-        font-weight: 650;
-        box-shadow: 0 14px 32px rgba(15, 23, 42, 0.35);
+        font-weight: 600;
         opacity: 0;
         pointer-events: none;
         transition:
@@ -1304,96 +664,49 @@
         transform: translateX(-50%) translateY(0);
       }
 
-      @media (max-width: 920px) {
-        .hero {
-          grid-template-columns: 1fr;
-          gap: 24px;
-          padding-top: 8px;
-        }
-        .nav-links {
-          display: none;
-        }
-        .bento-card.span-7,
-        .bento-card.span-5,
-        .bento-card.span-6 {
-          grid-column: span 12;
-        }
-      }
-      @media (max-width: 700px) {
+      @media (max-width: 640px) {
         .wrap {
-          width: calc(100% - 24px);
-          padding-top: 18px;
+          padding-top: 20px;
         }
         .topbar {
-          width: calc(100% - 24px);
+          margin-bottom: 36px;
         }
-        .brand-sub {
-          display: none;
-        }
-        .sec {
-          padding: 22px 17px;
-          border-radius: 18px;
+        .hero {
+          padding-bottom: 32px;
         }
         .guide-panel.is-on,
-        .easy-steps,
         .modal-steps {
           grid-template-columns: 1fr;
-        }
-        .bottom-cta {
-          padding: 26px 20px;
-        }
-        .bottom-cta .btn-light {
-          width: 100%;
         }
       }
     </style>
   </head>
   <body>
-    <header class="nav-wrap">
-      <div class="topbar">
+    <div class="wrap">
+      <header class="topbar">
         <a class="brand" href="#top" id="top">
           <span class="brand-mark" aria-hidden="true">똑</span>
           <span>똑딱생기부</span>
-          <span class="brand-sub">ACE 연구회</span>
         </a>
-        <nav class="nav-links" aria-label="페이지 이동">
-          <a href="#features">주요 기능</a>
-          <a href="#how">3단계 사용법</a>
-          <a href="#install-guide">설치 5초 해결</a>
-          <a href="#faq-sec">자주 묻는 질문</a>
-        </nav>
-        <div class="nav-right">
-          <span class="ver-pill" id="versionPill" data-testid="version-pill">
-            <span class="ver-dot" aria-hidden="true"></span>
-            <span id="versionText">최신 버전 확인 중…</span>
-          </span>
-        </div>
-      </div>
-    </header>
+        <span class="ver-pill" id="versionPill" data-testid="version-pill">
+          <span id="versionText">최신 버전 확인 중…</span>
+        </span>
+      </header>
 
-    <main class="wrap">
-      <!-- Hero -->
-      <section class="hero" aria-labelledby="hero-title">
-        <div>
-          <span class="eyebrow">완전 무료 · 내장 오프라인 AI · 학생 정보 외부 전송 0%</span>
-          <h1 id="hero-title">
-            생기부 초안부터 나이스까지,<br /><span class="hl">내 PC에서 한 번에</span> 끝내세요.
-          </h1>
+      <main>
+        <!-- Clean Hero: Title + Download Button Only -->
+        <section class="hero" aria-labelledby="hero-title">
+          <h1 id="hero-title">똑딱생기부</h1>
           <p class="hero-sub">
-            크롬 확장 설치도, 월 구독료도, 개인정보 유출 걱정도 없습니다. 선생님 컴퓨터 안에서
-            <b>똑딱AI</b>가 세특·행발·창체 초안을 만들고, 버튼 한 번으로 나이스 표에 차례대로 채워
-            드립니다.
+            내 컴퓨터 안에서 생기부를 쓰고, 나이스까지 바로 채우는 무료 프로그램
           </p>
 
           <!-- Mobile / Instagram DM Helper -->
           <div class="mobile-box" id="mobileBox" data-testid="mobile-box">
-            <div class="mobile-box-head">
-              <strong>스마트폰으로 보고 계시네요!</strong>
-            </div>
+            <strong>스마트폰으로 보고 계시네요</strong>
             <p>
-              똑딱생기부는 <b>학교·집 컴퓨터(Windows · Mac)</b>에 설치해 쓰는 무료 프로그램이에요.
-              아래 버튼으로 주소를 복사해 <b>카톡 ‘나와의 채팅’</b>에 보내 두고 컴퓨터에서 열어
-              주세요.
+              컴퓨터(Windows · Mac)에 설치하는 프로그램이에요. 주소를 복사해 카톡 ‘나와의 채팅’에
+              보내 두고 컴퓨터에서 열어 주세요.
             </p>
             <div class="mobile-actions">
               <button
@@ -1403,7 +716,7 @@
                 data-testid="copy-page-btn"
                 style="width: 100%"
               >
-                내 카톡으로 다운로드 주소 복사하기
+                다운로드 주소 복사하기
               </button>
               <button
                 type="button"
@@ -1411,7 +724,7 @@
                 id="sharePageBtn"
                 style="display: none; width: 100%"
               >
-                공유 메뉴로 바로 보내기
+                공유하기로 보내기
               </button>
             </div>
             <div class="copy-fallback" id="copyFallback">
@@ -1424,23 +737,19 @@
             </div>
           </div>
 
-          <!-- Primary Download Buttons -->
           <div class="cta-area" id="ctaArea">
-            <div class="cta-primary-wrap">
+            <a
+              class="btn btn-primary cta-primary"
+              id="primaryDownload"
+              data-testid="primary-download"
+              href="https://github.com/ARTHONG1/ttokttak-saenggibu/releases/latest"
+              target="_blank"
+              rel="noopener"
+            >
+              Windows용 무료 다운로드
+            </a>
+            <div class="cta-links">
               <a
-                class="btn btn-primary"
-                id="primaryDownload"
-                data-testid="primary-download"
-                href="https://github.com/ARTHONG1/ttokttak-saenggibu/releases/latest"
-                target="_blank"
-                rel="noopener"
-              >
-                Windows용 무료 다운로드
-              </a>
-            </div>
-            <div class="cta-sub">
-              <a
-                class="btn btn-secondary"
                 id="secondaryDownload"
                 data-testid="secondary-download"
                 href="https://github.com/ARTHONG1/ttokttak-saenggibu/releases/latest"
@@ -1449,9 +758,10 @@
               >
                 Mac용 다운로드
               </a>
-              <a class="btn btn-secondary" href="#install-guide">설치 5초 안내</a>
+              <span class="cta-sep" aria-hidden="true">·</span>
+              <a href="#install-guide">설치 안내</a>
+              <span class="cta-sep" aria-hidden="true">·</span>
               <a
-                class="btn btn-secondary"
                 id="allReleasesLink"
                 href="https://github.com/ARTHONG1/ttokttak-saenggibu/releases"
                 target="_blank"
@@ -1461,477 +771,131 @@
               </a>
             </div>
             <p class="cta-note" id="osNote" data-testid="os-note">
-              Windows 10·11 및 최신 Mac(M1~M4) 지원 · 설치 후 무료 사용
+              학생 정보 외부 전송 없음 · 처음 켤 때만 내장 AI(2.1GB)를 1번 받아요
             </p>
           </div>
+        </section>
 
-          <div class="trust-row">
-            <span class="chip"><b>✓</b> 평생 무료 · 오픈소스</span>
-            <span class="chip"><b>✓</b> 학생 글 인터넷 전송 없음</span>
-            <span class="chip"><b>✓</b> 나이스 [저장]은 직접 확인</span>
-          </div>
-        </div>
-
-        <!-- Interactive Live Preview Window -->
-        <aside class="showcase-card" aria-label="똑딱생기부 화면 미리보기">
-          <div class="win-bar">
-            <span class="win-dots" aria-hidden="true">
-              <i style="background: #f87171"></i>
-              <i style="background: #fbbf24"></i>
-              <i style="background: #34d399"></i>
-            </span>
-            <span class="win-title">똑딱생기부 미리보기</span>
-            <span class="offline-badge">내 PC 오프라인 AI</span>
-          </div>
-
-          <div class="demo-tabs" role="tablist" aria-label="미리보기 기능 선택">
-            <button
-              type="button"
-              class="demo-tab is-on"
-              role="tab"
-              aria-selected="true"
-              data-demo-tab="draft"
-            >
-              1. 초안 생성
-            </button>
-            <button
-              type="button"
-              class="demo-tab"
-              role="tab"
-              aria-selected="false"
-              data-demo-tab="sim"
-            >
-              2. 유사도 검사
-            </button>
-            <button
-              type="button"
-              class="demo-tab"
-              role="tab"
-              aria-selected="false"
-              data-demo-tab="neis"
-            >
-              3. 나이스 전송
-            </button>
-          </div>
-
-          <div class="demo-stage">
-            <!-- Demo Pane 1: Draft Generation -->
-            <div class="demo-pane is-on" id="demo-draft" role="tabpanel">
-              <div class="mini-label">
-                <span>교과 세특 · 관찰 기록 입력</span>
-                <span style="color: var(--accent)">국어 · 초등 5학년</span>
-              </div>
-              <div class="mini-input" id="demoNoteText">
-                토론 수업에서 근거를 들어 발표함. 친구 의견을 메모하며 경청하는 태도가 돋보임.
-              </div>
-              <div class="mini-label">
-                <span>똑딱AI가 만든 초안 (직접 수정 가능)</span>
-                <span id="demoByteCount" style="color: var(--ok)">231 / 1,500 Byte</span>
-              </div>
-              <div class="mini-output" id="demoDraftText">
-                독서 토론 활동에서 글의 핵심 내용을 파악하고 자신의 생각을 타당한 근거와 함께
-                논리적으로 발표함. 모둠 토의 중 친구들의 의견을 꼼꼼히 기록하며 경청하는 태도를
-                보였고, 서로 다른 관점을 조율해 합리적인 결론을 이끌어 내는 데 기여함.
-              </div>
-              <div class="byte-bar">
-                <span>NEIS 바이트</span>
-                <div class="byte-meter"><span id="demoByteBar" style="width: 16%"></span></div>
-                <span>여유 있음</span>
-              </div>
-              <div class="demo-foot">
-                <span class="demo-hint">세특 · 행발 · 창체 모두 지원</span>
-                <button type="button" class="btn btn-secondary btn-sm" id="demoCycleBtn">
-                  다른 과목·행발 예시 보기
-                </button>
-              </div>
-            </div>
-
-            <!-- Demo Pane 2: Similarity Check -->
-            <div class="demo-pane" id="demo-sim" role="tabpanel">
-              <div class="mini-label">
-                <span>학급 전체 문장 겹침 자동 탐지</span>
-                <span id="simSummaryBadge" style="color: var(--warn)">겹치는 표현 2건 발견</span>
-              </div>
-              <div class="sim-list">
-                <div class="sim-item">
-                  <div class="sim-item-head">
-                    <span>1번 김하늘</span>
-                    <span class="sim-badge is-ok">기준 문장</span>
-                  </div>
-                  수업 시간에 <mark class="overlap">적극적으로 참여하며 친구들과 협력하는</mark>
-                  모습이 인상적임.
-                </div>
-                <div class="sim-item">
-                  <div class="sim-item-head">
-                    <span>2번 이바다</span>
-                    <span class="sim-badge is-warn" id="simBadge2">유사도 높음</span>
-                  </div>
-                  <span id="simText2">
-                    모둠 활동에서 <mark class="overlap">적극적으로 참여하며 친구들과 협력하는</mark>
-                    태도를 보임.
-                  </span>
-                </div>
-              </div>
-              <div class="demo-foot">
-                <span class="demo-hint">겹치는 문장만 클릭 한 번에 다듬어요</span>
-                <button type="button" class="btn btn-primary btn-sm" id="demoRewordBtn">
-                  표현 자연스럽게 바꾸기
-                </button>
-              </div>
-            </div>
-
-            <!-- Demo Pane 3: Direct NEIS Transfer -->
-            <div class="demo-pane" id="demo-neis" role="tabpanel">
-              <div class="mini-label">
-                <span>나이스 표 자동 입력 미리보기 (확장 설치 없음)</span>
-                <span id="neisDemoState" style="color: var(--accent)">첫 줄부터 차례대로 입력</span>
-              </div>
-              <div class="neis-table" aria-label="나이스 입력 표 미리보기">
-                <div class="neis-row is-head">
-                  <div class="neis-cell">성명</div>
-                  <div class="neis-cell">행동특성 및 종합의견</div>
-                  <div class="neis-cell">Byte</div>
-                </div>
-                <div class="neis-row is-done" id="neisRow0">
-                  <div class="neis-cell">김하늘</div>
-                  <div class="neis-cell" id="neisText0">
-                    학급 규칙을 성실히 지키며 친구를 배려하는 따뜻한 태도를 보임.
-                  </div>
-                  <div class="neis-cell" id="neisByte0">89 Byte</div>
-                </div>
-                <div class="neis-row is-done" id="neisRow1">
-                  <div class="neis-cell">이바다</div>
-                  <div class="neis-cell" id="neisText1">
-                    모둠 활동에서 경청과 소통으로 협동심을 발휘하며 과제를 완수함.
-                  </div>
-                  <div class="neis-cell" id="neisByte1">92 Byte</div>
-                </div>
-                <div class="neis-row is-done" id="neisRow2">
-                  <div class="neis-cell">박솔</div>
-                  <div class="neis-cell" id="neisText2">
-                    새로운 과제에 호기심을 갖고 스스로 탐구하며 끝까지 해결함.
-                  </div>
-                  <div class="neis-cell" id="neisByte2">86 Byte</div>
-                </div>
-              </div>
-              <div class="neis-save-bar">
-                <span id="neisSaveMsg">입력 완료! 확인 후 나이스 [저장]을 직접 눌러 주세요.</span>
-                <span class="neis-save-pill">저장 직접 확인</span>
-              </div>
-              <div class="demo-foot">
-                <span class="demo-hint">0.13.9 최신 엔진 내장 · 언제든 [멈추기] 가능</span>
-                <button type="button" class="btn btn-secondary btn-sm" id="demoReplayNeis">
-                  입력 과정 다시 보기
-                </button>
-              </div>
-            </div>
-          </div>
-        </aside>
-      </section>
-
-      <!-- Bento Features -->
-      <section class="section-block" id="features" aria-labelledby="feat-title">
-        <span class="sec-label">왜 똑딱생기부인가요?</span>
-        <h2 class="sec-title" id="feat-title">교실 현장에서 꼭 필요한 기능만 안전하게 담았습니다</h2>
-        <p class="sec-lead">
-          외부 유료 AI 서비스에 학생 이름을 올리기 불안하셨나요? 똑딱생기부는 설치부터 나이스
-          전송까지 모든 과정을 선생님 컴퓨터 안에서만 처리합니다.
-        </p>
-
-        <div class="bento">
-          <article class="bento-card span-7 is-privacy">
-            <div>
-              <div class="bento-icon" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                  <path d="m9 12 2 2 4-4" />
+        <!-- YouTube Video Slot -->
+        <section class="video-sec" id="video-sec" aria-label="사용 방법 영상">
+          <div class="video-frame" id="videoFrame">
+            <div class="video-placeholder" id="videoPlaceholder">
+              <div class="play-circle" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5.14v14l11-7-11-7z" />
                 </svg>
               </div>
-              <h3 style="margin-top: 12px">학생 정보 외부 전송 0% — 100% 내 컴퓨터 AI</h3>
-              <p>
-                외부 서버로 학생 관찰 기록을 보내지 않습니다. 내 컴퓨터 안에서 돌아가는
-                <b>내장 똑딱AI</b>를 쓰므로 API 키도, 결제도 필요 없고 인터넷이 끊겨도 작동합니다.
-              </p>
+              <strong>사용 방법 영상 준비 중</strong>
+              <span>설치부터 나이스 입력까지 안내 영상이 곧 올라옵니다.</span>
             </div>
-            <div class="privacy-diagram" aria-label="오프라인 처리 흐름">
-              <span class="p-node">관찰 기록 입력</span>
-              <span class="p-arrow">→</span>
-              <span class="p-node is-ok">내 PC 속 똑딱AI (오프라인)</span>
-              <span class="p-arrow">→</span>
-              <span class="p-node">초안 완성 · 외부 전송 0 Byte</span>
-            </div>
-          </article>
-
-          <article class="bento-card span-5 is-neis">
-            <div>
-              <div class="bento-icon" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M5 12h14" />
-                  <path d="m12 5 7 7-7 7" />
-                </svg>
-              </div>
-              <h3 style="margin-top: 12px">확장 설치 없는 나이스 바로 입력</h3>
-              <p>
-                크롬 확장 프로그램을 따로 깔 필요 없습니다. <b>[나이스로 보내기]</b>만 누르면 업무포털
-                로그인 후 메뉴·과목 선택부터 표 첫 줄 입력까지 자동으로 채워 드립니다.
-              </p>
-            </div>
-            <div class="bento-tags">
-              <span class="bento-tag">세특 이어쓰기 지원</span>
-              <span class="bento-tag">행발 기존 글 보호</span>
-              <span class="bento-tag">[저장]은 직접 클릭</span>
-            </div>
-          </article>
-
-          <article class="bento-card span-6">
-            <div>
-              <div class="bento-icon" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="m21 21-4.3-4.3" />
-                  <path d="m8 11 2 2 4-4" />
-                </svg>
-              </div>
-              <h3 style="margin-top: 12px">학급 전체 유사도 검사 &amp; 표현 바꾸기</h3>
-              <p>
-                최대 50명 학급 초안을 한 번에 비교해 학생 간 겹치는 표현을 표시합니다. 마음에 걸리는
-                문장만 클릭 한 번으로 자연스럽게 다시 쓸 수 있습니다.
-              </p>
-            </div>
-            <div class="bento-tags">
-              <span class="bento-tag">실시간 NEIS Byte 계산</span>
-              <span class="bento-tag">최대 50명 일괄 생성</span>
-              <span class="bento-tag">CSV 저장 · 임시 저장</span>
-            </div>
-          </article>
-
-          <article class="bento-card span-6">
-            <div>
-              <div class="bento-icon" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <path d="M3 10h18" />
-                  <path d="M9 4v16" />
-                </svg>
-              </div>
-              <h3 style="margin-top: 12px">나이스 누가기록 &amp; 엑셀 명렬표 가져오기</h3>
-              <p>
-                열려 있는 나이스 누가기록 화면에서 학급 명단과 누가기록을 읽기 전용으로 바로
-                가져오거나, 엑셀·CSV 명렬표를 한 번에 불러와 바로 시작할 수 있습니다.
-              </p>
-            </div>
-            <div class="bento-tags">
-              <span class="bento-tag">교과 세특</span>
-              <span class="bento-tag">행동특성 및 종합의견</span>
-              <span class="bento-tag">창의적 체험활동</span>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <!-- Section 1: Dead-simple 3-step usage -->
-      <section class="sec" id="how" aria-labelledby="sec-how-title">
-        <span class="sec-num">사용법 3단계</span>
-        <h2 id="sec-how-title">컴퓨터가 서툴러도 딱 3번만 누르시면 돼요</h2>
-        <p class="sec-desc">
-          설치 파일은 가볍고(약 116MB), <b>처음 켤 때만 내장 똑딱AI(약 2.1GB)를 한 번 받아요(약
-          2~3분)</b>. 한 번 받고 나면 그다음부터는 인터넷 없이도 바로 쓸 수 있습니다.
-        </p>
-
-        <div class="easy-steps">
-          <article class="easy-card">
-            <span class="step-num-pill">STEP 1</span>
-            <b>설치하고 첫 실행 기다리기</b>
-            <p>
-              처음 켤 때만 내장 똑딱AI를 자동으로 받아요(약 2~3분). 받는 동안에도 명렬표나 관찰
-              기록을 먼저 적어 두실 수 있어요.
-            </p>
-          </article>
-          <article class="easy-card">
-            <span class="step-num-pill">STEP 2</span>
-            <b>[전체 생성]으로 초안 만들기</b>
-            <p>
-              학생마다 관찰 기록을 적고 버튼을 누르면 초안이 쭉 만들어져요. 유사도 검사로 겹치는
-              표현을 확인하고 직접 고칠 수 있어요.
-            </p>
-          </article>
-          <article class="easy-card">
-            <span class="step-num-pill">STEP 3</span>
-            <b>[나이스로 보내기] → [저장]</b>
-            <p>
-              <b>[나이스로 보내기]</b>만 누르면 전용 크롬 창이 열려요. 업무포털 로그인만 하시면 입력
-              화면까지 자동으로 이동해 표 첫 줄부터 채워 드립니다.
-            </p>
-          </article>
-        </div>
-
-        <div class="safe-strip">
-          <b>안심하세요:</b> 나이스 입력에는 AI가 개입하지 않고 선생님이 확인한 글만 정해진 칸에
-          옮겨 적어요. <b>나이스 [저장] 버튼은 절대 자동으로 누르지 않으며</b>, 화면에서 읽어 보신
-          뒤 직접 저장합니다.
-        </div>
-      </section>
-
-      <!-- Section 2: Windows SmartScreen & Mac Gatekeeper 5-Second Visual Guide -->
-      <section class="sec" id="install-guide" aria-labelledby="sec1-title">
-        <div class="sec-head">
-          <div>
-            <span class="sec-num">설치 5초 해결</span>
-            <h2 id="sec1-title">처음 열 때 파란 경고창이나 보안 안내가 뜨나요?</h2>
-            <p class="sec-desc">
-              바이러스가 아니에요. 아래 그림대로 딱 두 번만 누르면 바로 열립니다.
-            </p>
           </div>
-          <div class="tabs" role="tablist" aria-label="컴퓨터 종류 선택">
-            <button
-              type="button"
-              class="tab is-on"
-              role="tab"
-              aria-selected="true"
-              data-os-tab="win"
-              data-testid="tab-win"
-            >
-              Windows
-            </button>
-            <button
-              type="button"
-              class="tab"
-              role="tab"
-              aria-selected="false"
-              data-os-tab="mac"
-              data-testid="tab-mac"
-            >
-              Mac
-            </button>
+        </section>
+
+        <hr class="divider" />
+
+        <!-- Minimal 5-Second Security Guide -->
+        <section id="install-guide" aria-labelledby="sec1-title">
+          <div class="quiet-head">
+            <h2 id="sec1-title">처음 열 때 보안 창이 뜬다면</h2>
+            <div class="tabs" role="tablist" aria-label="컴퓨터 종류 선택">
+              <button
+                type="button"
+                class="tab is-on"
+                role="tab"
+                aria-selected="true"
+                data-os-tab="win"
+                data-testid="tab-win"
+              >
+                Windows
+              </button>
+              <button
+                type="button"
+                class="tab"
+                role="tab"
+                aria-selected="false"
+                data-os-tab="mac"
+                data-testid="tab-mac"
+              >
+                Mac
+              </button>
+            </div>
           </div>
-        </div>
+          <p class="quiet-sub">
+            무료 공개 프로그램이라 처음 한 번만 확인 창이 뜹니다. 딱 두 번만 누르면 바로 열려요.
+          </p>
 
-        <p class="trust-banner">
-          <b>왜 안내창이 뜨나요?</b> 무료로 공개 배포하는 프로그램이라 처음 한 번만 컴퓨터가 확인을
-          묻는 창입니다. 딱 한 번만 허용해 두면 다음부터는 경고 없이 바로 열립니다.
-        </p>
-
-        <!-- Windows 2-step visual cards -->
-        <div class="guide-panel is-on" id="panel-win" role="tabpanel" data-testid="panel-win">
-          <article class="step-card">
-            <div class="step-title">
-              <span class="step-badge">1</span>
-              <span>파란 창에서 [추가 정보] 클릭</span>
-            </div>
-            <div class="mock-win" aria-label="Windows 파란 안내창 첫 번째 단계">
-              <div>
-                <div class="mock-win-title">Windows의 PC 보호</div>
-                <div>인식할 수 없는 앱의 시작을 차단했습니다.</div>
-                <span class="mock-win-link">추가 정보 ← ① 여기 클릭</span>
-              </div>
-              <div class="mock-win-actions">
-                <span class="mock-win-btn">실행 안 함</span>
-              </div>
-            </div>
-            <p>파란 창이 뜨면 놀라지 마시고 글자 아래의 <b>[추가 정보]</b>를 눌러 주세요.</p>
-          </article>
-
-          <article class="step-card">
-            <div class="step-title">
-              <span class="step-badge">2</span>
-              <span>새로 나타난 [실행] 클릭</span>
-            </div>
-            <div class="mock-win" aria-label="Windows 파란 안내창 두 번째 단계">
-              <div>
-                <div class="mock-win-title">Windows의 PC 보호</div>
-                <div class="mock-win-meta">
-                  앱: TtokttakSaenggibu-Setup.exe<br />
-                  게시자: 알 수 없는 게시자
+          <div class="guide-panel is-on" id="panel-win" role="tabpanel" data-testid="panel-win">
+            <article class="step-card">
+              <div class="step-title">1. 파란 창에서 [추가 정보] 클릭</div>
+              <div class="mock-win" aria-label="Windows 파란 안내창 첫 번째 단계">
+                <div>
+                  <div class="mock-win-title">Windows의 PC 보호</div>
+                  <div>인식할 수 없는 앱의 시작을 차단했습니다.</div>
+                  <span class="mock-win-link">추가 정보 ← ① 클릭</span>
+                </div>
+                <div class="mock-win-actions">
+                  <span class="mock-win-btn">실행 안 함</span>
                 </div>
               </div>
-              <div class="mock-win-actions">
-                <span class="mock-win-btn is-hi">실행 ← ② 클릭</span>
-                <span class="mock-win-btn">실행 안 함</span>
-              </div>
-            </div>
-            <p>오른쪽 아래에 나타난 <b>[실행]</b> 버튼을 누르면 설치가 바로 시작됩니다.</p>
-          </article>
-        </div>
+            </article>
 
-        <!-- Mac 2-step visual cards -->
-        <div class="guide-panel" id="panel-mac" role="tabpanel" data-testid="panel-mac">
-          <article class="step-card">
-            <div class="step-title">
-              <span class="step-badge">1</span>
-              <span>안내창에서 [완료] 후 시스템 설정 열기</span>
-            </div>
-            <div class="mock-mac" aria-label="Mac 보안 안내창 첫 번째 단계">
-              <div class="mock-mac-head">
-                <span class="mac-dots" aria-hidden="true">
-                  <i style="background: #f87171"></i>
-                  <i style="background: #fbbf24"></i>
-                  <i style="background: #34d399"></i>
-                </span>
-                <span>Mac 보안 안내</span>
-              </div>
-              <div class="mock-mac-box">
-                <b>“TtokttakSaenggibu”을(를) 열 수 없음</b>
-                <div style="color: #64748b; margin-top: 4px">
-                  Apple에서 확인할 수 없는 앱이라 열지 않았습니다.
+            <article class="step-card">
+              <div class="step-title">2. 새로 나타난 [실행] 클릭</div>
+              <div class="mock-win" aria-label="Windows 파란 안내창 두 번째 단계">
+                <div>
+                  <div class="mock-win-title">Windows의 PC 보호</div>
+                  <div class="mock-win-meta">
+                    앱: TtokttakSaenggibu-Setup.exe<br />
+                    게시자: 알 수 없는 게시자
+                  </div>
                 </div>
-                <div class="mock-mac-row" style="justify-content: flex-end">
-                  <span class="mock-mac-btn">휴지통으로 이동</span>
-                  <span class="mock-mac-btn is-hi">완료 ← ① 클릭</span>
+                <div class="mock-win-actions">
+                  <span class="mock-win-btn is-hi">실행 ← ② 클릭</span>
+                  <span class="mock-win-btn">실행 안 함</span>
                 </div>
               </div>
-            </div>
-            <p>
-              <b>휴지통으로 이동</b> 말고 <b>[완료]</b>를 누른 뒤, Mac의 <b>시스템 설정</b>을 열어
-              주세요.
-            </p>
-          </article>
+            </article>
+          </div>
 
-          <article class="step-card">
-            <div class="step-title">
-              <span class="step-badge">2</span>
-              <span>개인정보 보호 및 보안 → [확인 없이 열기]</span>
-            </div>
-            <div class="mock-mac" aria-label="Mac 시스템 설정 두 번째 단계">
-              <div class="mock-mac-head">
-                <span>시스템 설정 &gt; 개인정보 보호 및 보안 (맨 아래)</span>
-              </div>
-              <div class="mock-mac-box">
-                <div style="font-size: 11.5px; color: #64748b">보안</div>
-                <div class="mock-mac-row">
-                  <span>“TtokttakSaenggibu”이(가) 차단되었습니다.</span>
-                  <span class="mock-mac-btn is-hi">확인 없이 열기 ← ②</span>
+          <div class="guide-panel" id="panel-mac" role="tabpanel" data-testid="panel-mac">
+            <article class="step-card">
+              <div class="step-title">1. [완료] 누른 뒤 시스템 설정 열기</div>
+              <div class="mock-mac" aria-label="Mac 보안 안내창 첫 번째 단계">
+                <div class="mock-mac-head">Mac 보안 안내</div>
+                <div class="mock-mac-box">
+                  <b>“TtokttakSaenggibu”을(를) 열 수 없음</b>
+                  <div class="mock-mac-row" style="justify-content: flex-end">
+                    <span class="mock-mac-btn">휴지통으로 이동</span>
+                    <span class="mock-mac-btn is-hi">완료 ← ①</span>
+                  </div>
                 </div>
               </div>
-            </div>
-            <p>
-              <b>시스템 설정 → 개인정보 보호 및 보안</b> 맨 아래의 <b>[확인 없이 열기]</b>를 한 번만
-              누르면 다음부터는 바로 열립니다.
-            </p>
-          </article>
-        </div>
-      </section>
+            </article>
 
-      <!-- Section 3: Collapsible FAQ / Troubleshooting -->
-      <section class="sec" id="faq-sec" aria-labelledby="sec3-title">
-        <span class="sec-num">자주 묻는 질문</span>
-        <h2 id="sec3-title">혹시 막히거나 더 편하게 쓰고 싶으신가요?</h2>
-        <p class="sec-desc">필요한 항목만 눌러서 펼쳐 보세요.</p>
+            <article class="step-card">
+              <div class="step-title">2. 개인정보 보호 및 보안 → [확인 없이 열기]</div>
+              <div class="mock-mac" aria-label="Mac 시스템 설정 두 번째 단계">
+                <div class="mock-mac-head">시스템 설정 &gt; 개인정보 보호 및 보안</div>
+                <div class="mock-mac-box">
+                  <div class="mock-mac-row" style="margin-top: 0">
+                    <span>“TtokttakSaenggibu” 차단됨</span>
+                    <span class="mock-mac-btn is-hi">확인 없이 열기 ← ②</span>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
 
-        <div class="faq-list">
+        <!-- Minimal Collapsible Notes -->
+        <section class="faq-list" id="faq-sec" aria-label="도움말">
           <details class="faq" id="firewallFaq" data-testid="firewall-faq">
-            <summary>학교 컴퓨터에서 처음 AI 받기가 막히거나 멈췄어요</summary>
+            <summary>학교 컴퓨터에서 처음 AI 파일(2.1GB) 받기가 막힐 때</summary>
             <div class="faq-body">
-              <p style="margin-top: 0">
-                일부 학교 인터넷에서는 처음 1번 받는 AI 파일(약 2.1GB) 다운로드가 막힐 수 있어요.
-                이럴 때는 <b>집이나 다른 컴퓨터에서 아래 파일 2개만 받아 USB로 옮긴 뒤</b>,
-                똑딱생기부 맨 위의 <b>[파일로 넣기]</b> 버튼으로 두 파일을 함께 고르시면 바로
-                됩니다.
+              <p>
+                다른 컴퓨터에서 아래 두 파일을 받아 USB로 옮긴 뒤, 똑딱생기부 상단의
+                <b>[파일로 넣기]</b>로 함께 고르면 바로 쓸 수 있어요.
               </p>
-              <ol>
-                <li>아래 두 파일을 모두 내려받습니다.</li>
-                <li>학교 컴퓨터로 옮긴 뒤 똑딱생기부를 켭니다.</li>
-                <li>상단의 <b>[파일로 넣기]</b>를 눌러 두 파일을 함께 선택합니다.</li>
-              </ol>
               <div class="file-links">
                 <a
                   class="btn btn-secondary btn-sm"
@@ -1940,7 +904,7 @@
                   target="_blank"
                   rel="noopener"
                 >
-                  ① 첫 번째 AI 파일 받기 (2.01GB)
+                  ① AI 파일 1 (2.01GB)
                 </a>
                 <a
                   class="btn btn-secondary btn-sm"
@@ -1949,15 +913,7 @@
                   target="_blank"
                   rel="noopener"
                 >
-                  ② 두 번째 AI 파일 받기 (149MB)
-                </a>
-                <a
-                  class="btn btn-secondary btn-sm"
-                  href="https://github.com/ARTHONG1/ttokttak-workspace/releases/tag/model-20261120-2"
-                  target="_blank"
-                  rel="noopener"
-                >
-                  파일 받는 곳 열기
+                  ② AI 파일 2 (149MB)
                 </a>
                 <a
                   class="btn btn-secondary btn-sm"
@@ -1973,12 +929,11 @@
           </details>
 
           <details class="faq" id="regularChromeFaq" data-testid="regular-chrome-faq">
-            <summary>평소 쓰던 크롬에 이미 나이스를 열어 두었어요 (선택 기능)</summary>
+            <summary>평소 쓰던 크롬에 바로 연결하기 (선택)</summary>
             <div class="faq-body">
-              <p style="margin-top: 0">
-                기본적으로는 그냥 <b>[나이스로 보내기]</b>만 누르면 새 크롬 창이 열려서 바로 쓰실 수
-                있습니다. 만약 이미 로그인해 둔 평소 크롬을 그대로 연결하고 싶으실 때만, 크롬
-                주소창에 아래 주소를 붙여넣고 허용을 한 번만 눌러 주세요.
+              <p>
+                그냥 <b>[나이스로 보내기]</b>만 누르면 새 크롬 창이 열립니다. 이미 로그인해 둔 평소
+                크롬을 그대로 쓰고 싶을 때만, 크롬 주소창에 아래 주소를 붙여넣고 허용해 주세요.
               </p>
               <div class="code-copy">
                 <code id="debugUrlText">chrome://inspect/#remote-debugging</code>
@@ -1991,75 +946,18 @@
                   주소 복사
                 </button>
               </div>
-              <p style="margin-bottom: 0">
-                이후 똑딱생기부의 <b>[나이스 설정]</b>에서 연결됨을 확인하시면 평소 크롬 탭에 바로
-                채워집니다.
-              </p>
             </div>
           </details>
-
-          <details class="faq">
-            <summary>처음 AI를 받다가 인터넷이 끊기면 처음부터 다시 받아야 하나요?</summary>
-            <div class="faq-body">
-              아니요. 인터넷이 잠깐 끊기거나 노트북을 덮었다 다시 열어도
-              <b>받던 곳부터 자동으로 이어 받습니다</b>.
-            </div>
-          </details>
-
-          <details class="faq">
-            <summary>학생 이름이나 생기부 내용이 인터넷으로 나가나요?</summary>
-            <div class="faq-body">
-              <b>전혀 나가지 않습니다.</b> AI가 선생님 컴퓨터 안에서만 돌아가며, 글을 만들 때도 학생
-              이름은 빼고 관찰 기록만 사용합니다.
-            </div>
-          </details>
-
-          <details class="faq">
-            <summary>어떤 컴퓨터에서 실행되나요? (지원 사양)</summary>
-            <div class="faq-body">
-              <b>Windows 10 · 11 (64비트)</b> 및 <b>Apple Silicon Mac (M1~M4)</b>에서 실행되며,
-              Chrome 또는 Edge 브라우저가 설치되어 있으면 됩니다. 내장 AI 파일을 포함해 저장 공간은
-              약 <b>3GB</b> 정도 여유가 있으면 충분합니다.
-            </div>
-          </details>
-
-          <details class="faq">
-            <summary>나이스 전송이 중간에 멈추거나 잘 안 될 때는 어떻게 하나요?</summary>
-            <div class="faq-body">
-              화면 오른쪽 아래의 <b>[멈추기]</b> 버튼으로 언제든 바로 멈출 수 있습니다. 만약 특정
-              메뉴에서 막히면 똑딱생기부의 <b>[나이스 설정] → [안 될 때 문의용 기록 복사]</b>를
-              눌러 보내 주세요. 학생 이름과 글은 전혀 포함되지 않고 어느 메뉴에서 멈췄는지만
-              복사됩니다.
-            </div>
-          </details>
-        </div>
-      </section>
-
-      <!-- Bottom CTA -->
-      <section class="bottom-cta" aria-label="지금 다운로드">
-        <div>
-          <h2>이번 학기 생기부, 똑딱생기부로 편하게 시작하세요</h2>
-          <p>회원가입도 결제도 없이, 설치 한 번으로 평생 무료로 쓸 수 있습니다.</p>
-        </div>
-        <a class="btn btn-light" href="#top" id="bottomDownloadBtn">지금 무료로 내려받기 ↑</a>
-      </section>
+        </section>
+      </main>
 
       <footer class="foot">
-        <div>똑딱생기부 · ACE 연구회 · 무료 오픈소스 프로그램 (Apache-2.0)</div>
-        <div class="foot-links">
-          <a href="https://classddok.com" target="_blank" rel="noopener">클래스똑딱</a>
-          <a href="https://github.com/ARTHONG1/ttokttak-saenggibu" target="_blank" rel="noopener"
-            >GitHub</a
-          >
-          <a
-            href="https://github.com/ARTHONG1/ttokttak-saenggibu/releases"
-            target="_blank"
-            rel="noopener"
-            >릴리즈 목록</a
-          >
-        </div>
+        똑딱생기부 · ACE 연구회 ·
+        <a href="https://github.com/ARTHONG1/ttokttak-saenggibu" target="_blank" rel="noopener"
+          >GitHub</a
+        >
       </footer>
-    </main>
+    </div>
 
     <!-- Post-download 5-second guide popup -->
     <div
@@ -2072,7 +970,7 @@
     >
       <div class="modal-card">
         <div class="modal-head">
-          <h3 id="popupTitle">내려받기가 시작됐어요!</h3>
+          <h3 id="popupTitle">내려받기가 시작됐어요</h3>
           <button
             type="button"
             class="modal-close"
@@ -2084,13 +982,11 @@
           </button>
         </div>
         <p class="modal-sub" id="popupSub">
-          파일을 실행할 때 파란 안내창이 뜨면 놀라지 마시고 딱 두 번만 눌러 주세요.
+          파일을 실행할 때 파란 창이 뜨면 ① 추가 정보 → ② 실행을 눌러 주세요.
         </p>
         <div class="modal-steps" id="popupBody"></div>
         <div class="modal-foot">
-          <button type="button" class="btn btn-primary btn-sm" id="popupOk" style="width: auto">
-            확인했어요
-          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="popupOk">확인</button>
         </div>
       </div>
     </div>
@@ -2099,6 +995,9 @@
 
     <script>
       ;(function () {
+        // 유튜브 영상 업로드 후 아래 YOUTUBE_ID에 영상 ID(또는 전체 URL)만 넣으면 16:9 영상이 자동 표시됩니다.
+        // 예: const YOUTUBE_ID = 'dQw4w9WgXcQ'
+        const YOUTUBE_ID = ''
         const MS_STORE_URL = ''
         const MODEL_MIRROR_URL = ''
         const REPO = 'ARTHONG1/ttokttak-saenggibu'
@@ -2109,6 +1008,29 @@
         const isMobile = /Android|iPhone|iPad|iPod|Mobile|Instagram|KAKAOTALK|NAVER/i.test(ua)
         const isMac = !isMobile && /Macintosh|Mac OS X/i.test(ua)
 
+        function extractYoutubeId(raw) {
+          const s = String(raw || '').trim()
+          if (!s) return ''
+          if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s
+          const m = s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/)
+          return m ? m[1] : ''
+        }
+
+        function mountYoutube(rawId) {
+          const id = extractYoutubeId(rawId)
+          if (!id) return
+          const frame = document.getElementById('videoFrame')
+          if (!frame) return
+          const iframe = document.createElement('iframe')
+          iframe.src = 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0'
+          iframe.title = '똑딱생기부 사용 방법 영상'
+          iframe.allow =
+            'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
+          iframe.allowFullscreen = true
+          frame.replaceChildren(iframe)
+        }
+        mountYoutube(YOUTUBE_ID)
+
         const toastEl = document.getElementById('toast')
         let toastTimer = 0
         function showToast(msg) {
@@ -2117,7 +1039,7 @@
           toastEl.classList.add('is-show')
           toastTimer = setTimeout(function () {
             toastEl.classList.remove('is-show')
-          }, 3200)
+          }, 3000)
         }
 
         async function copyString(text, okMsg, fallbackBoxId) {
@@ -2127,9 +1049,7 @@
               showToast(okMsg)
               return true
             }
-          } catch {
-            // In-app browser clipboard restriction: fall through
-          }
+          } catch {}
           const ta = document.createElement('textarea')
           ta.value = text
           ta.setAttribute('readonly', '')
@@ -2140,9 +1060,7 @@
           let copied = false
           try {
             copied = document.execCommand('copy')
-          } catch {
-            copied = false
-          }
+          } catch {}
           ta.remove()
           if (copied) {
             showToast(okMsg)
@@ -2162,127 +1080,6 @@
           return false
         }
 
-        // Interactive Showcase Tabs
-        const demoTabs = Array.from(document.querySelectorAll('[data-demo-tab]'))
-        function selectDemoTab(name) {
-          demoTabs.forEach(function (tab) {
-            const on = tab.getAttribute('data-demo-tab') === name
-            tab.classList.toggle('is-on', on)
-            tab.setAttribute('aria-selected', on ? 'true' : 'false')
-          })
-          ;['draft', 'sim', 'neis'].forEach(function (key) {
-            document.getElementById('demo-' + key).classList.toggle('is-on', key === name)
-          })
-        }
-        demoTabs.forEach(function (tab) {
-          tab.addEventListener('click', function () {
-            const key = tab.getAttribute('data-demo-tab')
-            selectDemoTab(key)
-            if (key === 'neis') replayNeisDemo()
-          })
-        })
-
-        // Showcase Pane 1: Sample switcher
-        const SAMPLES = [
-          {
-            note: '토론 수업에서 근거를 들어 발표함. 친구 의견을 메모하며 경청하는 태도가 돋보임.',
-            draft:
-              '독서 토론 활동에서 글의 핵심 내용을 파악하고 자신의 생각을 타당한 근거와 함께 논리적으로 발표함. 모둠 토의 중 친구들의 의견을 꼼꼼히 기록하며 경청하는 태도를 보였고, 서로 다른 관점을 조율해 합리적인 결론을 이끌어 내는 데 기여함.',
-            bytes: 231,
-          },
-          {
-            note: '학급 1인 1역(환경 지킴이)을 빠짐없이 챙김. 새로 전학 온 친구에게 먼저 다가가 도와줌.',
-            draft:
-              '학급 환경 지킴이 역할을 맡아 매일 교실 정돈을 책임감 있게 실천하며 쾌적한 학습 분위기를 만드는 데 앞장섬. 새로 전학 온 친구에게 먼저 말을 걸어 학교생활을 친절하게 안내하는 등 배려심과 공동체 의식이 돋보임.',
-            bytes: 219,
-          },
-          {
-            note: '진로 체험 활동에서 로봇 코딩에 큰 흥미를 보임. 오류를 끝까지 수정해 과제를 완성함.',
-            draft:
-              '진로 탐색 활동 중 소프트웨어와 로봇 제어 분야에 높은 호기심을 보이며 스스로 원리를 탐구함. 실행 과정에서 발생한 오류의 원인을 차분히 분석하고 여러 차례 수정한 끝에 목표한 동작을 완성하는 끈기 있는 태도를 보임.',
-            bytes: 226,
-          },
-        ]
-        let sampleIdx = 0
-        document.getElementById('demoCycleBtn').addEventListener('click', function () {
-          sampleIdx = (sampleIdx + 1) % SAMPLES.length
-          const s = SAMPLES[sampleIdx]
-          document.getElementById('demoNoteText').textContent = s.note
-          document.getElementById('demoDraftText').textContent = s.draft
-          document.getElementById('demoByteCount').textContent = s.bytes + ' / 1,500 Byte'
-          document.getElementById('demoByteBar').style.width =
-            Math.max(10, Math.round((s.bytes / 1500) * 100)) + '%'
-        })
-
-        // Showcase Pane 2: Similarity reword toggle
-        let reworded = false
-        const rewordBtn = document.getElementById('demoRewordBtn')
-        rewordBtn.addEventListener('click', function () {
-          reworded = !reworded
-          const simText2 = document.getElementById('simText2')
-          const simBadge2 = document.getElementById('simBadge2')
-          const simSummary = document.getElementById('simSummaryBadge')
-          if (reworded) {
-            simText2.innerHTML =
-              '모둠 활동에서 <mark class="fresh">주도적으로 역할을 맡고 구성원과 의견을 조율하며</mark> 과제를 완수함.'
-            simBadge2.textContent = '유사도 안전'
-            simBadge2.className = 'sim-badge is-ok'
-            simSummary.textContent = '겹치는 표현 0건 · 안전'
-            simSummary.style.color = 'var(--ok)'
-            rewordBtn.textContent = '원래 문장 다시 보기'
-          } else {
-            simText2.innerHTML =
-              '모둠 활동에서 <mark class="overlap">적극적으로 참여하며 친구들과 협력하는</mark> 태도를 보임.'
-            simBadge2.textContent = '유사도 높음'
-            simBadge2.className = 'sim-badge is-warn'
-            simSummary.textContent = '겹치는 표현 2건 발견'
-            simSummary.style.color = 'var(--warn)'
-            rewordBtn.textContent = '표현 자연스럽게 바꾸기'
-          }
-        })
-
-        // Showcase Pane 3: Direct NEIS fill replay
-        const NEIS_ROWS = [
-          { text: '학급 규칙을 성실히 지키며 친구를 배려하는 따뜻한 태도를 보임.', bytes: '89 Byte' },
-          { text: '모둠 활동에서 경청과 소통으로 협동심을 발휘하며 과제를 완수함.', bytes: '92 Byte' },
-          { text: '새로운 과제에 호기심을 갖고 스스로 탐구하며 끝까지 해결함.', bytes: '86 Byte' },
-        ]
-        let neisTimers = []
-        function replayNeisDemo() {
-          neisTimers.forEach(clearTimeout)
-          neisTimers = []
-          const stateEl = document.getElementById('neisDemoState')
-          const saveEl = document.getElementById('neisSaveMsg')
-          for (let i = 0; i < 3; i++) {
-            document.getElementById('neisRow' + i).className = 'neis-row'
-            document.getElementById('neisText' + i).textContent = ''
-            document.getElementById('neisByte' + i).textContent = '0 Byte'
-          }
-          stateEl.textContent = '1 / 3 입력 중…'
-          saveEl.textContent = '표의 첫 줄부터 차례대로 채우고 있어요…'
-          NEIS_ROWS.forEach(function (item, idx) {
-            neisTimers.push(
-              setTimeout(function () {
-                document.getElementById('neisRow' + idx).className = 'neis-row is-active'
-                stateEl.textContent = idx + 1 + ' / 3 입력 중…'
-              }, idx * 520 + 80),
-            )
-            neisTimers.push(
-              setTimeout(function () {
-                document.getElementById('neisRow' + idx).className = 'neis-row is-done'
-                document.getElementById('neisText' + idx).textContent = item.text
-                document.getElementById('neisByte' + idx).textContent = item.bytes
-                if (idx === NEIS_ROWS.length - 1) {
-                  stateEl.textContent = '3명 입력 완료'
-                  saveEl.textContent = '입력 완료! 확인 후 나이스 [저장]을 직접 눌러 주세요.'
-                }
-              }, idx * 520 + 380),
-            )
-          })
-        }
-        document.getElementById('demoReplayNeis').addEventListener('click', replayNeisDemo)
-
-        // OS tab switching
         const tabs = Array.from(document.querySelectorAll('[data-os-tab]'))
         function selectOsTab(os) {
           tabs.forEach(function (tab) {
@@ -2301,7 +1098,6 @@
 
         const primaryBtn = document.getElementById('primaryDownload')
         const secondaryBtn = document.getElementById('secondaryDownload')
-        const bottomBtn = document.getElementById('bottomDownloadBtn')
         const osNote = document.getElementById('osNote')
         const mobileBox = document.getElementById('mobileBox')
         const shareBtn = document.getElementById('sharePageBtn')
@@ -2314,7 +1110,7 @@
               navigator
                 .share({
                   title: '똑딱생기부 무료 다운로드',
-                  text: '컴퓨터에서 열어 똑딱생기부를 설치하세요 (Windows · Mac 무료)',
+                  text: '컴퓨터에서 열어 똑딱생기부를 설치하세요',
                   url: location.href.split('#')[0],
                 })
                 .catch(function () {})
@@ -2327,7 +1123,6 @@
           selectOsTab('win')
         }
 
-        // Post-download popup
         const popup = document.getElementById('downloadPopup')
         const popupSub = document.getElementById('popupSub')
         const popupBody = document.getElementById('popupBody')
@@ -2337,8 +1132,8 @@
           if (!panel) return
           popupSub.textContent =
             os === 'mac'
-              ? 'Mac에서 처음 열 때 보안 안내가 뜨면 아래 순서대로 딱 두 번만 눌러 주세요.'
-              : '파일을 실행할 때 파란 창이 뜨면 바이러스가 아니니 ① 추가 정보 → ② 실행을 눌러 주세요.'
+              ? 'Mac에서 처음 열 때 보안 안내가 뜨면 아래 순서대로 눌러 주세요.'
+              : '파일을 실행할 때 파란 창이 뜨면 ① 추가 정보 → ② 실행을 눌러 주세요.'
           popupBody.innerHTML = panel.innerHTML
           popup.classList.add('is-open')
         }
@@ -2360,13 +1155,6 @@
         secondaryBtn.addEventListener('click', function () {
           openInstallPopup(isMac ? 'win' : 'mac')
         })
-        bottomBtn.addEventListener('click', function (ev) {
-          if (!isMobile) {
-            ev.preventDefault()
-            openInstallPopup(isMac ? 'mac' : 'win')
-            window.open(primaryBtn.href, '_blank', 'noopener')
-          }
-        })
 
         function applyLinks(links) {
           const winUrl = MS_STORE_URL || links.win || FALLBACK_URL
@@ -2378,20 +1166,17 @@
             primaryBtn.textContent = 'Mac용 무료 다운로드' + macVer
             secondaryBtn.href = winUrl
             secondaryBtn.textContent = 'Windows용 다운로드' + winVer
-            osNote.textContent =
-              'Apple Silicon Mac(M1~M4)용 설치 파일 · 처음 열 때 아래 5초 안내를 확인해 주세요.'
+            osNote.textContent = 'Apple Silicon Mac (M1~M4) · 처음 켤 때만 내장 AI(2.1GB)를 1번 받아요'
           } else {
             primaryBtn.href = winUrl
             primaryBtn.textContent = MS_STORE_URL
-              ? 'Microsoft Store에서 무료 설치'
+              ? 'Microsoft Store에서 설치'
               : 'Windows용 무료 다운로드' + winVer
             secondaryBtn.href = macUrl
             secondaryBtn.textContent = 'Mac용 다운로드' + macVer
             osNote.textContent = isMobile
-              ? '컴퓨터에서 이 주소를 열면 Windows / Mac에 맞는 파일이 바로 받아집니다.'
-              : MS_STORE_URL
-                ? 'Windows 10·11 공식 스토어 설치 · 경고창 없이 바로 열립니다.'
-                : 'Windows 10·11 (64비트) 설치 파일 · 파란 창이 뜨면 ① 추가 정보 → ② 실행만 누르세요.'
+              ? '컴퓨터에서 이 주소를 열면 바로 내려받을 수 있어요'
+              : 'Windows 10·11 (64비트) · 처음 켤 때만 내장 AI(2.1GB)를 1번 받아요'
           }
         }
         applyLinks({ win: FALLBACK_URL, mac: FALLBACK_URL })
@@ -2403,9 +1188,8 @@
         }
 
         document.getElementById('copyPageBtn').addEventListener('click', function () {
-          const shareUrl = location.href.split('#')[0]
           void copyString(
-            shareUrl,
+            location.href.split('#')[0],
             '복사했어요! 카톡 ‘나와의 채팅’에 붙여넣고 컴퓨터에서 열어 주세요.',
             'copyFallback',
           )
@@ -2417,7 +1201,6 @@
           )
         })
 
-        // Semver comparison so an official release (e.g. v0.8.0) automatically supersedes a test prerelease (v0.8.0-test.2)
         function parseSemver(tag) {
           const m = String(tag || '').match(/^v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/)
           if (!m) return null
@@ -2431,15 +1214,12 @@
           if (a.major !== b.major) return a.major > b.major
           if (a.minor !== b.minor) return a.minor > b.minor
           if (a.patch !== b.patch) return a.patch > b.patch
-          // Stable release beats prerelease of the same version
-          if (!a.pre && b.pre) return true
-          return false
+          return !a.pre && Boolean(b.pre)
         }
 
         const versionText = document.getElementById('versionText')
         let appliedTag = ''
 
-        // 1) Try same-origin static release.json first (unlimited GitHub Pages CDN, immune to school-IP 60/hr API limits)
         const staticManifest = fetch('./release.json', { cache: 'no-cache' })
           .then(function (res) {
             const ct = (res.headers && res.headers.get('content-type')) || ''
@@ -2449,20 +1229,20 @@
           .then(function (manifest) {
             if (!manifest || (!manifest.win && !manifest.mac)) throw new Error('empty-manifest')
             appliedTag = manifest.tag || ''
+            if (manifest.youtube) mountYoutube(manifest.youtube)
             applyLinks({
               win: manifest.win,
               mac: manifest.mac,
               winTag: manifest.winTag || '',
               macTag: manifest.macTag || '',
             })
-            versionText.textContent = manifest.label || (appliedTag ? '최신 버전 ' + appliedTag : '최신 버전 준비됨')
+            versionText.textContent = manifest.label || appliedTag || '최신 버전'
             return true
           })
           .catch(function () {
             return false
           })
 
-        // 2) Check GitHub latest official release API (auto-upgrades when a newer official release is published)
         const liveApi = fetch(API_URL, { headers: { Accept: 'application/vnd.github+json' } })
           .then(function (res) {
             if (!res.ok) throw new Error('status ' + res.status)
@@ -2493,9 +1273,9 @@
           if (apiData && (!hasManifest || isNewerVersion(apiData.tag, appliedTag))) {
             appliedTag = apiData.tag
             applyLinks({ win: apiData.win, mac: apiData.mac })
-            versionText.textContent = apiData.tag ? '최신 버전 ' + apiData.tag : '최신 버전 준비됨'
+            versionText.textContent = apiData.tag ? '최신 버전 ' + apiData.tag : '최신 버전'
           } else if (!hasManifest && !apiData) {
-            versionText.textContent = 'Windows · Mac 무료 배포'
+            versionText.textContent = '무료 배포'
           }
         })
       })()
