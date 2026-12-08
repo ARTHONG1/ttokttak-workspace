@@ -756,12 +756,7 @@ describe.skipIf(!browserPath)('0.13.9 무확장 나이스 전송 실제 Chromium
       <div id="grid-host"></div>
       <script>${neisGridScript({
         heading: '행동특성및종합의견',
-        rows: [
-          { name: '김하늘' },
-          { name: '이바다' },
-          { name: '박솔' },
-          { name: '정다온' },
-        ],
+        rows: [{ name: '김하늘' }, { name: '이바다' }, { name: '박솔' }, { name: '정다온' }],
       })}</script>
       <script>window.renderFakeGrid(document.getElementById('grid-host'));</script>
     </body></html>`

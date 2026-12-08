@@ -97,7 +97,10 @@ export function parseRecordPackage(text: string, now: Date = new Date()): Parsed
     if ((s.name != null && typeof s.name !== 'string') || typeof s.text !== 'string') {
       return fail(i + 1 + '번째 학생의 내용을 읽지 못했어요.')
     }
-    students.push({ name: (typeof s.name === 'string' ? s.name : '').trim(), text: oneLine(s.text) })
+    students.push({
+      name: (typeof s.name === 'string' ? s.name : '').trim(),
+      text: oneLine(s.text),
+    })
   }
   if (writtenCount(students) === 0) return fail('넣을 글이 있는 학생이 없어요.')
   const createdAt = typeof p.createdAt === 'string' ? p.createdAt : ''

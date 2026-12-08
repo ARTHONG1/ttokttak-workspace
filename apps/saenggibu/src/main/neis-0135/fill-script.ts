@@ -54,7 +54,10 @@ export function showStatusPanel0135(args: {
   label?: string
 }): void {
   const hostName = location.hostname.toLowerCase()
-  if (hostName !== 'open.neis.go.kr' && (hostName === 'neis.go.kr' || hostName.endsWith('.neis.go.kr'))) {
+  if (
+    hostName !== 'open.neis.go.kr' &&
+    (hostName === 'neis.go.kr' || hostName.endsWith('.neis.go.kr'))
+  ) {
     for (const old of Array.from(document.querySelectorAll('#ttok-edufine-host'))) {
       if (old.shadowRoot?.querySelector('.panel[aria-label="똑딱작업실"]')) old.remove()
     }
@@ -410,7 +413,9 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
   ): HTMLElement | null {
     if (!grid.isConnected) return null
     if (row && grid.contains(row) && rowPosition(grid, row) === position) return row
-    const matches = orderedRows(grid).filter((candidate) => rowPosition(grid, candidate) === position)
+    const matches = orderedRows(grid).filter(
+      (candidate) => rowPosition(grid, candidate) === position,
+    )
     return matches.length === 1 ? matches[0] : null
   }
 
@@ -434,7 +439,7 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
       const rows = orderedRows(grid)
       const current = currentOrderRow(grid, row, position)
       const at = current ? rows.indexOf(current) : -1
-      return at >= 0 ? rows[at + 1] ?? null : null
+      return at >= 0 ? (rows[at + 1] ?? null) : null
     }
     let next = following()
     if (!next) {
@@ -536,7 +541,8 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
       await wait(100)
       const liveCell = resolveCell ? resolveCell() : cell
       if (!liveCell) continue
-      const actual = liveCell.querySelector<HTMLTextAreaElement>('textarea')?.value ?? liveCell.innerText
+      const actual =
+        liveCell.querySelector<HTMLTextAreaElement>('textarea')?.value ?? liveCell.innerText
       const bytes = (liveCell.nextElementSibling as HTMLElement | null)?.innerText?.match(
         /(\d[\d,]*)\s*Byte/i,
       )
