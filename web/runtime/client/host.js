@@ -353,10 +353,10 @@
     var dir = props.indexOf('openDirectory') >= 0
     // Cross-origin embeds (e.g. classddok.com iframe) always forbid showOpenFilePicker, and
     // network latency can expire transient user activation: fall back to <input type="file">.
-    var inIframe = false
+    var inIframe
     try {
       inIframe = window.top !== window.self
-    } catch (e) {
+    } catch {
       inIframe = true
     }
     var pickAsFiles = function () {
