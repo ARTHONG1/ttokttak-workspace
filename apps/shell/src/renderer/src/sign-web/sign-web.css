@@ -1,0 +1,10 @@
+/* the light 똑딱서명 page (/ttoksign): the web app's 똑딱업무 page surface around the screen */
+:root {
+  /* the web 똑딱업무 page background (special-features.css .sf-web --sf-bg) */
+  --sign-web-bg: #f4f6fb;
+}
+body {
+  margin: 0;
+  background: var(--sign-web-bg);
+  font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', sans-serif;
+}

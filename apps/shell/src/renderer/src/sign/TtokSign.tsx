@@ -421,7 +421,20 @@ function PlacedView({
   )
 }
 
-export function TtokSign({ onBack }: { onBack: () => void }): ReactElement {
+export function TtokSign({
+  onBack,
+  backLabel = '똑딱업무',
+  documentHint = 'PDF·한글·워드·엑셀·PPT·사진을 올리면 PDF로 바꿔서 보여 드려요.',
+  convertHint = '한글·오피스 문서는 몇 초 걸려요.',
+}: {
+  onBack: () => void
+  /** the light 똑딱서명 page (/ttoksign) goes back to the whole app instead */
+  backLabel?: string
+  /** what the empty page says it takes (the light page takes PDF and Hangul only) */
+  documentHint?: string
+  /** shown while a document becomes a PDF */
+  convertHint?: string
+}): ReactElement {
   const [doc, setDoc] = useState<OpenDocument | null>(null)
   const [pictures, setPictures] = useState<SignPicture[]>(loadPictures)
   const [items, setItems] = useState<PlacedSign[]>([])
@@ -744,7 +757,7 @@ export function TtokSign({ onBack }: { onBack: () => void }): ReactElement {
       {...dropHandlers}
     >
       <div className="sf-page-bar">
-        <Back onClick={onBack} label="똑딱업무" />
+        <Back onClick={onBack} label={backLabel} />
       </div>
       <header className="sf-page-head">
         <span className="sf-card-icon">
@@ -772,7 +785,7 @@ export function TtokSign({ onBack }: { onBack: () => void }): ReactElement {
             <div className={'ts-empty' + (dropOver ? ' is-over' : '')}>
               <SignIcon />
               <h2>서명할 문서를 올려 주세요</h2>
-              <p>PDF·한글·워드·엑셀·PPT·사진을 올리면 PDF로 바꿔서 보여 드려요.</p>
+              <p>{documentHint}</p>
               <p>여기에 끌어다 놓거나 [문서 올리기]로 고르세요.</p>
               <button
                 type="button"
@@ -784,7 +797,7 @@ export function TtokSign({ onBack }: { onBack: () => void }): ReactElement {
                 {busy === 'doc' && <span className="sf-spinner" aria-hidden="true" />}
                 {busy === 'doc' ? 'PDF로 바꾸는 중…' : '문서 올리기'}
               </button>
-              {busy === 'doc' && <p className="ts-hint">한글·오피스 문서는 몇 초 걸려요.</p>}
+              {busy === 'doc' && <p className="ts-hint">{convertHint}</p>}
               {error && (
                 <em className="sf-error" role="alert">
                   {error}

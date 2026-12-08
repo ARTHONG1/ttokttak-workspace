@@ -4,28 +4,15 @@ import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { MAX_PRINT_CHARS, MAX_PRINT_PAGES } from '../shared/ipc'
 import type { PrintJob, PrintPage } from '../shared/ipc'
+import { sideMm } from '../shared/print-paper'
+
+export { sideMm }
 
 /**
  * Printing a document: the pages as the editor draws them for print (SVG), one after
  * another in one HTML page sized page by page, which a hidden window with scripts off
  * turns into a PDF or hands to the system print dialog.
  */
-
-/** Paper sides in mm: ISO A3–A5, JIS B4–B5, US Letter, Legal and Tabloid. */
-const PAPER_SIDES_MM = [148, 182, 210, 215.9, 257, 279.4, 297, 355.6, 364, 420, 431.8]
-/**
- * A side within this of a paper side is that side. The file keeps lengths in whole
- * HWPUNIT and the editor gives pages to a tenth of a pixel, so an A4 page comes out
- * 296.99 mm; printed so, a printer takes it for a paper it does not have.
- */
-const PAPER_SNAP_MM = 0.05
-
-/** A page side in CSS pixels as mm, on the paper side it is meant to be when it is one. */
-export function sideMm(px: number): number {
-  const mm = (px * 25.4) / 96
-  const paper = PAPER_SIDES_MM.find((side) => Math.abs(side - mm) <= PAPER_SNAP_MM)
-  return paper ?? Math.round(mm * 1000) / 1000
-}
 
 /**
  * The page's ids made its own: every page names its clip paths from the same counter, so

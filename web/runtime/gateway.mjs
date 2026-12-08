@@ -589,6 +589,26 @@ const RECORD_AI_TIMEOUT_MS = 90_000
 const RECORD_AI_BODY_LIMIT = 256 * 1024
 
 /**
+ * A light page (the shell's record-web.html for /saenggibu, sign-web.html for /ttoksign): a
+ * plain page of the built renderer with no work space behind it. The built page names its
+ * files relative to itself, which the app-file route serves; the icon and the 알림·홍보 popups
+ * are the web app's own (client/).
+ */
+async function sendLightPage(res, file, title, headers) {
+  const page = await fsp.readFile(path.join(RECORD_PAGE_DIR, file), 'utf8').catch(() => null)
+  if (!page) return send(res, 503, title + ' 화면을 준비하고 있어요. 잠시 뒤 다시 열어 주세요.')
+  const head =
+    '<base href="/__file' +
+    encodeURI(RECORD_PAGE_DIR) +
+    '/"><link rel="icon" href="/__web/icon.png"><link rel="stylesheet" href="/__web/announcements.css">'
+  const popups = '<script type="module" src="/__web/announcements.js"></script></body>'
+  return send(res, 200, page.replace('<head>', '<head>' + head).replace('</body>', popups), {
+    'Content-Type': 'text/html; charset=utf-8',
+    ...headers,
+  })
+}
+
+/**
  * POST /__web/record-ai from the light 생기부 page: { system, text, maxTokens } → { text }.
  * Only this site's own page in a person's browser may ask; the limits and the models are
  * record-ai.mjs's and vertex-auth.cjs's, whatever the request says.
@@ -712,19 +732,8 @@ async function handleHttp(req, res) {
   // work space behind it. It is never moved to the next server: the 똑딱작업실 extension talks
   // only to this address.
   if (p === '/saenggibu' || p === '/saenggibu/') {
-    const page = await fsp
-      .readFile(path.join(RECORD_PAGE_DIR, 'record-web.html'), 'utf8')
-      .catch(() => null)
-    if (!page) return send(res, 503, '생기부 화면을 준비하고 있어요. 잠시 뒤 다시 열어 주세요.')
-    // the built page names its files relative to itself, which the app-file route serves;
-    // the icon and the 알림·홍보 popups are the web app's own (client/)
-    const head =
-      '<base href="/__file' +
-      encodeURI(RECORD_PAGE_DIR) +
-      '/"><link rel="icon" href="/__web/icon.png"><link rel="stylesheet" href="/__web/announcements.css">'
-    const popups = '<script type="module" src="/__web/announcements.js"></script></body>'
-    const headers = { 'Content-Type': 'text/html; charset=utf-8' }
     // the AI route tells browsers apart by this signed cookie (record-ai.mjs)
+    const headers = {}
     if (!recordBrowser(req))
       headers['Set-Cookie'] =
         RECORD_COOKIE +
@@ -732,22 +741,22 @@ async function handleHttp(req, res) {
         recordCookie.issue() +
         '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' +
         (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '')
-    return send(
-      res,
-      200,
-      page.replace('<head>', '<head>' + head).replace('</body>', popups),
-      headers,
-    )
+    return sendLightPage(res, 'record-web.html', '생기부', headers)
   }
   if (p === '/__web/record-ai') return answerRecordAi(req, res)
-  // /ttoksign is the same app, opened straight on 똑딱업무 › 똑딱서명 (edition.ts webAddressFeature)
+  // /ttoksign is the light 똑딱서명 page: PDF and Hangul documents are opened, signed and saved
+  // in the browser, and no document comes to this server. WEB_SIGN_LIGHT=0 puts the address
+  // back on the whole app, opened on 똑딱업무 › 똑딱서명 (edition.ts webAddressFeature).
+  const signLight = process.env.WEB_SIGN_LIGHT !== '0'
+  if (signLight && (p === '/ttoksign' || p === '/ttoksign/')) {
+    return sendLightPage(res, 'sign-web.html', '똑딱서명', {})
+  }
   if (
     p === '/' ||
     p === '/index.html' ||
     p === '/app' ||
     p === '/app/' ||
-    p === '/ttoksign' ||
-    p === '/ttoksign/'
+    (!signLight && (p === '/ttoksign' || p === '/ttoksign/'))
   ) {
     // an address blocked for opening too many work spaces is told so at the door
     if (guard.bannedUntil(clientIp(req))) {
