@@ -1042,6 +1042,15 @@ button.sf-card:hover .sf-card-go svg {
   color: var(--sf-accent);
   font-weight: 600;
 }
+.sf-ext-guide-install-alert {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--sf-warn-soft);
+  color: var(--sf-danger);
+  font-weight: 600;
+}
 .sf-ext-guide-video {
   display: flex;
   flex-wrap: wrap;

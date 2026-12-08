@@ -36,6 +36,11 @@ export function ExtensionSendGuide({ target }: { target: 'neis' | 'edufine' }): 
             사용법 동영상
           </a>
           에 있어요. 영상을 보며 따라 설치해 주세요.
+          <span className="sf-ext-guide-install-alert" data-testid="ext-guide-install-alert">
+            설치할 때 꼭 지켜 주세요. ① 크롬 주소창에 <b>chrome://extensions</b>를 열고 오른쪽 위{' '}
+            <b>개발자 모드</b>를 켜요. ② 받은 <b>ZIP 파일은 압축을 풀지 말고 그대로</b> 그 화면에
+            끌어다 놓아요.
+          </span>
         </li>
         <li>
           <b>보내기</b>: 크롬 오른쪽 위의 똑딱작업실 확장 아이콘을 누르고 {sendButton}를 눌러요.
