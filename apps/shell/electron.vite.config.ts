@@ -126,6 +126,8 @@ export default defineConfig({
           'quick-look': resolve(__dirname, 'src/renderer/quick-look.html'),
           // the web edition's light 생기부 page at /saenggibu (web/runtime/gateway.mjs)
           'record-web': resolve(__dirname, 'src/renderer/record-web.html'),
+          // the web edition's light 품의서 생성 page at /ttokpumui (web/runtime/gateway.mjs)
+          'pumui-web': resolve(__dirname, 'src/renderer/pumui-web.html'),
           // the web edition's light 똑딱서명 page at /ttoksign (web/runtime/gateway.mjs)
           'sign-web': resolve(__dirname, 'src/renderer/sign-web.html'),
         },

@@ -9,7 +9,7 @@ import { FeatureVideoButton, RECORD_VIDEO } from './sign/sign-video'
  */
 export function ExtensionSendGuide({ target }: { target: 'neis' | 'edufine' }): ReactElement {
   const place = target === 'neis' ? '나이스' : 'K-에듀파인'
-  const sendButton = target === 'neis' ? '[나이스로 보내기]' : '[K-에듀파인으로 보내기]'
+  const sendButton = target === 'neis' ? '[나이스로 보내기]' : 'K-에듀파인 품의서 옆 [보내기]'
   const lastStep =
     target === 'neis'
       ? '나이스 입력 화면까지 이동해 글을 채워요. 내용을 확인한 뒤 [저장]은 직접 눌러 주세요.'

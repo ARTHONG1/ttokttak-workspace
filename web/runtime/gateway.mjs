@@ -19,6 +19,7 @@ import {
   createRecordAiLimiter,
   createRecordCookie,
   generateRecordText,
+  parsePumuiAiRequest,
   parseRecordAiRequest,
 } from './record-ai.mjs'
 import zlib from 'node:zlib'
@@ -587,12 +588,26 @@ function recordBrowser(req) {
 const RECORD_AI_TIMEOUT_MS = 90_000
 /** the page sends an instruction and a text of at most MAX_TEXT characters each (record-ai.mjs) */
 const RECORD_AI_BODY_LIMIT = 256 * 1024
+/** the light 품의서 page may also send one cart screenshot (≤ 5 MB raw ≈ 6.7 MB base64) */
+const PUMUI_AI_BODY_LIMIT = 8 * 1024 * 1024
+
+function ensureRecordCookieHeader(req) {
+  const headers = {}
+  if (!recordBrowser(req))
+    headers['Set-Cookie'] =
+      RECORD_COOKIE +
+      '=' +
+      recordCookie.issue() +
+      '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' +
+      (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '')
+  return headers
+}
 
 /**
- * A light page (the shell's record-web.html for /saenggibu, sign-web.html for /ttoksign): a
- * plain page of the built renderer with no work space behind it. The built page names its
- * files relative to itself, which the app-file route serves; the icon and the 알림·홍보 popups
- * are the web app's own (client/).
+ * A light page (record-web.html for /saenggibu, pumui-web.html for /ttokpumui, sign-web.html
+ * for /ttoksign): a plain page of the built renderer with no work space behind it. The built
+ * page names its files relative to itself, which the app-file route serves; the icon and the
+ * 알림·홍보 popups are the web app's own (client/).
  */
 async function sendLightPage(res, file, title, headers) {
   const page = await fsp.readFile(path.join(RECORD_PAGE_DIR, file), 'utf8').catch(() => null)
@@ -609,11 +624,11 @@ async function sendLightPage(res, file, title, headers) {
 }
 
 /**
- * POST /__web/record-ai from the light 생기부 page: { system, text, maxTokens } → { text }.
+ * POST /__web/record-ai (light 생기부) and POST /__web/pumui-ai (light 똑딱품의).
  * Only this site's own page in a person's browser may ask; the limits and the models are
  * record-ai.mjs's and vertex-auth.cjs's, whatever the request says.
  */
-async function answerRecordAi(req, res) {
+async function answerLightAi(req, res, { tag, screenName, bodyLimit, parse }) {
   const json = (status, body, headers = {}) =>
     send(res, status, JSON.stringify(body), {
       'Content-Type': 'application/json; charset=utf-8',
@@ -622,11 +637,11 @@ async function answerRecordAi(req, res) {
   if (req.method !== 'POST') return json(405, { error: '요청을 읽지 못했어요.' })
   const fetchSite = req.headers['sec-fetch-site']
   if (!sameOrigin(req) || (fetchSite && fetchSite !== 'same-origin') || isAutomated(req))
-    return json(403, { error: '똑딱작업실 생기부 화면에서만 쓸 수 있어요.' })
+    return json(403, { error: '똑딱작업실 ' + screenName + ' 화면에서만 쓸 수 있어요.' })
   let parsed
   try {
-    const body = await readBody(req, RECORD_AI_BODY_LIMIT)
-    parsed = parseRecordAiRequest(JSON.parse(body.toString('utf8')))
+    const body = await readBody(req, bodyLimit)
+    parsed = parse(JSON.parse(body.toString('utf8')))
   } catch {
     parsed = { ok: false, error: '보낼 내용이 너무 길거나 읽을 수 없어요.' }
   }
@@ -649,6 +664,7 @@ async function answerRecordAi(req, res) {
     const text = await generateRecordText(parsed.request, {
       fetch: globalThis.fetch,
       token: vertexTiers.accessToken,
+      onUnauthorized: vertexTiers.clearAccessToken,
       baseUrl: vertexTiers.vertexBaseUrl(),
       chain: vertexTiers.basicModelChain,
       onRefused: vertexTiers.noteRefused,
@@ -658,7 +674,7 @@ async function answerRecordAi(req, res) {
   } catch (err) {
     if (res.destroyed) return
     if (controller.signal.aborted) return json(504, { error: 'timeout' })
-    console.warn('[record-ai] ' + (err && err.status ? 'AI HTTP ' + err.status : String(err)))
+    console.warn('[' + tag + '] ' + (err && err.status ? 'AI HTTP ' + err.status : String(err)))
     // every model busy is the AI's capacity (503); anything else is an AI error (502)
     return err && err.status === 503
       ? json(503, { error: 'overloaded' }, { 'Retry-After': '10' })
@@ -667,6 +683,24 @@ async function answerRecordAi(req, res) {
     clearTimeout(timer)
     turn.release()
   }
+}
+
+function answerRecordAi(req, res) {
+  return answerLightAi(req, res, {
+    tag: 'record-ai',
+    screenName: '생기부',
+    bodyLimit: RECORD_AI_BODY_LIMIT,
+    parse: parseRecordAiRequest,
+  })
+}
+
+function answerPumuiAi(req, res) {
+  return answerLightAi(req, res, {
+    tag: 'pumui-ai',
+    screenName: '품의서 생성',
+    bodyLimit: PUMUI_AI_BODY_LIMIT,
+    parse: parsePumuiAiRequest,
+  })
 }
 
 async function handleHttp(req, res) {
@@ -733,17 +767,18 @@ async function handleHttp(req, res) {
   // only to this address.
   if (p === '/saenggibu' || p === '/saenggibu/') {
     // the AI route tells browsers apart by this signed cookie (record-ai.mjs)
-    const headers = {}
-    if (!recordBrowser(req))
-      headers['Set-Cookie'] =
-        RECORD_COOKIE +
-        '=' +
-        recordCookie.issue() +
-        '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' +
-        (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '')
-    return sendLightPage(res, 'record-web.html', '생기부', headers)
+    return sendLightPage(res, 'record-web.html', '생기부', ensureRecordCookieHeader(req))
   }
   if (p === '/__web/record-ai') return answerRecordAi(req, res)
+  // /ttokpumui is the light 품의서 생성 page: reads Excel/CSV/PDF/Hangul files in the browser and
+  // asks the AI at /__web/pumui-ai with no work space behind it. Never moved to the overflow
+  // servers so the 똑딱작업실 extension keeps talking to this address. WEB_PUMUI_LIGHT=0 puts it
+  // back on the whole app, opened on 똑딱업무 › 품의서 생성 (edition.ts webAddressFeature).
+  const pumuiLight = process.env.WEB_PUMUI_LIGHT !== '0'
+  if (pumuiLight && (p === '/ttokpumui' || p === '/ttokpumui/')) {
+    return sendLightPage(res, 'pumui-web.html', '똑딱품의', ensureRecordCookieHeader(req))
+  }
+  if (p === '/__web/pumui-ai') return answerPumuiAi(req, res)
   // /ttoksign is the light 똑딱서명 page: PDF and Hangul documents are opened, signed and saved
   // in the browser, and no document comes to this server. WEB_SIGN_LIGHT=0 puts the address
   // back on the whole app, opened on 똑딱업무 › 똑딱서명 (edition.ts webAddressFeature).
@@ -756,6 +791,7 @@ async function handleHttp(req, res) {
     p === '/index.html' ||
     p === '/app' ||
     p === '/app/' ||
+    (!pumuiLight && (p === '/ttokpumui' || p === '/ttokpumui/')) ||
     (!signLight && (p === '/ttoksign' || p === '/ttoksign/'))
   ) {
     // an address blocked for opening too many work spaces is told so at the door

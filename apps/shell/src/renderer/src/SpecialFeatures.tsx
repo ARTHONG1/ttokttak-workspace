@@ -12,7 +12,7 @@ import { extractGrammar } from './pumui/grammar'
 import { flagText, flagTexts, STATUS_TEXT } from './pumui/messages'
 import { prepareCart } from './pumui/normalize'
 import type { EstimateRow, PumuiFlag, PumuiStatus } from './pumui/types'
-import { SHIPPING } from './pumui/policy'
+import { canonicalUnit, SHIPPING } from './pumui/policy'
 import { check } from './pumui/verifier'
 import {
   Back,
@@ -136,17 +136,23 @@ const isStoredRow = (value: unknown): value is EstimateRow => {
 
 /**
  * Which way 품의서 생성 reads a cart: 'legacy' asks PARSE_SYSTEM for finished rows; 'v3' asks
- * PUMUI_EXTRACT_SYSTEM for the written values and computes the rows (pumui/compute.ts). A
- * hidden switch (Option+Shift+V) picks it for the other AIs; the built-in 똑딱AI always reads
- * the v3 way, the only way its 품의 adapter (5세대, final200-v1) was trained.
+ * PUMUI_EXTRACT_SYSTEM for the written values and computes the rows (pumui/compute.ts). The web
+ * edition defaults to 'v3' so arithmetic and unit canonicalization run deterministically in app
+ * code; a hidden switch (Option+Shift+V) still toggles between modes; the built-in 똑딱AI always
+ * reads the v3 way, the only way its 품의 adapter (5세대, final200-v1) was trained.
  */
 const EXTRACT_MODE_KEY = 'pumui_extract_mode'
+const WEB_DRAFT_KEY = 'procurement_web_draft_v1'
+/** web: minimum wait between 품의서 생성 clicks so accidental double taps do not double-bill */
+const WEB_GENERATE_WAIT_MS = 5_000
 type ExtractMode = 'legacy' | 'v3'
-const readExtractMode = (): ExtractMode => {
+const readExtractMode = (fallback: ExtractMode): ExtractMode => {
   try {
-    return localStorage.getItem(EXTRACT_MODE_KEY) === 'v3' ? 'v3' : 'legacy'
+    const stored = localStorage.getItem(EXTRACT_MODE_KEY)
+    if (stored === 'v3' || stored === 'legacy') return stored
+    return fallback
   } catch {
-    return 'legacy'
+    return fallback
   }
 }
 
@@ -286,12 +292,16 @@ function parseRows(reply: string): EstimateRow[] {
   const rows = items
     .map((raw): EstimateRow => {
       const item = (raw ?? {}) as Record<string, unknown>
-      const quantity = toNumber(item.quantity) || 1
-      const unitPrice = toNumber(item.unitPrice)
+      const description = String(item.description ?? '').trim()
+      const rawSpec = String(item.specification ?? '').trim()
+      const specification = description === SHIPPING && rawSpec === '-' ? '' : rawSpec
+      const quantity = Math.max(1, Math.round(toNumber(item.quantity) || 1))
+      const unitPrice = Math.max(0, Math.round(toNumber(item.unitPrice)))
+      const unit = description === SHIPPING ? '식' : canonicalUnit(String(item.unit ?? ''))
       return {
-        description: String(item.description ?? '').trim(),
-        specification: String(item.specification ?? '').trim(),
-        unit: String(item.unit ?? '').trim() || '개',
+        description,
+        specification,
+        unit,
         quantity,
         unitPrice,
         amount: quantity * unitPrice,
@@ -420,9 +430,43 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
   )
 }
 
-function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
-  const [title, setTitle] = useState('')
-  const [cart, setCart] = useState('')
+export function ProposalGenerator({
+  onBack,
+  backLabel = '똑딱업무',
+  showAiPicker = !isWebEdition(),
+  defaultExtractMode = isWebEdition() ? 'v3' : 'legacy',
+}: {
+  onBack: () => void
+  /** the light 품의서 page (/ttokpumui) goes back to the whole app instead */
+  backLabel?: string
+  /** the web edition uses the server's fixed model, so it hides the AI picker */
+  showAiPicker?: boolean
+  /** initial extraction mode when no hidden Option+Shift+V override is stored */
+  defaultExtractMode?: ExtractMode
+}): ReactElement {
+  const initialDraft = useMemo((): StoredWork | null => {
+    if (!isWebEdition()) return null
+    try {
+      const raw = sessionStorage.getItem(WEB_DRAFT_KEY)
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      if (!parsed || typeof parsed !== 'object') return null
+      return {
+        title: typeof parsed.title === 'string' ? parsed.title : '',
+        shoppingCartText:
+          typeof parsed.shoppingCartText === 'string' ? parsed.shoppingCartText : '',
+        estimateData: Array.isArray(parsed.estimateData)
+          ? parsed.estimateData.filter(isStoredRow)
+          : [],
+        generatedArticle:
+          typeof parsed.generatedArticle === 'string' ? parsed.generatedArticle : null,
+      }
+    } catch {
+      return null
+    }
+  }, [])
+  const [title, setTitle] = useState(() => initialDraft?.title ?? '')
+  const [cart, setCart] = useState(() => initialDraft?.shoppingCartText ?? '')
   const [errors, setErrors] = useState<{ title?: string; cart?: string }>({})
   const [busy, setBusy] = useState(false)
   const [reading, setReading] = useState<CartFileKind | null>(null)
@@ -444,15 +488,43 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
       off?.()
     }
   }, [])
-  const [article, setArticle] = useState<string | null>(null)
-  const [rows, setRows] = useState<EstimateRow[]>([])
+  const [article, setArticle] = useState<string | null>(
+    () => initialDraft?.generatedArticle ?? null,
+  )
+  const [rows, setRows] = useState<EstimateRow[]>(() => initialDraft?.estimateData ?? [])
   // the text the AI read (tidied, without recommendation areas); the rows are checked against it
-  const [checkSource, setCheckSource] = useState<string | null>(null)
+  const [checkSource, setCheckSource] = useState<string | null>(() =>
+    initialDraft && initialDraft.estimateData.length > 0
+      ? prepareCart(initialDraft.shoppingCartText).text
+      : null,
+  )
   const [cropped, setCropped] = useState(0)
-  const [mode, setMode] = useState<ExtractMode>(readExtractMode)
+  const [mode, setMode] = useState<ExtractMode>(() => readExtractMode(defaultExtractMode))
   const [confirmSend, setConfirmSend] = useState(false)
   // the v3 computation's flags live on the row objects: an edited row is a new object and drops them
   const computed = useRef(new WeakMap<EstimateRow, string[]>())
+  // revision approved by [그래도 보내기]: lets the extension's [웹앱에서 가져오기] read it too
+  const approvedRevision = useRef(-1)
+  const [approvedVersion, setApprovedVersion] = useState(0)
+  const generateWaitUntil = useRef(0)
+  useEffect(() => {
+    if (!isWebEdition()) return
+    try {
+      if (!title && !cart && rows.length === 0 && article === null) {
+        sessionStorage.removeItem(WEB_DRAFT_KEY)
+        return
+      }
+      const draft: StoredWork = {
+        title,
+        shoppingCartText: cart,
+        estimateData: rows,
+        generatedArticle: article,
+      }
+      sessionStorage.setItem(WEB_DRAFT_KEY, JSON.stringify(draft))
+    } catch {
+      // a full or closed sessionStorage: the page still works
+    }
+  }, [title, cart, rows, article])
   const verdict = useMemo(
     () =>
       checkSource !== null && rows.length > 0
@@ -460,11 +532,13 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
         : null,
     [checkSource, rows],
   )
-  // [웹앱에서 가져오기] in the extension takes the 품의 once it can be sent without one more yes
+  // [웹앱에서 가져오기] in the extension takes the 품의 once it can be sent without one more yes,
+  // or after the teacher explicitly confirmed [그래도 보내기] for this revision
   const offered = useRef<() => OfferedWork | null>(() => null)
   useEffect(() => {
     offered.current = () =>
-      workProblem(title, rows) || verdict?.status === 'needs_review'
+      workProblem(title, rows) ||
+      (verdict?.status === 'needs_review' && approvedRevision.current !== revision.current)
         ? null
         : {
             feature: PUMUI,
@@ -472,7 +546,7 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
               pumuiPackageFromWork({ title, estimateData: rows, generatedArticle: article }),
             ),
           }
-  }, [title, rows, article, verdict])
+  }, [title, rows, article, verdict, approvedVersion])
   useEffect(() => (isWebEdition() ? offerWork(() => offered.current()) : undefined), [])
   const rowFlags = useMemo(() => {
     const map = new Map<number, string[]>()
@@ -526,6 +600,7 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
 
   const changed = () => {
     revision.current += 1
+    approvedRevision.current = -1
     setSendNote(null)
     setConfirmSend(false)
   }
@@ -540,6 +615,10 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
     if (problem) return say(problem, true)
     // flagged amounts go to K-에듀파인 only after one more yes
     if (!confirmed && verdict?.status === 'needs_review') return setConfirmSend(true)
+    if (confirmed) {
+      approvedRevision.current = revision.current
+      setApprovedVersion((v) => v + 1)
+    }
     const pkgText = JSON.stringify(
       pumuiPackageFromWork({ title, estimateData: rows, generatedArticle: article }),
     )
@@ -652,6 +731,13 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
     if (cart.trim().length < 10) found.cart = '장바구니 내용을 10자 이상 입력해주세요.'
     setErrors(found)
     if (found.title || found.cart) return
+    if (isWebEdition()) {
+      const leftMs = generateWaitUntil.current - Date.now()
+      if (leftMs > 0) {
+        return say(Math.ceil(leftMs / 1000) + '초 뒤에 다시 생성할 수 있어요.', true)
+      }
+      generateWaitUntil.current = Date.now() + WEB_GENERATE_WAIT_MS
+    }
     const current = revision.current
     generating.current = true
     setBusy(true)
@@ -771,8 +857,8 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
   return (
     <div className="sf-page">
       <div className="sf-page-bar">
-        <Back onClick={onBack} label="똑딱업무" />
-        <SpecialAiPicker />
+        <Back onClick={onBack} label={backLabel} />
+        {showAiPicker && <SpecialAiPicker />}
       </div>
       <header className="sf-page-head">
         <span className="sf-card-icon">
@@ -781,7 +867,7 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
         <div className="sf-page-title">
           <h1>
             품의서 생성
-            {mode === 'v3' && (
+            {mode === 'v3' && defaultExtractMode !== 'v3' && (
               <span className="sf-mode-badge" data-testid="pumui-mode">
                 옮겨 적기(v3)
               </span>
@@ -954,7 +1040,7 @@ function ProposalGenerator({ onBack }: { onBack: () => void }): ReactElement {
                         void copyText(sendNote.pkgText)
                           .then(() =>
                             say(
-                              '품의를 복사했어요. 크롬 오른쪽 위의 똑딱작업실 확장 아이콘 → [복사했거나 파일로 받은 자료 넣기]에 붙여 넣어 주세요.',
+                              '품의를 복사했어요. 크롬 오른쪽 위의 똑딱작업실 확장 아이콘 → [자료 붙여넣기 · 파일 가져오기 · 관리]에 붙여 넣어 주세요.',
                             ),
                           )
                           .catch(() => say('품의를 복사하지 못했어요.', true))

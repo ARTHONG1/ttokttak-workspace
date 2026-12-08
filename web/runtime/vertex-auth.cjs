@@ -20,6 +20,10 @@ async function metadata(p, original) {
   }
 }
 
+function clearAccessToken() {
+  cached = null
+}
+
 async function token(original) {
   if (process.env.VERTEX_ACCESS_TOKEN) return process.env.VERTEX_ACCESS_TOKEN
   if (cached && cached.expiresAt - 60000 > Date.now()) return cached.token
@@ -207,11 +211,22 @@ function install() {
         'Retry-After': String(wait),
       })
     }
-    const headers = new Headers(init && init.headers)
-    headers.delete('x-goog-api-key')
-    headers.set('Authorization', 'Bearer ' + (await token(original)))
-    if (!process.env.WEB_AI_TRACE)
+    const sendOnce = async () => {
+      const headers = new Headers(init && init.headers)
+      headers.delete('x-goog-api-key')
+      headers.set('Authorization', 'Bearer ' + (await token(original)))
       return sendWithFallback(original, input, { ...(init || {}), headers }, url, model)
+    }
+    const sendWithAuthRetry = async () => {
+      const res = await sendOnce()
+      // gcloud's local cached token may expire before our 50-minute window: clear once and retry
+      if (res.status === 401 && !process.env.VERTEX_ACCESS_TOKEN) {
+        clearAccessToken()
+        return sendOnce()
+      }
+      return res
+    }
+    if (!process.env.WEB_AI_TRACE) return sendWithAuthRetry()
     // diagnostics only: model, status and timing, never request or response content
     const started = Date.now()
     const at = () => new Date().toISOString().slice(11, 19)
@@ -227,7 +242,7 @@ function install() {
       } catch {}
     }
     try {
-      const res = await sendWithFallback(original, input, { ...(init || {}), headers }, url, model)
+      const res = await sendWithAuthRetry()
       console.warn(
         '[vertex] ' +
           at() +
@@ -259,8 +274,9 @@ function install() {
 module.exports = {
   install,
   vertexBaseUrl,
-  // the light 생기부 page's AI route (record-ai.mjs, gateway.mjs) asks the same models
+  // the light 생기부·품의 pages' AI routes (record-ai.mjs, gateway.mjs) ask the same models
   accessToken: () => token(globalThis.fetch),
+  clearAccessToken,
   basicModelChain,
   noteRefused,
   BASIC_MODEL,

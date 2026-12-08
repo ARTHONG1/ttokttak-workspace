@@ -24,6 +24,10 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export const MAX_TEXT = 40_000
 export const MAX_TOKENS = 4000
+/** one cart screenshot at most (5 MB raw bytes ≈ 6.7 MB base64) */
+export const MAX_PUMUI_IMAGE_BASE64 = 7_000_000
+const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const BASE64_PATTERN = /^[A-Za-z0-9+/=]+$/
 
 const num = (value, fallback) => {
   const n = Number(value)
@@ -126,6 +130,28 @@ export function parseRecordAiRequest(body) {
   return { ok: true, request: { system, text, maxTokens } }
 }
 
+/**
+ * the light 품의서 page's JSON → text extraction or one cart screenshot (≤ 5 MB) to read;
+ * anything else is refused before reaching Vertex
+ */
+export function parsePumuiAiRequest(body) {
+  const base = parseRecordAiRequest(body)
+  if (!base.ok) return base
+  if (body.images === undefined) return base
+  if (!Array.isArray(body.images) || body.images.length > 1)
+    return { ok: false, error: '이미지는 한 번에 한 장만 읽을 수 있어요.' }
+  if (body.images.length === 0) return base
+  const img = body.images[0]
+  if (!img || typeof img !== 'object') return { ok: false, error: '이미지를 읽지 못했어요.' }
+  const { base64, mime } = img
+  if (typeof mime !== 'string' || !ALLOWED_IMAGE_MIMES.has(mime))
+    return { ok: false, error: '지원하지 않는 이미지 형식이에요.' }
+  if (typeof base64 !== 'string' || base64.length === 0 || base64.length > MAX_PUMUI_IMAGE_BASE64)
+    return { ok: false, error: '이미지가 너무 커요. 5MB 이하로 줄여 주세요.' }
+  if (!BASE64_PATTERN.test(base64)) return { ok: false, error: '이미지를 읽지 못했어요.' }
+  return { ok: true, request: { ...base.request, images: [{ base64, mime }] } }
+}
+
 /** Gemini 3 and later Flash models answer at 'low' thinking, as the desktop's Gemini code asks */
 const LOW_THINKING = /(^|\/)gemini-[3-9][\w.]*-flash/i
 
@@ -147,14 +173,19 @@ export class RecordAiError extends Error {
 /**
  * One model's answer: { status, text }, text only when status is 200.
  */
-async function askModel(model, { system, text, maxTokens }, authorization, deps, signal) {
+async function askModel(model, { system, text, maxTokens, images }, authorization, deps, signal) {
+  const userParts = [{ text }]
+  if (Array.isArray(images)) {
+    for (const img of images)
+      userParts.push({ inlineData: { mimeType: img.mime, data: img.base64 } })
+  }
   const res = await deps.fetch(deps.baseUrl + '/models/' + model + ':generateContent', {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json', Authorization: authorization },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text }] }],
+      contents: [{ role: 'user', parts: userParts }],
       generationConfig: {
         maxOutputTokens: maxTokens,
         ...(LOW_THINKING.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
@@ -224,9 +255,18 @@ function askModelTwiceIfSlow(model, request, authorization, deps) {
  */
 export async function generateRecordText(request, deps) {
   const models = deps.chain()
-  const authorization = 'Bearer ' + (await deps.token())
-  for (const model of models) {
+  let authorization = 'Bearer ' + (await deps.token())
+  let retriedAuth = false
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]
     const result = await askModelTwiceIfSlow(model, request, authorization, deps)
+    if (result.status === 401 && !retriedAuth && deps.onUnauthorized) {
+      retriedAuth = true
+      deps.onUnauthorized()
+      authorization = 'Bearer ' + (await deps.token())
+      i -= 1
+      continue
+    }
     if (result.status === 429) deps.onRefused?.(model)
     if (result.status === 429 || result.status === 503) continue
     if (result.status !== 200) throw new RecordAiError(result.status, 'AI HTTP ' + result.status)

@@ -351,7 +351,22 @@
   function openDialog(options) {
     var props = options.properties || []
     var dir = props.indexOf('openDirectory') >= 0
-    var picker = window.showOpenFilePicker && !dir
+    // Cross-origin embeds (e.g. classddok.com iframe) always forbid showOpenFilePicker, and
+    // network latency can expire transient user activation: fall back to <input type="file">.
+    var inIframe = false
+    try {
+      inIframe = window.top !== window.self
+    } catch (e) {
+      inIframe = true
+    }
+    var pickAsFiles = function () {
+      return pickFiles(options).then(function (files) {
+        return files.map(function (f) {
+          return { file: f, handle: null }
+        })
+      })
+    }
+    var picker = window.showOpenFilePicker && !dir && !inIframe
     var chosen = picker
       ? window
           .showOpenFilePicker({
@@ -367,14 +382,11 @@
               }),
             )
           })
-          .catch(function () {
-            return []
+          .catch(function (err) {
+            if (err && err.name === 'AbortError') return []
+            return pickAsFiles()
           })
-      : pickFiles(options).then(function (files) {
-          return files.map(function (f) {
-            return { file: f, handle: null }
-          })
-        })
+      : pickAsFiles()
     return chosen.then(function (list) {
       if (!list.length) return { paths: [] }
       var base = uploadRoot + '/' + uploadFolder()
