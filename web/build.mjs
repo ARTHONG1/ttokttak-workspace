@@ -65,10 +65,10 @@ await copy('vendor/rhwp-core', (src) => !src.includes('/patches'))
 for (const f of ['Cargo.toml', 'Cargo.lock', 'src'])
   await copy('apps/sheets/native/xlsx-engine/' + f)
 await copy('web/runtime')
-// the extension download on the intro page: the 0.13.9 ZIP as the user built it (web/extension).
+// the extension download on the intro page: the 0.13.10 ZIP as the user built it (web/extension).
 // web/scripts/edufine-extension-zip.mjs still builds a ZIP from packages/ttokttak-extension.
 await cp(
-  join(WEB, 'extension', 'ttokttak-extension-0.13.9.zip'),
+  join(WEB, 'extension', 'ttokttak-extension-0.13.10.zip'),
   join(APP, 'web', 'runtime', 'client', 'edufine', 'extension.zip'),
 )
 
