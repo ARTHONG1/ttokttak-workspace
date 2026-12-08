@@ -1,7 +1,7 @@
 /**
- * 똑딱생기부 무확장 나이스 전송 드라이버 (0.13.5 이식 엔진).
+ * 똑딱생기부 무확장 나이스 전송 드라이버 (0.13.9 이식 엔진).
  * - 평소 Chrome/Edge 원격 디버깅 우선 연결, 미설정 시 순정 Chrome/Edge 전용 프로필 CDP 연결
- * - 업무포털 PIN 잠금 로그인·나이스 자동 열기·메뉴/과목/조회 이동·eXBuilder6 입력·Byte 검증
+ * - 업무포털 PIN 잠금 로그인·나이스 자동 열기·메뉴/과목/조회 이동·확인 대기 없는 즉시 첫 줄 입력·eXBuilder6 입력·Byte 검증
  * - SAENGGIBU_NEIS_ENGINE=legacy 환경변수로 기존 PlaywrightNeisDriver로 즉시 롤백 가능
  */
 import {
@@ -136,8 +136,8 @@ async function defaultLaunch0135(
 }
 
 /**
- * 0.13.5 전용 요청 진입점:
- * 빈 이름·동명이인도 0.13.5의 [첫 줄부터 입력](orderGrid) 흐름으로 넘기되,
+ * 0.13.9 전용 요청 진입점:
+ * 빈 이름·동명이인도 0.13.9의 표 첫 줄 순차 입력 흐름으로 바로 넘기되,
  * 패키지 구조·글 유무·모드별 바이트 제한(validateDirectRecords)은 엄격히 검사한다.
  */
 export async function neis0135Request(
@@ -520,5 +520,8 @@ export function createSaenggibuNeisDriver(
     store,
   })
 }
+
+export const Neis0139Driver = Neis0135Driver
+export const neis0139Request = neis0135Request
 
 export type { DriverResult }

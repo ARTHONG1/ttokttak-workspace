@@ -13,7 +13,7 @@ import {
 import { buildRecordPackage, type RecordPackage } from '../src/shared/record-package'
 
 /**
- * 0.13.5 무확장 나이스 전송 엔진 실제 Chromium 통합 테스트.
+ * 0.13.9 무확장 나이스 전송 엔진 실제 Chromium 통합 테스트.
  * 모든 요청은 Playwright context.route()로 로컬 HTML을 응답하며 실제 학교/교육청 서버에 접속하지 않는다.
  */
 
@@ -290,7 +290,7 @@ function makeDriver(
   return { driver, store }
 }
 
-describe.skipIf(!browserPath)('0.13.5 무확장 나이스 전송 실제 Chromium 통합 시험', () => {
+describe.skipIf(!browserPath)('0.13.9 무확장 나이스 전송 실제 Chromium 통합 시험', () => {
   it('메뉴 정규화·hover 메뉴·탭 선택·execCommand(insertText) 전용 그리드·Byte 검증을 통과한다', async () => {
     const html = `<!doctype html><html lang="ko"><meta charset="utf-8"><body>
       <nav id="menu" style="display:flex;gap:8px;margin-bottom:12px;">
@@ -376,6 +376,7 @@ describe.skipIf(!browserPath)('0.13.5 무확장 나이스 전송 실제 Chromium
     // 진단 로그에 학생 이름이나 기록 본문이 절대 포함되지 않아야 한다
     const diag = driver.getLastDiagnostic()
     expect(diag?.ok).toBe(true)
+    expect(diag?.engine).toBe('0.13.9-direct')
     const diagJson = JSON.stringify(diag)
     expect(diagJson).not.toContain('김하늘')
     expect(diagJson).not.toContain('이바다')
@@ -538,7 +539,7 @@ describe.skipIf(!browserPath)('0.13.5 무확장 나이스 전송 실제 Chromium
     expect(rows2[1].text).toBe('밝고 성실하게 생활함.')
   })
 
-  it('빈 이름 목록은 Shadow DOM [첫 줄부터 입력] 확인 버튼 클릭 후 가상 스크롤을 따라 입력한다', async () => {
+  it('빈 이름 목록은 확인 대기 없이 표 첫 줄부터 가상 스크롤을 따라 즉시 자동 입력한다', async () => {
     const html = `<!doctype html><html lang="ko"><meta charset="utf-8"><body>
       <div id="grid-host"></div>
       <script>${neisGridScript({
@@ -554,8 +555,8 @@ describe.skipIf(!browserPath)('0.13.5 무확장 나이스 전송 실제 Chromium
     await page.goto('https://ice.neis.go.kr/')
     const { driver } = makeDriver(ctx, makeTempDir(), { autoConfirm: false })
 
-    const payload = JSON.stringify(
-      buildRecordPackage({
+    const payload = JSON.stringify({
+      ...buildRecordPackage({
         mode: 'behavior',
         title: '행발',
         students: [
@@ -564,25 +565,15 @@ describe.skipIf(!browserPath)('0.13.5 무확장 나이스 전송 실제 Chromium
           { name: '', text: '세 번째 학생 기록.' },
         ],
       }),
-    )
-
-    const sendPromise = neis0135Request(payload, driver)
-
-    // Shadow DOM 확인 패널의 [첫 줄부터 입력] 버튼이 뜰 때까지 기다렸다가 직접 클릭한다.
-    await page.waitForFunction(() => {
-      const host = document.getElementById('ttokttak-saenggibu-panel-host')
-      const btns = Array.from(host?.shadowRoot?.querySelectorAll('button') ?? [])
-      return btns.some((b) => (b.textContent || '').includes('첫 줄부터 입력'))
-    })
-    await page.evaluate(() => {
-      const host = document.getElementById('ttokttak-saenggibu-panel-host')
-      const btn = Array.from(host?.shadowRoot?.querySelectorAll('button') ?? []).find((b) =>
-        (b.textContent || '').includes('첫 줄부터 입력'),
-      )
-      btn?.click()
+      // 0.13.9: name이 없거나 null인 학생 항목도 허용한다
+      students: [
+        { text: '첫 번째 학생 기록.' },
+        { name: null, text: '두 번째 학생 기록.' },
+        { name: '', text: '세 번째 학생 기록.' },
+      ],
     })
 
-    const res = await sendPromise
+    const res = await neis0135Request(payload, driver)
     expect(res, JSON.stringify({ res, diag: driver.getLastDiagnostic() })).toMatchObject({
       ok: true,
       written: 3,
@@ -760,13 +751,17 @@ describe.skipIf(!browserPath)('0.13.5 무확장 나이스 전송 실제 Chromium
     if (!res.ok) expect(res.message).toContain('누가기록')
   })
 
-  it('확인 패널의 × 닫기 버튼을 눌러도 멈추지 않고 즉시 취소되며 재전송이 가능하다', async () => {
+  it('입력 진행 중 패널의 × 닫기 버튼을 눌러도 멈추지 않고 즉시 취소되며 재전송이 가능하다', async () => {
     const html = `<!doctype html><html lang="ko"><meta charset="utf-8"><body>
       <div id="grid-host"></div>
       <script>${neisGridScript({
         heading: '행동특성및종합의견',
-        rows: [{ name: '김하늘' }],
-        initialSelected: 0,
+        rows: [
+          { name: '김하늘' },
+          { name: '이바다' },
+          { name: '박솔' },
+          { name: '정다온' },
+        ],
       })}</script>
       <script>window.renderFakeGrid(document.getElementById('grid-host'));</script>
     </body></html>`
@@ -774,20 +769,24 @@ describe.skipIf(!browserPath)('0.13.5 무확장 나이스 전송 실제 Chromium
     const ctx = await makeContext({ 'https://ice.neis.go.kr/': html })
     const page = await ctx.newPage()
     await page.goto('https://ice.neis.go.kr/')
-    const { driver } = makeDriver(ctx, makeTempDir(), { autoConfirm: false })
+    const { driver } = makeDriver(ctx, makeTempDir())
 
     const pkg = buildRecordPackage({
       mode: 'behavior',
       title: '행발',
-      students: [{ name: '김하늘', text: '닫기 회귀 테스트.' }],
+      students: [
+        { name: '김하늘', text: '닫기 회귀 테스트 1.' },
+        { name: '이바다', text: '닫기 회귀 테스트 2.' },
+        { name: '박솔', text: '닫기 회귀 테스트 3.' },
+        { name: '정다온', text: '닫기 회귀 테스트 4.' },
+      ],
     })
 
     const stages: string[] = []
     const firstRun = driver.send(pkg, { onStage: (s) => stages.push(s) })
     await page.waitForFunction(() => {
       const host = document.getElementById('ttokttak-saenggibu-panel-host')
-      const btns = Array.from(host?.shadowRoot?.querySelectorAll('button') ?? [])
-      return btns.some((b) => (b.textContent || '').includes('입력 시작'))
+      return Boolean(host?.shadowRoot?.querySelector('button[data-ttok-action="stop"]'))
     })
     await page.evaluate(() => {
       const host = document.getElementById('ttokttak-saenggibu-panel-host')
@@ -797,21 +796,181 @@ describe.skipIf(!browserPath)('0.13.5 무확장 나이스 전송 실제 Chromium
     expect(firstRes.ok).toBe(false)
     expect(stages).toContain('cancelled')
 
-    // × 취소 직후 driver.busy가 해제되어 즉시 재전송 가능해야 한다
-    const secondRun = driver.send(pkg)
-    await page.waitForFunction(() => {
-      const host = document.getElementById('ttokttak-saenggibu-panel-host')
-      const btns = Array.from(host?.shadowRoot?.querySelectorAll('button') ?? [])
-      return btns.some((b) => (b.textContent || '').includes('입력 시작'))
+    // × 취소 직후 driver.busy가 해제되어 즉시 재전송 가능해야 한다 (이미 입력된 줄은 그대로 유지하고 나머지 완료)
+    const secondRun = await driver.send(pkg)
+    expect(secondRun.ok).toBe(true)
+    const rows = await page.evaluate(() => (window as any).__fakeNeisState.rows)
+    expect(rows.map((r: { text: string }) => r.text)).toEqual([
+      '닫기 회귀 테스트 1.',
+      '닫기 회귀 테스트 2.',
+      '닫기 회귀 테스트 3.',
+      '닫기 회귀 테스트 4.',
+    ])
+  })
+
+  it('0.13.9: 0x0 템플릿 행 무시·aria-label 셀 매칭·행 인덱스 없는 리드로우 표·기존 확장 패널 정리를 통과한다', async () => {
+    const html = `<!doctype html><html lang="ko"><meta charset="utf-8"><body>
+      <div id="grid-host"></div>
+      <script>
+        // 이전 확장 패널 공존 상황 모사
+        const oldHost = document.createElement('div');
+        oldHost.id = 'ttok-edufine-host';
+        const oldShadow = oldHost.attachShadow({ mode: 'open' });
+        const oldPanel = document.createElement('div');
+        oldPanel.className = 'panel';
+        oldPanel.setAttribute('aria-label', '똑딱작업실');
+        oldShadow.appendChild(oldPanel);
+        document.documentElement.appendChild(oldHost);
+
+        function neisBytes(str) {
+          let total = 0;
+          for (const ch of String(str || '')) total += ch.charCodeAt(0) > 0x7f ? 3 : 1;
+          return total;
+        }
+        const rowsData = [
+          { name: '김하늘', text: '' },
+          { name: '이바다', text: '' },
+        ];
+        let selectedIdx = -1;
+        let nameClicks = 0;
+        window.__redrawState = { rowsData, get nameClicks() { return nameClicks; } };
+
+        const host = document.getElementById('grid-host');
+        const grid = document.createElement('div');
+        grid.className = 'cl-grid';
+        grid.style.cssText = 'border:1px solid #cbd5e1;width:720px;';
+
+        const header = document.createElement('div');
+        header.className = 'cl-grid-header';
+        header.style.cssText = 'display:grid;grid-template-columns:120px 480px 120px;';
+        // aria-colindex 없이 헤더와 aria-label만 제공
+        ['성명', '행동특성및종합의견', 'Byte'].forEach((label) => {
+          const h = document.createElement('div');
+          h.className = 'cl-grid-cell';
+          h.textContent = label;
+          header.appendChild(h);
+        });
+        grid.appendChild(header);
+
+        const body = document.createElement('div');
+        body.className = 'cl-grid-detail';
+        grid.appendChild(body);
+        host.appendChild(grid);
+
+        function redraw(editingIdx) {
+          body.innerHTML = '';
+          // 1) 0x0 레이아웃 템플릿 행 (무시되어야 함)
+          const tpl = document.createElement('div');
+          tpl.className = 'cl-grid-row';
+          tpl.style.cssText = 'width:0;height:0;overflow:hidden;';
+          const tplCell = document.createElement('div');
+          tplCell.setAttribute('role', 'gridcell');
+          tplCell.textContent = '템플릿';
+          tpl.appendChild(tplCell);
+          body.appendChild(tpl);
+
+          // 2) aria-hidden 행 (무시되어야 함)
+          const hiddenWrap = document.createElement('div');
+          hiddenWrap.setAttribute('aria-hidden', 'true');
+          const hRow = document.createElement('div');
+          hRow.className = 'cl-grid-row';
+          hRow.style.cssText = 'display:grid;grid-template-columns:120px 480px 120px;min-height:44px;';
+          const hc = document.createElement('div');
+          hc.setAttribute('role', 'gridcell');
+          hc.textContent = '숨김행';
+          hRow.appendChild(hc);
+          hiddenWrap.appendChild(hRow);
+          body.appendChild(hiddenWrap);
+
+          // 3) 실제 학생 행 (aria-rowindex / data-rowindex 의도적으로 미부여 → top: 오프셋 추적 검증)
+          rowsData.forEach((item, idx) => {
+            const row = document.createElement('div');
+            row.className = 'cl-grid-row' + (selectedIdx === idx ? ' cl-selected' : '');
+            row.style.cssText = 'display:grid;grid-template-columns:120px 480px 120px;min-height:44px;';
+
+            const nameCell = document.createElement('div');
+            nameCell.setAttribute('role', 'gridcell');
+            nameCell.setAttribute('aria-label', (idx + 1) + '행 성명 ' + item.name);
+            const nameSpan = document.createElement('span');
+            nameSpan.style.display = 'inline-block';
+            nameSpan.textContent = item.name;
+            nameCell.appendChild(nameSpan);
+            nameCell.addEventListener('click', () => {
+              nameClicks++;
+              selectedIdx = idx;
+              // 성명 셀 클릭 시 행 DOM 전체 리드로우 발생 모사
+              redraw(-1);
+            });
+
+            const textCell = document.createElement('div');
+            textCell.setAttribute('role', 'gridcell');
+            textCell.setAttribute('aria-label', (idx + 1) + '행 마지막 열 행동특성 및 종합의견');
+            textCell.tabIndex = -1;
+
+            const byteCell = document.createElement('div');
+            byteCell.setAttribute('role', 'gridcell');
+            byteCell.textContent = neisBytes(item.text) + ' Byte';
+
+            if (editingIdx === idx) {
+              let draft = item.text;
+              const ta = document.createElement('textarea');
+              ta.className = 'cl-text';
+              ta.style.cssText = 'width:100%;height:36px;';
+              ta.value = item.text;
+              ta.addEventListener('input', () => { draft = ta.value; });
+              ta.addEventListener('blur', () => {
+                item.text = draft;
+                // 커밋 직후에도 행 DOM 전체 리드로우 발생 → resolveCell() 검증
+                redraw(-1);
+              });
+              textCell.appendChild(ta);
+            } else {
+              textCell.textContent = item.text;
+              textCell.addEventListener('click', () => {
+                selectedIdx = idx;
+                redraw(idx);
+              });
+            }
+
+            row.append(nameCell, textCell, byteCell);
+            body.appendChild(row);
+          });
+        }
+        redraw(-1);
+      </script>
+    </body></html>`
+
+    const ctx = await makeContext({ 'https://ice.neis.go.kr/': html })
+    const page = await ctx.newPage()
+    await page.goto('https://ice.neis.go.kr/')
+    const { driver } = makeDriver(ctx, makeTempDir())
+
+    const res = await driver.send(
+      buildRecordPackage({
+        mode: 'behavior',
+        title: '행발',
+        students: [
+          { name: '김하늘', text: '리드로우 환경 첫 번째 학생 기록.' },
+          { name: '이바다', text: '리드로우 환경 두 번째 학생 기록.' },
+        ],
+      }),
+    )
+    expect(res, JSON.stringify({ res, diag: driver.getLastDiagnostic() })).toMatchObject({
+      ok: true,
+      written: 2,
+      next: 2,
     })
-    await page.evaluate(() => {
-      const host = document.getElementById('ttokttak-saenggibu-panel-host')
-      const btn = Array.from(host?.shadowRoot?.querySelectorAll('button') ?? []).find((b) =>
-        (b.textContent || '').includes('입력 시작'),
-      )
-      btn?.click()
-    })
-    expect(await secondRun).toMatchObject({ ok: true, written: 1, next: 1 })
+    const result = await page.evaluate(() => ({
+      rows: (window as any).__redrawState.rowsData,
+      nameClicks: (window as any).__redrawState.nameClicks,
+      oldPanelLeft: Boolean(document.getElementById('ttok-edufine-host')),
+    }))
+    expect(result.nameClicks).toBeGreaterThanOrEqual(2)
+    expect(result.oldPanelLeft).toBe(false)
+    expect(result.rows.map((r: { text: string }) => r.text)).toEqual([
+      '리드로우 환경 첫 번째 학생 기록.',
+      '리드로우 환경 두 번째 학생 기록.',
+    ])
   })
 
   it('정렬 화살표가 헤더 글자 뒤에 붙어 있어도(행동특성및종합의견 ▲) 입력 칸을 정확히 찾는다', async () => {

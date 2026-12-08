@@ -1,12 +1,12 @@
 /**
- * 0.13.5 크롬 확장(background.js journeys + navigateNeis)의 무확장 Playwright 오케스트레이터.
+ * 0.13.9 크롬 확장(background.js journeys + navigateNeis)의 무확장 Playwright 오케스트레이터.
  *
  * 흐름:
  * 1) 교육청 결정 (열린 포털/나이스 탭 → 저장된 교육청 → 마지막 교육청 → 미설정 시 17개 교육청 선택 페이지)
  * 2) 업무포털(onPortal): PIN 잠금 해제 시 ID/PW 자동 입력(1회) → 상단 [나이스] 버튼 클릭 →
  *    5초 내 나이스 탭/인증 창이 안 뜨면 해당 교육청 나이스 주소로 새 탭 직접 오픈(directOpened)
  * 3) 나이스(onNeis): 모든 프레임 inspectScreen0135 폴링 → 인증서 로그인 감지 시 대기 연장 →
- *    메뉴·탭·커스텀 과목 콤보박스·조회 자동 클릭 → 표 준비 완료 시 fill-script(runRecordInFrame0135) 실행
+ *    메뉴·탭·커스텀 과목 콤보박스·조회 자동 클릭 → 표 준비 완료 시 확인 대기 없이 즉시 첫 줄부터 입력 실행
  * 4) 개인정보(학생 이름·본문) 없는 단계 로그와 화면 구조 조사 결과를 진단 객체로 보관
  */
 import { randomUUID } from 'node:crypto'
@@ -54,7 +54,7 @@ export interface JourneyEvent0135 {
 }
 
 export interface JourneyDiagnostic0135 {
-  engine: '0.13.5-direct'
+  engine: '0.13.9-direct'
   at: string
   office?: string
   screen?: string
@@ -226,7 +226,6 @@ export async function runNeis0135Journey(
   const portalFallbackMs = options.portalFallbackMs ?? 5_000
   const events: JourneyEvent0135[] = []
   const route: NeisRoute0135 | null = pkg.destination ? neisRoute0135(pkg.destination) : null
-  const first = pkg.students[0]?.name || ''
   let activeOffice: string | undefined
 
   const report = (event: Omit<JourneyEvent0135, 'atMs'>) => {
@@ -239,7 +238,7 @@ export async function runNeis0135Journey(
     reason?: string,
     fill?: FillFrameOutcome0135['diagnostic'],
   ): JourneyDiagnostic0135 => ({
-    engine: '0.13.5-direct',
+    engine: '0.13.9-direct',
     at: new Date().toISOString(),
     ...(activeOffice ? { office: activeOffice } : {}),
     ...(pkg.destination ? { screen: pkg.destination.screen } : {}),
@@ -540,9 +539,7 @@ export async function runNeis0135Journey(
         route: activeRoute,
         seen,
         ticket,
-        first,
         reason: reasonText,
-        studentClickFailed: gaveUp.has('student'),
       }
       const frames = neisPage.frames()
       const states: { frame: Frame; result: InspectResult0135 | null }[] = await Promise.all(
@@ -701,24 +698,18 @@ export async function runNeis0135Journey(
       }
     }
 
-    // 5. 나이스 입력 실행 (0.13.5 fill-script 실행)
+    // 5. 나이스 입력 실행 (0.13.9 fill-script — 표 첫 줄부터 즉시 순서대로 자동 입력)
     if (targetFrame !== neisPage.mainFrame()) {
       await tellPage(neisPage, '')
     }
     await neisPage.bringToFront().catch(() => undefined)
-    options.onStage?.(
-      orderTicket ? 'waiting-selection' : 'writing',
-      orderTicket
-        ? '나이스 화면 오른쪽 아래에서 [첫 줄부터 입력]을 눌러 주세요.'
-        : '나이스 입력 화면을 확인하고 글을 채우고 있어요.',
-    )
+    options.onStage?.('writing', '나이스 표의 첫 줄부터 학생 글을 차례대로 채우고 있어요.')
 
     const outcome = await targetFrame.evaluate(runRecordInFrame0135, {
       mode: pkg.mode,
       students: pkg.students,
       destination: pkg.destination,
       orderTicket,
-      autoConfirm: options.autoConfirm === true,
     })
 
     if (!outcome.ok) {

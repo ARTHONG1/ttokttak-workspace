@@ -1,8 +1,8 @@
 /**
- * 0.13.5 크롬 확장(page-main.js)에서 현장 검증된 나이스 표 입력기 · 우측 하단 안내 패널.
+ * 0.13.9 크롬 확장(page-main.js)에서 현장 검증된 나이스 표 입력기 · 우측 하단 안내 패널.
  *
- * 중요: frame.evaluate()로 브라우저에 직렬화되는 함수(showStatusPanel0135, clearStatusPanel0135,
- * runRecordInFrame0135, readStopFlag0135, setStopFlag0135)는 외부 클로저/모듈 변수 없이
+ * 중요: frame.evaluate()로 브라우저에 직렬화되는 함수(showStatusPanel0135, readStopFlag0135,
+ * setStopFlag0135, runRecordInFrame0135)는 외부 클로저/모듈 변수 없이
  * 자체 완결(self-contained) 형태여야 한다.
  */
 import type { RecordDestination } from '@genoffice/school-transfer'
@@ -13,7 +13,7 @@ export interface FillFrameArgs0135 {
   students: RecordStudent[]
   destination?: RecordDestination
   orderTicket?: string
-  /** true이면 확인 패널 버튼 클릭을 기다리지 않고 즉시 입력을 시작한다 (자동 테스트용). */
+  /** 하위 호환용 옵션 (0.13.9부터는 확인 대기 없이 표 첫 줄부터 즉시 입력). */
   autoConfirm?: boolean
 }
 
@@ -44,7 +44,7 @@ export interface FillFrameOutcome0135 {
 }
 
 /**
- * 최상위 프레임 우측 하단에 0.13.5 스타일의 Shadow DOM 상태 패널을 표시한다.
+ * 최상위 프레임 우측 하단에 Shadow DOM 상태 패널을 표시한다.
  * text가 빈 문자열이면 패널을 숨긴다. [멈추기]를 누르면 window.__ttokSaenggibuStop = true를 설정한다.
  */
 export function showStatusPanel0135(args: {
@@ -53,6 +53,12 @@ export function showStatusPanel0135(args: {
   stoppable?: boolean
   label?: string
 }): void {
+  const hostName = location.hostname.toLowerCase()
+  if (hostName !== 'open.neis.go.kr' && (hostName === 'neis.go.kr' || hostName.endsWith('.neis.go.kr'))) {
+    for (const old of Array.from(document.querySelectorAll('#ttok-edufine-host'))) {
+      if (old.shadowRoot?.querySelector('.panel[aria-label="똑딱작업실"]')) old.remove()
+    }
+  }
   const HOST_ID = 'ttokttak-saenggibu-panel-host'
   const existing = document.getElementById(HOST_ID)
   if (args.text === '') {
@@ -139,28 +145,29 @@ export function setStopFlag0135(value: boolean): void {
 }
 
 /**
- * 0.13.5 page-main.js (sites/neis/grid.ts + features/neis-record/fill.ts + run.ts) 1:1 이식.
+ * 0.13.9 page-main.js (sites/neis/grid.ts + features/neis-record/fill.ts + run.ts) 1:1 이식.
  * 나이스 표가 들어 있는 프레임 안에서 직접 실행되며,
- * - 헤더 aria-colindex + X좌표·너비 매칭(textCell)
- * - execCommand('insertText') + 옆 칸 Byte 증가량 검증(closeEditor)
+ * - 확인 대기 팝업 없이 표 첫 줄부터 즉시 순서대로 자동 입력(firstOrderRow / nextOrderRow)
+ * - 0x0 템플릿 행·aria-hidden 행 제외(orderedRows) + 스크롤 오프셋 기반 리드로우 추적(rowPosition)
+ * - 성명 셀 클릭 → 입력칸 클릭/F2 에디터 활성화(activateStudentEditor)
+ * - columnCells + aria-label + 가시 textarea 4단계 입력칸 탐색(textCell) + elementFromPoint 히트 클릭
+ * - execCommand('insertText') + 리드로우 안전 resolveCell 기반 옆 칸 Byte 증가량 검증(closeEditor)
  * - 교과 세특 이어쓰기(append) + 중복 문장 건너뛰기 / 행발·창체 기존 글 보존(kept)
- * - 이름 미매칭·공란 시 [첫 줄부터 입력](orderGrid) + 가상 스크롤 순차 이동(startOrder/advanceOrder)
- * - 브라우저 confirm() 대신 Shadow DOM 패널 확인 버튼(Playwright 자동 취소 회피)
  * 를 모두 수행한다.
  */
 export async function runRecordInFrame0135(args: FillFrameArgs0135): Promise<FillFrameOutcome0135> {
   const SELECTED_ROW = '.cl-grid-row.cl-selected,.cl-grid-row[aria-selected=true]'
   const ROW_CELL = 'div[role="gridcell"]'
   const CELL_EDITOR = 'textarea.cl-text'
-  const MODE_NAME: Record<RecordMode, string> = {
-    subject: '교과 세특',
-    behavior: '행발',
-    activity: '창체',
-  }
   const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-  const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '')
+  const cleanHeader = (s: string | null | undefined) => (s ?? '').replace(/[△▲▽▼↕↑↓\s·ㆍ･∙]/g, '')
   const who = (index: number, student: RecordStudent) =>
     `${index + 1}번째 학생${student.name ? `(${student.name})` : ''}`
+  const isNeisHost = (hostname: string) => {
+    const host = hostname.toLowerCase()
+    if (host === 'open.neis.go.kr') return false
+    return host === 'neis.go.kr' || host.endsWith('.neis.go.kr')
+  }
   const isStopped = () =>
     (globalThis as Record<string, unknown>).__ttokSaenggibuStop === true ||
     (() => {
@@ -196,6 +203,11 @@ export async function runRecordInFrame0135(args: FillFrameArgs0135): Promise<Fil
   }
 
   function mountPanel() {
+    if (isNeisHost(location.hostname)) {
+      for (const old of Array.from(document.querySelectorAll('#ttok-edufine-host'))) {
+        if (old.shadowRoot?.querySelector('.panel[aria-label="똑딱작업실"]')) old.remove()
+      }
+    }
     const HOST_ID = 'ttokttak-saenggibu-panel-host'
     let host = document.getElementById(HOST_ID) as HTMLElement | null
     let shadow: ShadowRoot
@@ -282,49 +294,64 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
   const rowCells = (row: HTMLElement): HTMLElement[] =>
     Array.from(row.querySelectorAll<HTMLElement>(ROW_CELL))
 
-  function textCell(row: HTMLElement): HTMLElement | null {
+  function columnCells(row: HTMLElement, headerPattern: RegExp): HTMLElement[] {
     const grid = row.closest('.cl-grid')
-    if (!grid) return null
-    const headers = Array.from(grid.querySelectorAll<HTMLElement>('[role=columnheader]')).filter(
-      (el) => el.getClientRects().length > 0,
+    if (!grid) return []
+    const headers = Array.from(
+      grid.querySelectorAll<HTMLElement>('[role=columnheader],.cl-grid-header .cl-grid-cell'),
+    ).filter(
+      (header) =>
+        header.closest('.cl-grid') === grid &&
+        header.getBoundingClientRect().width > 0 &&
+        headerPattern.test(cleanHeader(header.innerText)),
     )
-    const cleanHeader = (s: string | null | undefined) => (s ?? '').replace(/[△▲▽▼↕↑↓\s·ㆍ･∙]/g, '')
-    const targets = headers.filter((el) => /(?:종합의견|특기사항)$/.test(cleanHeader(el.innerText)))
-    if (!targets.length) return null
     const cells = rowCells(row)
-    const candidates = targets.flatMap((header) => {
-      const col = header.getAttribute('aria-colindex')
-      if (col) {
-        const indexed = cells.filter((cell) => cell.getAttribute('aria-colindex') === col)
-        if (indexed.length) return indexed
-      }
-      const box = header.getBoundingClientRect()
-      return cells.filter((cell) => {
-        const rect = cell.getBoundingClientRect()
-        return (
-          rect.width > 0 &&
-          Math.abs(rect.left - box.left) < 2 &&
-          Math.abs(rect.width - box.width) < 2
-        )
-      })
-    })
+    return [
+      ...new Set(
+        headers.flatMap((header) => {
+          const col = header.getAttribute('aria-colindex')
+          if (col) {
+            const indexed = cells.filter((cell) => cell.getAttribute('aria-colindex') === col)
+            if (indexed.length) return indexed
+          }
+          const box = header.getBoundingClientRect()
+          return cells.filter((cell) => {
+            const rect = cell.getBoundingClientRect()
+            return (
+              rect.width > 0 &&
+              Math.abs(rect.left - box.left) < 2 &&
+              Math.abs(rect.width - box.width) < 2
+            )
+          })
+        }),
+      ),
+    ]
+  }
+
+  function studentCell(row: HTMLElement): HTMLElement | null {
+    // NEIS labels each data cell with its row and column, even without a column index.
+    const byLabel = rowCells(row).filter((cell) =>
+      /^(?:\d+\s*행\s*)?(?:성명|학생명|이름)(?:\s|$)/.test(cell.getAttribute('aria-label') || ''),
+    )
+    if (byLabel.length === 1) return byLabel[0]
+    const byHeader = columnCells(row, /^(?:성명|학생명|이름)$/)
+    return byHeader.length === 1 ? byHeader[0] : null
+  }
+
+  function textCell(row: HTMLElement): HTMLElement | null {
+    const candidates = columnCells(row, /(?:종합의견|특기사항)$/)
     if (candidates.length === 1) return candidates[0]
+    const byLabel = rowCells(row).filter((cell) =>
+      /^(?:\d+\s*행\s*)?(?:마지막\s*열\s*)?(?:학기말\s*종합의견|행동특성\s*및\s*종합의견|(?:세부능력\s*및\s*|진로활동\s*|동아리활동\s*|자율[^\s]*\s*)?특기사항)(?:\s|$)/.test(
+        cell.getAttribute('aria-label') || '',
+      ),
+    )
+    if (byLabel.length === 1) return byLabel[0]
+    const editable = candidates.filter((cell) =>
+      Boolean(cell.querySelector('textarea')?.getClientRects().length),
+    )
+    if (editable.length === 1) return editable[0]
     return candidates.find((cell) => cell.contains(row.ownerDocument.activeElement)) ?? null
-  }
-
-  function otherCells(doc: Document): string[] {
-    const row = selectedRow(doc)
-    const text = row ? textCell(row) : null
-    return row
-      ? rowCells(row)
-          .filter((cell) => cell !== text)
-          .map((cell) => squash(cell.textContent))
-      : []
-  }
-
-  function selectedRowHasName(doc: Document, name: string): boolean {
-    const want = squash(name)
-    return !want || otherCells(doc).some((cell) => cell === want)
   }
 
   function pressGridCell(doc: Document, cell: HTMLElement): boolean {
@@ -336,121 +363,88 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
       clientX: box.x + box.width / 2,
       clientY: box.y + box.height / 2,
     }
-    cell.dispatchEvent(new PointerEvent('pointerdown', at))
-    cell.dispatchEvent(new MouseEvent('mousedown', at))
-    cell.dispatchEvent(new PointerEvent('pointerup', at))
-    cell.dispatchEvent(new MouseEvent('mouseup', at))
-    cell.dispatchEvent(new MouseEvent('click', at))
+    const hit = doc.elementFromPoint(at.clientX, at.clientY)
+    const target = hit && cell.contains(hit) ? hit : cell
+    target.dispatchEvent(new PointerEvent('pointerdown', at))
+    target.dispatchEvent(new MouseEvent('mousedown', at))
+    target.dispatchEvent(new PointerEvent('pointerup', at))
+    target.dispatchEvent(new MouseEvent('mouseup', at))
+    target.dispatchEvent(new MouseEvent('click', at))
     return true
-  }
-
-  function pressStudentRow(doc: Document, name: string): boolean {
-    const want = squash(name)
-    if (!want) return false
-    const cells = Array.from(doc.querySelectorAll<HTMLElement>('.cl-grid-row ' + ROW_CELL)).filter(
-      (cell) => cell.getClientRects().length > 0 && squash(cell.textContent) === want,
-    )
-    if (cells.length !== 1) return false
-    const row = cells[0].closest<HTMLElement>('.cl-grid-row')
-    return pressGridCell(doc, (row && textCell(row)) ?? cells[0])
   }
 
   function orderedRows(grid: HTMLElement): HTMLElement[] {
     return Array.from(grid.querySelectorAll<HTMLElement>('.cl-grid-row'))
-      .filter(
-        (row) =>
+      .filter((row) => {
+        const box = row.getBoundingClientRect()
+        // The layout template has gridcells and a DOMRect, but its row is 0 x 0.
+        return (
+          box.width > 0 &&
+          box.height > 0 &&
           row.closest('.cl-grid') === grid &&
-          row.getClientRects().length > 0 &&
-          Boolean(row.querySelector(ROW_CELL)),
-      )
+          !row.closest('[aria-hidden=true],.cl-grid-header') &&
+          !row.querySelector('[role=columnheader]') &&
+          Boolean(row.querySelector(ROW_CELL))
+        )
+      })
       .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
   }
 
-  function rowPosition(row: HTMLElement | null): string | null {
-    if (!row) return null
+  function rowPosition(grid: HTMLElement, row: HTMLElement): string {
     const index = row.getAttribute('data-rowindex') ?? row.getAttribute('aria-rowindex')
     if (index !== null) return 'row:' + index
-    const editor = textCell(row)
-    const labels = rowCells(row)
-      .filter((cell) => cell !== editor)
-      .map((cell) => cell.innerText.trim())
-      .filter((value) => value && !/^[\d,]+\s*Byte$/i.test(value))
-    return labels.length ? JSON.stringify(labels) : null
+    // A redraw can replace rows without exposing a row index. Track the row's
+    // vertical offset in the scrollable grid, independent of student labels.
+    let offset = row.getBoundingClientRect().top - grid.getBoundingClientRect().top
+    for (let box = row.parentElement; box; box = box.parentElement) {
+      offset += box.scrollTop
+      if (box === grid) break
+    }
+    return 'top:' + Math.round(offset)
   }
 
   function currentOrderRow(
     grid: HTMLElement,
     row: HTMLElement | null,
-    position: string | null,
+    position: string,
   ): HTMLElement | null {
-    if (row?.isConnected && rowPosition(row) === position) return row
-    if (position === null) return null
-    const matches = orderedRows(grid).filter((candidate) => rowPosition(candidate) === position)
+    if (!grid.isConnected) return null
+    if (row && grid.contains(row) && rowPosition(grid, row) === position) return row
+    const matches = orderedRows(grid).filter((candidate) => rowPosition(grid, candidate) === position)
     return matches.length === 1 ? matches[0] : null
   }
 
-  async function chooseOrderRow(grid: HTMLElement, row: HTMLElement | null): Promise<boolean> {
-    if (!row || !grid.isConnected) return false
-    const position = rowPosition(row)
-    row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    await wait(40)
-    row = currentOrderRow(grid, row, position)
-    const cell = row && textCell(row)
-    if (!cell || !row) return false
-    if (selectedRow(grid) !== row) pressGridCell(row.ownerDocument, cell)
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const selected = selectedRow(grid)
-      if (selected && selected === currentOrderRow(grid, row, position)) return true
-      await wait(50)
-    }
-    return false
-  }
-
-  async function startOrder(grid: HTMLElement): Promise<boolean> {
+  async function firstOrderRow(grid: HTMLElement): Promise<HTMLElement | null> {
     const first = orderedRows(grid)[0]
-    if (!first) return false
+    if (!first) return null
     for (let box = first.parentElement; box; box = box.parentElement) {
       if (box.scrollTop) box.scrollTop = 0
       if (box === grid) break
     }
     await wait(180)
-    const top = orderedRows(grid)[0]
-    if (!top) return false
-    return chooseOrderRow(grid, top)
+    return orderedRows(grid)[0] ?? null
   }
 
-  async function advanceOrder(
+  async function nextOrderRow(
     grid: HTMLElement,
     row: HTMLElement,
-    position: string | null,
-  ): Promise<boolean> {
+    position: string,
+  ): Promise<HTMLElement | null> {
     const following = () => {
-      const selected = selectedRow(grid)
-      if (!selected || selected !== currentOrderRow(grid, row, position)) return null
       const rows = orderedRows(grid)
-      const at = rows.indexOf(selected)
-      return at >= 0 ? rows[at + 1] : null
+      const current = currentOrderRow(grid, row, position)
+      const at = current ? rows.indexOf(current) : -1
+      return at >= 0 ? rows[at + 1] ?? null : null
     }
     let next = following()
-    const current = currentOrderRow(grid, row, position)
-    if (!next && current) {
+    if (!next) {
+      const current = currentOrderRow(grid, row, position)
+      if (!current) return null
       current.scrollIntoView({ block: 'start', inline: 'nearest' })
       await wait(180)
       next = following()
     }
-    return chooseOrderRow(grid, next)
-  }
-
-  function selectionMark(doc: Document): string {
-    const row = selectedRow(doc)
-    if (!row) return ''
-    const text = textCell(row)
-    return [
-      row.getAttribute('aria-rowindex') ?? '',
-      row.getAttribute('data-rowindex') ?? '',
-      ...otherCells(doc),
-      squash(text?.textContent),
-    ].join('|')
+    return next
   }
 
   function dispatchKey(target: Element, type: string, keyName: string, keyCode: number) {
@@ -463,20 +457,49 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
     dispatchKey(target, 'keyup', keyName, keyCode)
   }
 
-  async function openEditor(doc: Document, cell: HTMLElement): Promise<HTMLTextAreaElement | null> {
-    const existing = cell.querySelector<HTMLTextAreaElement>('textarea')
-    if (existing && existing.getClientRects().length > 0) return existing
-    cell.focus()
-    await wait(80)
-    if (isStopped()) return null
-    pressKey(cell, 'F2', 113)
-    for (let i = 0; i < 40; i++) {
-      if (isStopped()) return null
-      const editor =
-        cell.querySelector<HTMLTextAreaElement>('textarea') ??
-        doc.querySelector<HTMLTextAreaElement>(CELL_EDITOR) ??
-        doc.querySelector<HTMLTextAreaElement>(SELECTED_ROW + ' textarea')
-      if (editor) return editor
+  async function activateStudentEditor(
+    grid: HTMLElement,
+    row: HTMLElement,
+    position: string,
+    resolveCell: () => HTMLElement | null,
+  ): Promise<HTMLTextAreaElement | null> {
+    const current = () => currentOrderRow(grid, row, position)
+    const liveRow = current()
+    const name = liveRow && studentCell(liveRow)
+    if (
+      name &&
+      !name.querySelector('a,button,input,textarea,[role=link],[role=button],[role=checkbox]')
+    ) {
+      const label = name.firstElementChild as HTMLElement | null
+      const target = label && label.getBoundingClientRect().height > 0 ? label : name
+      pressGridCell(name.ownerDocument, target)
+      await wait(180)
+    }
+    let clicked: HTMLElement | null = null
+    let focused: HTMLElement | null = null
+    for (let attempt = 0; attempt < 40 && !isStopped(); attempt++) {
+      const cell = resolveCell()
+      if (cell) {
+        const editor = cell.querySelector<HTMLTextAreaElement>('textarea')
+        const selected = selectedRow(grid)
+        if (
+          editor &&
+          !editor.readOnly &&
+          !editor.disabled &&
+          editor.getBoundingClientRect().height > 0 &&
+          (!selected || selected === current())
+        ) {
+          return editor
+        }
+        if (clicked !== cell) {
+          pressGridCell(cell.ownerDocument, cell)
+          clicked = cell
+        } else if (focused !== cell) {
+          cell.focus()
+          pressKey(cell, 'F2', 113)
+          focused = cell
+        }
+      }
       await wait(50)
     }
     return null
@@ -486,6 +509,7 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
     editor: HTMLTextAreaElement,
     value: string | null,
     insertFrom = 0,
+    resolveCell?: () => HTMLElement | null,
   ): Promise<boolean> {
     if (value === null) {
       editor.blur()
@@ -510,32 +534,15 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
       new TextEncoder().encode(value).length
     for (let attempt = 0; attempt < 10; attempt++) {
       await wait(100)
-      const actual =
-        cell?.querySelector<HTMLTextAreaElement>('textarea')?.value ?? cell?.innerText ?? ''
-      const bytes = byteCell?.innerText?.match(/(\d[\d,]*)\s*Byte/i)
+      const liveCell = resolveCell ? resolveCell() : cell
+      if (!liveCell) continue
+      const actual = liveCell.querySelector<HTMLTextAreaElement>('textarea')?.value ?? liveCell.innerText
+      const bytes = (liveCell.nextElementSibling as HTMLElement | null)?.innerText?.match(
+        /(\d[\d,]*)\s*Byte/i,
+      )
       if (actual === value && (!bytes || Number(bytes[1].replace(/,/g, '')) === expectedBytes)) {
         return true
       }
-    }
-    return false
-  }
-
-  async function nextRow(
-    doc: Document,
-    cell: HTMLElement,
-    panelHost: HTMLElement,
-  ): Promise<boolean> {
-    const row = selectedRow(doc)
-    const before = selectionMark(doc)
-    const active = doc.activeElement
-    const usable =
-      active && active !== doc.body && active !== doc.documentElement && active !== panelHost
-    pressKey(usable ? active : cell, 'Tab', 9)
-    await wait(120)
-    for (let i = 0; i < 8; i++) {
-      await wait(i === 0 ? 350 : 200)
-      const now = selectedRow(doc)
-      if (now && (now !== row || selectionMark(doc) !== before)) return true
     }
     return false
   }
@@ -554,14 +561,9 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
   }
 
   async function fillGrid(
+    grid: HTMLElement,
     students: RecordStudent[],
-    options: {
-      from: number
-      checkNames: boolean
-      whenFilled: 'append' | 'keep'
-      orderGrid: HTMLElement | null
-    },
-    panelHost: HTMLElement,
+    append: boolean,
     onProgress: (index: number, student: RecordStudent) => void,
   ) {
     let written = 0
@@ -577,33 +579,27 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
       stop: { reason, message },
     })
 
-    if (options.orderGrid && !(await startOrder(options.orderGrid))) {
-      return stopAt(0, 'no-row', '현재 표에서 첫 학생의 입력 칸을 선택하지 못했어요.')
-    }
-    for (let i = options.from; i < students.length; i++) {
+    let row = await firstOrderRow(grid)
+    for (let i = 0; i < students.length; i++) {
       const student = students[i]
       if (isStopped()) return stopAt(i, 'stopped', `${who(i, student)} 앞에서 멈췄어요.`)
       onProgress(i, student)
-      const row = selectedRow(options.orderGrid || document)
-      if (!row) return stopAt(i, 'no-row', '나이스 표에서 선택된 학생 줄을 찾지 못했어요.')
-      const position = options.orderGrid ? rowPosition(row) : null
-      if (options.checkNames && !selectedRowHasName(document, student.name)) {
-        return stopAt(
-          i,
-          'name',
-          `선택된 줄이 ${who(i, student)}의 줄이 아니에요. 다른 학생의 칸에 넣지 않으려고 멈췄어요.`,
-        )
+      if (!row) return stopAt(i, 'no-row', '학생 표에서 입력할 줄을 찾지 못했어요.')
+      const position = rowPosition(grid, row)
+      const resolveCell = () => {
+        const current = currentOrderRow(grid, row, position)
+        return current ? textCell(current) : null
       }
-      const cell = textCell(row)
-      if (!cell) return stopAt(i, 'no-editor', '선택된 줄에서 글을 넣을 칸을 찾지 못했어요.')
-      const editor = await openEditor(document, cell)
-      if (!editor) {
-        return stopAt(i, 'no-editor', `${who(i, student)}의 칸이 입력 상태로 열리지 않았어요.`)
+      row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      await wait(40)
+      const editor = await activateStudentEditor(grid, row, position, resolveCell)
+      if (isStopped()) return stopAt(i, 'stopped', `${who(i, student)} 앞에서 멈췄어요.`)
+      if (!editor || !resolveCell()?.contains(editor)) {
+        return stopAt(i, 'no-editor', `${who(i, student)} 줄에서 기록 입력칸이 열리지 않았어요.`)
       }
       if (student.text) {
         const existing = editor.value.trimEnd()
         const incoming = student.text
-        const append = options.whenFilled === 'append'
         const tail = existing.length - incoming.length
         if (
           append &&
@@ -626,7 +622,7 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
               `${who(i, student)}의 글이 입력칸의 길이 제한을 넘어요. 보낼 글을 줄여 주세요.`,
             )
           }
-          const confirmed = await closeEditor(editor, value, prefix.length)
+          const confirmed = await closeEditor(editor, value, prefix.length, resolveCell)
           if (!confirmed) {
             return stopAt(
               i,
@@ -640,21 +636,9 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
         await closeEditor(editor, null)
         passed += 1
       }
-      if (
-        i < students.length - 1 &&
-        options.checkNames &&
-        students[i + 1].name &&
-        pressStudentRow(document, students[i + 1].name)
-      ) {
-        await wait(180)
-        if (selectedRowHasName(document, students[i + 1].name)) continue
-      }
-      if (
-        i < students.length - 1 &&
-        !(options.orderGrid
-          ? await advanceOrder(options.orderGrid, row, position)
-          : await nextRow(document, cell, panelHost))
-      ) {
+      if (i + 1 === students.length) break
+      row = await nextOrderRow(grid, row, position)
+      if (!row) {
         return stopAt(
           i + 1,
           'stuck',
@@ -666,218 +650,38 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
   }
 
   const panel = mountPanel()
-  panel.setLabel('3/3 단계 · 입력 확인')
-
-  const { students, mode, destination, orderTicket, autoConfirm } = args
-  const subjectName =
-    destination && 'subject' in destination && typeof destination.subject === 'string'
-      ? destination.subject
-      : ''
-  const label = subjectName
-    ? `${subjectName}${destination?.screen === 'semester' ? ' 평어' : ' 세특'}`
-    : MODE_NAME[mode]
-  const first = students[0]
-
-  if (
-    !orderTicket &&
-    !selectedRow(document) &&
-    first?.name &&
-    pressStudentRow(document, first.name)
-  ) {
-    await wait(300)
-  }
-
-  const selected = selectedRow(document)
-  const from = selected
-    ? students.findIndex((s) => Boolean(s.name) && selectedRowHasName(document, s.name))
-    : -1
-
-  // Decide mode: matched by name vs orderGrid ([첫 줄부터 입력])
-  let chosen:
-    | { ok: true; from: number; checkNames: boolean; orderGrid: HTMLElement | null }
-    | { ok: false; reason: string; cancelled?: boolean }
-
-  if (orderTicket || !first?.name || from < 0) {
-    const grids = orderTicket
-      ? Array.from(document.querySelectorAll<HTMLElement>('[data-ttok-order-grid]')).filter(
-          (g) => g.dataset.ttokOrderGrid === orderTicket,
-        )
-      : Array.from(document.querySelectorAll<HTMLElement>('.cl-grid')).filter((g) => {
-          const row = orderedRows(g)[0]
-          return Boolean(row && textCell(row))
-        })
-    const grid = grids.length === 1 ? grids[0] : null
-    if (!grid) {
-      panel.show(
-        h('h2', {}, '입력할 학생 표를 확인해 주세요'),
-        h('div', { class: 'note' }, '나이스 입력 화면을 연 뒤 똑딱생기부에서 다시 눌러 주세요.'),
+  const { students, mode, orderTicket } = args
+  const grids = orderTicket
+    ? Array.from(document.querySelectorAll<HTMLElement>('[data-ttok-order-grid]')).filter(
+        (g) => g.dataset.ttokOrderGrid === orderTicket,
       )
-      return {
-        ok: false,
-        written: 0,
-        passed: 0,
-        duplicates: 0,
-        kept: [],
-        next: 0,
-        stop: { reason: 'no-grid', message: '입력할 학생 표를 찾지 못했어요.' },
-        diagnostic: { code: 'no-grid', grid: gridSurvey(document) },
-      }
-    }
-    if (autoConfirm) {
-      chosen = { ok: true, from: 0, checkNames: false, orderGrid: grid }
-    } else {
-      chosen = await new Promise((resolve) => {
-        let settled = false
-        const finish = (
-          value:
-            | { ok: true; from: number; checkNames: boolean; orderGrid: HTMLElement | null }
-            | { ok: false; reason: string; cancelled?: boolean },
-        ) => {
-          if (settled) return
-          settled = true
-          panel.setOnClose(null)
-          clearInterval(pollStop)
-          resolve(value)
-        }
-        const pollStop = setInterval(() => {
-          if (isStopped()) {
-            finish({ ok: false, reason: '나이스 전송을 취소했어요.', cancelled: true })
-          }
-        }, 200)
-        panel.setOnClose(() =>
-          finish({ ok: false, reason: '나이스 전송을 취소했어요.', cancelled: true }),
-        )
-        panel.show(
-          h('h2', {}, '첫 번째 학생부터 차례대로 넣을까요?'),
-          h(
-            'div',
-            { class: 'note' },
-            `학생 순서를 한 번 확인해 주세요. ${label} ${students.length}명분을 표의 첫 줄부터 차례대로 채워 넣습니다.${
-              mode === 'subject' ? ' 이미 써 둔 글이 있으면 뒤에 한 칸 띄워 이어 씁니다.' : ''
-            } 넣는 동안 마우스와 키보드를 잠깐만 놓아 주세요.`,
-          ),
-          h(
-            'div',
-            { class: 'row' },
-            h(
-              'button',
-              {
-                class: 'btn primary',
-                type: 'button',
-                'data-ttok-action': 'start-first-row',
-                onclick: () => finish({ ok: true, from: 0, checkNames: false, orderGrid: grid }),
-              },
-              '첫 줄부터 입력',
-            ),
-            selected && grid.contains(selected) && from < 0
-              ? h(
-                  'button',
-                  {
-                    class: 'btn',
-                    type: 'button',
-                    'data-ttok-action': 'start-current-row',
-                    onclick: () =>
-                      finish({ ok: true, from: 0, checkNames: false, orderGrid: null }),
-                  },
-                  '이름 확인 없이 이 줄부터 넣기',
-                )
-              : null,
-            h(
-              'button',
-              {
-                class: 'btn',
-                type: 'button',
-                'data-ttok-action': 'cancel',
-                onclick: () =>
-                  finish({ ok: false, reason: '나이스 전송을 취소했어요.', cancelled: true }),
-              },
-              '취소',
-            ),
-          ),
-        )
+    : Array.from(document.querySelectorAll<HTMLElement>('.cl-grid')).filter((g) => {
+        const first = orderedRows(g)[0]
+        return Boolean(first && textCell(first))
       })
-    }
-  } else {
-    const count = students.slice(from).filter((s) => s.text).length
-    if (autoConfirm) {
-      chosen = { ok: true, from, checkNames: true, orderGrid: null }
-    } else {
-      chosen = await new Promise((resolve) => {
-        let settled = false
-        const finish = (
-          value:
-            | { ok: true; from: number; checkNames: boolean; orderGrid: HTMLElement | null }
-            | { ok: false; reason: string; cancelled?: boolean },
-        ) => {
-          if (settled) return
-          settled = true
-          panel.setOnClose(null)
-          clearInterval(pollStop)
-          resolve(value)
-        }
-        const pollStop = setInterval(() => {
-          if (isStopped()) {
-            finish({ ok: false, reason: '나이스 전송을 취소했어요.', cancelled: true })
-          }
-        }, 200)
-        panel.setOnClose(() =>
-          finish({ ok: false, reason: '나이스 전송을 취소했어요.', cancelled: true }),
-        )
-        panel.show(
-          h('h2', {}, '여기에 바로 채워 넣을까요?'),
-          h(
-            'div',
-            { class: 'note' },
-            `${label} ${count}명을 ${who(from, students[from])}부터 차례대로 채워요.${
-              mode === 'subject' ? ' 이미 써 둔 글이 있으면 뒤에 한 칸 띄워 이어 씁니다.' : ''
-            } 넣는 동안 마우스와 키보드를 잠깐만 놓아 주세요. 저장은 다 들어간 뒤 직접 눌러 주시면 됩니다.`,
-          ),
-          h(
-            'div',
-            { class: 'row' },
-            h(
-              'button',
-              {
-                class: 'btn primary',
-                type: 'button',
-                'data-ttok-action': 'confirm-fill',
-                onclick: () => finish({ ok: true, from, checkNames: true, orderGrid: null }),
-              },
-              '입력 시작',
-            ),
-            h(
-              'button',
-              {
-                class: 'btn',
-                type: 'button',
-                'data-ttok-action': 'cancel',
-                onclick: () =>
-                  finish({ ok: false, reason: '나이스 전송을 취소했어요.', cancelled: true }),
-              },
-              '취소',
-            ),
-          ),
-        )
-      })
-    }
-  }
 
-  if (!chosen.ok) {
-    panel.hide()
+  if (grids.length !== 1) {
+    panel.setLabel('안내')
+    panel.show(
+      h('h2', {}, '입력할 학생 표를 확인해 주세요'),
+      h('div', { class: 'note' }, '나이스 입력 화면을 연 뒤 똑딱생기부에서 다시 눌러 주세요.'),
+    )
     return {
       ok: false,
-      cancelled: chosen.cancelled,
       written: 0,
       passed: 0,
       duplicates: 0,
       kept: [],
       next: 0,
-      stop: { reason: chosen.cancelled ? 'cancelled' : 'rejected', message: chosen.reason },
-      diagnostic: { code: chosen.cancelled ? 'cancelled' : 'rejected', grid: gridSurvey(document) },
+      stop: { reason: 'no-grid', message: '입력할 학생 표를 찾지 못했어요.' },
+      diagnostic: { code: 'no-grid', grid: gridSurvey(document) },
     }
   }
 
   panel.setLabel('3/3 단계 · 채우는 중')
+  panel.setOnClose(() => {
+    ;(globalThis as Record<string, unknown>).__ttokSaenggibuStop = true
+  })
   const status = h('p', {}, '입력 준비 중')
   panel.show(
     h('h2', {}, '학생 글을 차례대로 채우고 있어요'),
@@ -890,6 +694,7 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
         {
           class: 'btn',
           type: 'button',
+          'data-ttok-action': 'stop',
           onclick: () => {
             ;(globalThis as Record<string, unknown>).__ttokSaenggibuStop = true
           },
@@ -899,20 +704,10 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
     ),
   )
 
-  const append = mode === 'subject'
-  const result = await fillGrid(
-    students,
-    {
-      from: chosen.from,
-      checkNames: chosen.checkNames,
-      whenFilled: append ? 'append' : 'keep',
-      orderGrid: chosen.orderGrid,
-    },
-    panel.host,
-    (i, student) => {
-      status.textContent = `${i + 1} / ${students.length}${student.name ? ` · ${student.name}` : ''}`
-    },
-  )
+  const result = await fillGrid(grids[0], students, mode === 'subject', (i, student) => {
+    status.textContent = `${i + 1} / ${students.length}${student.name ? ` · ${student.name}` : ''}`
+  })
+  panel.setOnClose(null)
 
   const counts =
     `입력 ${result.written}명` +
@@ -957,6 +752,7 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
   }
 
   const nextStudent = students[result.next]
+  panel.setLabel('멈춤')
   panel.show(
     h('h2', {}, '입력을 멈췄어요'),
     h('div', { class: 'warn' }, result.stop.message),
@@ -966,7 +762,7 @@ button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-w
       ? h(
           'div',
           { class: 'note' },
-          `이어서 넣으려면 나이스 표에서 ${who(result.next, nextStudent)} 줄을 누른 뒤 똑딱생기부에서 다시 [나이스로 보내기]를 눌러 주세요.`,
+          `다음 입력 대상은 ${who(result.next, nextStudent)}입니다. 다시 보내면 표의 첫 줄부터 확인합니다.`,
         )
       : null,
   )

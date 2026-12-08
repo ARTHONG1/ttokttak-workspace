@@ -1,5 +1,5 @@
 /**
- * 0.13.5 크롬 확장(background.js)에서 현장 검증된 나이스 경로 판별·메뉴 정규화·
+ * 0.13.9 크롬 확장(background.js)에서 현장 검증된 나이스 경로 판별·메뉴 정규화·
  * 커스텀 과목 콤보박스·업무포털 진입용 페이지 스크립트 모음.
  *
  * 중요: frame.evaluate()로 브라우저에 직렬화되는 함수들(inspectScreen0135, pressMarked0135,
@@ -114,11 +114,8 @@ export interface InspectArgs0135 {
   seen: string[]
   execute?: string
   pick?: number
-  first: string
-  writing?: boolean
   reason?: string
   ticket: string
-  studentClickFailed?: boolean
 }
 
 export interface InspectResult0135 {
@@ -132,20 +129,17 @@ export interface InspectResult0135 {
 }
 
 /**
- * 0.13.5 background.js inspectScreen() 1:1 이식 (직렬화용 자체 완결 함수).
+ * 0.13.9 background.js inspectScreen() 1:1 이식 (직렬화용 자체 완결 함수).
  * 정렬 화살표·"선택됨,"·"N단계 메뉴 항목" 정규화, 동아리 탭 예외, 커스텀 [role=combobox] 과목 선택,
- * MutationObserver 과목 표 갱신 대기, 로딩 마스크 대기, orderGrid 티켓 발급을 모두 포함한다.
+ * MutationObserver 과목 표 갱신 대기, 로딩 마스크 대기, 즉시 orderGrid 티켓 발급을 모두 포함한다.
  */
 export function inspectScreen0135({
   route,
   seen,
   execute,
   pick,
-  first,
-  writing,
   reason,
   ticket,
-  studentClickFailed,
 }: InspectArgs0135): InspectResult0135 {
   const norm = (s: string | null | undefined) => (s || '').replace(/[△▲▽▼↕↑↓\s·ㆍ･∙]/g, '')
   const equal = (s: string, choices: string[]) => choices.some((c) => norm(c) === norm(s))
@@ -487,49 +481,8 @@ export function inspectScreen0135({
     return { ...arrived, hint: '나이스가 학생 표를 조회하고 있어요.' }
   }
 
-  const offerFirstRow = (): InspectResult0135 => {
-    grids[0].setAttribute('data-ttok-order-grid', ticket)
-    return { ...arrived, ready: true, orderGrid: ticket }
-  }
-  if (!first || studentClickFailed) return offerFirstRow()
-
-  const selected = rows.filter((el) => el.matches('.cl-selected,[aria-selected=true]'))
-  const hasFirst = selected.some((row) =>
-    all('[role=gridcell]', row).some((c) => norm(name(c)) === norm(first)),
-  )
-  if (!selected.length || (!writing && !hasFirst)) {
-    const matches = rows.filter((row) =>
-      all('[role=gridcell]', row).some((c) => norm(name(c)) === norm(first)),
-    )
-    if (matches.length === 1) {
-      const cells = all('[role=gridcell]', matches[0])
-      const nameCell = cells.find((el) => norm(name(el)) === norm(first))
-      const headers = all('[role=columnheader],.cl-grid-header .cl-grid-cell', grids[0]).filter(
-        (el) => equal(name(el), route.headings),
-      )
-      const targets = cells.filter((cell) =>
-        headers.some((header) => {
-          const col = header.getAttribute('aria-colindex')
-          if (col && cell.getAttribute('aria-colindex')) {
-            return cell.getAttribute('aria-colindex') === col
-          }
-          const box = header.getBoundingClientRect()
-          const rect = cell.getBoundingClientRect()
-          return (
-            box.width > 0 &&
-            Math.abs(box.left - rect.left) < 2 &&
-            Math.abs(box.width - rect.width) < 2
-          )
-        }),
-      )
-      const cell = targets.length === 1 ? targets[0] : nameCell
-      if (cell && !seen.includes('student') && !cell.querySelector('a,[role=link]')) {
-        return { ...action('student', 12, '첫 학생 줄', [cell]), onScreen: true }
-      }
-    }
-    return offerFirstRow()
-  }
-  return { ...arrived, ready: true }
+  grids[0].setAttribute('data-ttok-order-grid', ticket)
+  return { ...arrived, ready: true, orderGrid: ticket }
 }
 
 /** 0.13.5 pressMarked(): scrollIntoView + pointerover/mouseover 포함 전체 마우스 시퀀스. */
