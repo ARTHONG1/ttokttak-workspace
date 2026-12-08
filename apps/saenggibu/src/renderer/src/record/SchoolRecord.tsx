@@ -53,6 +53,7 @@ import {
 } from './record-core'
 import { askRecordAi, cancelRecordAi, rewordWithAi } from './record-ai'
 import { NeisImport } from './NeisImport'
+import { NeisSettingsModal } from './NeisSettingsModal'
 import { applyNeisClass } from './record-neis'
 import {
   createRecordSender,
@@ -85,13 +86,13 @@ import './school-record.css'
 const newId = (): string => crypto.randomUUID()
 
 const NEIS_PROGRESS_TEXT: Record<RecordSendProgress['stage'], string> = {
-  'browser-opening': '브라우저에 연결하고 있어요.',
-  'waiting-login': '나이스에 로그인한 뒤 입력 화면을 열어 주세요.',
-  'finding-screen': '나이스 입력 화면을 찾고 있어요.',
-  'waiting-selection': '나이스에서 입력할 첫 학생 줄을 선택해 주세요.',
-  writing: '나이스에 입력하고 있어요.',
-  verifying: '나이스 입력값을 확인하고 있어요.',
-  done: '입력을 확인했어요.',
+  'browser-opening': '나이스 창을 열고 있어요.',
+  'waiting-login': '열린 창에서 업무포털에 로그인해 주세요.',
+  'finding-screen': '나이스 입력 화면으로 이동하고 있어요.',
+  'waiting-selection': '나이스 화면 오른쪽 아래에서 입력 시작 버튼을 눌러 주세요.',
+  writing: '나이스에 학생 글을 차례대로 채우고 있어요.',
+  verifying: '잘 들어갔는지 확인하고 있어요.',
+  done: '모두 채웠어요.',
   failed: '입력을 마치지 못했어요.',
   cancelled: '전송을 취소했어요.',
 }
@@ -281,6 +282,7 @@ export function SchoolRecord(): ReactElement {
   const [loadOpen, setLoadOpen] = useState(false)
   const [clearOpen, setClearOpen] = useState(false)
   const [neisOpen, setNeisOpen] = useState(false)
+  const [neisSettingsOpen, setNeisSettingsOpen] = useState(false)
   const [readingRoster, setReadingRoster] = useState(false)
   const [showProblem, setShowProblem] = useState(false)
   const [countText, setCountText] = useState<string | null>(null)
@@ -1203,6 +1205,14 @@ export function SchoolRecord(): ReactElement {
               >
                 나이스로 보내기
               </button>
+              <button
+                type="button"
+                className="sf-text-btn"
+                data-testid="record-neis-settings"
+                onClick={() => setNeisSettingsOpen(true)}
+              >
+                나이스 설정
+              </button>
               {running[mode] ? (
                 <button
                   type="button"
@@ -1259,11 +1269,45 @@ export function SchoolRecord(): ReactElement {
               <div
                 className={sendNote.ok ? 'sf-send-note' : 'sf-send-note sf-send-warn'}
                 role="status"
+                data-testid="record-send-note"
               >
                 <p>{sendNote.text}</p>
-                <button type="button" className="sf-text-btn" onClick={() => setSendNote(null)}>
-                  닫기
-                </button>
+                <div className="sf-btn-row">
+                  {!sendNote.ok && (
+                    <>
+                      <button
+                        type="button"
+                        className="sf-secondary sf-sm"
+                        onClick={() => setNeisSettingsOpen(true)}
+                      >
+                        나이스 설정
+                      </button>
+                      <button
+                        type="button"
+                        className="sf-secondary sf-sm"
+                        onClick={() =>
+                          void window.saenggibu
+                            .neisLastDiagnostic()
+                            .then((diag) => {
+                              if (!diag) {
+                                say('복사할 기록이 아직 없어요.')
+                                return
+                              }
+                              return copyText(diag).then(() =>
+                                say('문의용 기록을 복사했어요. 학생 이름과 글은 들어 있지 않아요.'),
+                              )
+                            })
+                            .catch(() => say('기록을 복사하지 못했어요.', true))
+                        }
+                      >
+                        문의용 기록 복사
+                      </button>
+                    </>
+                  )}
+                  <button type="button" className="sf-text-btn" onClick={() => setSendNote(null)}>
+                    닫기
+                  </button>
+                </div>
               </div>
             )}
             {mode === 'subject' && (
@@ -1514,6 +1558,10 @@ export function SchoolRecord(): ReactElement {
           onApply={applyNeis}
           onClose={() => setNeisOpen(false)}
         />
+      )}
+
+      {neisSettingsOpen && (
+        <NeisSettingsModal onClose={() => setNeisSettingsOpen(false)} say={say} />
       )}
 
       {clearOpen && (

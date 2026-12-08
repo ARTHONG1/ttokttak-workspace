@@ -24,6 +24,15 @@ const api: SaenggibuApi = {
     return () => ipcRenderer.removeListener(CHANNELS.neisProgress, listener)
   },
   readNeisClass: () => ipcRenderer.invoke(CHANNELS.readNeisClass),
+  neisSettingsGet: () => ipcRenderer.invoke(CHANNELS.neisSettingsGet),
+  neisSettingsSet: (change) => ipcRenderer.invoke(CHANNELS.neisSettingsSet, change),
+  neisVaultState: () => ipcRenderer.invoke(CHANNELS.neisVaultState),
+  neisVaultSave: (input) => ipcRenderer.invoke(CHANNELS.neisVaultSave, input),
+  neisVaultOpen: (pin) => ipcRenderer.invoke(CHANNELS.neisVaultOpen, pin),
+  neisVaultLock: () => ipcRenderer.invoke(CHANNELS.neisVaultLock),
+  neisVaultClear: () => ipcRenderer.invoke(CHANNELS.neisVaultClear),
+  neisBrowserStatus: () => ipcRenderer.invoke(CHANNELS.neisBrowserStatus),
+  neisLastDiagnostic: () => ipcRenderer.invoke(CHANNELS.neisLastDiagnostic),
   version: () => ipcRenderer.invoke(CHANNELS.version),
   setUnsaved: (unsaved) => ipcRenderer.send(CHANNELS.unsaved, unsaved === true),
   onSaveBeforeClose(handler) {

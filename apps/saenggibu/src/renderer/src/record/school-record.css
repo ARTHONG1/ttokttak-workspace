@@ -679,3 +679,123 @@
   color: var(--sf-ink-2);
   font-weight: 600;
 }
+
+/* 나이스 전송 설정 모달 */
+.sr-neis-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sr-neis-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--sf-line);
+  border-radius: 12px;
+  background: var(--sf-card);
+}
+.sr-neis-sec h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--sf-ink);
+}
+.sr-neis-office-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sr-neis-office-row select {
+  flex: 1;
+}
+.sr-neis-more {
+  border: 1px solid var(--sf-line);
+  border-radius: 12px;
+  background: var(--sf-card);
+  padding: 10px 14px;
+}
+.sr-neis-more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--sf-ink-2);
+}
+.sr-neis-more[open] summary {
+  color: var(--sf-ink);
+  margin-bottom: 10px;
+}
+.sr-neis-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--sf-line);
+}
+.sr-neis-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sf-soft);
+  color: var(--sf-ink-2);
+  font-size: 12px;
+  font-weight: 650;
+}
+.sr-neis-chip.is-ok {
+  background: var(--sf-ok-soft);
+  color: var(--sf-ok);
+}
+.sr-neis-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.sr-neis-row .sf-field {
+  margin: 0;
+}
+.sr-neis-vault-form,
+.sr-neis-vault-state {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sr-neis-banner {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.sr-neis-banner.is-ok {
+  background: var(--sf-ok-soft);
+  color: var(--sf-ok);
+}
+.sr-neis-banner.is-bad {
+  background: var(--sf-warn-soft);
+  color: var(--sf-danger);
+}
+.sr-neis-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--sf-soft);
+}
+.sr-neis-code-row code {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--sf-ink);
+  word-break: break-all;
+}
+@media (max-width: 600px) {
+  .sr-neis-row {
+    grid-template-columns: 1fr;
+  }
+}

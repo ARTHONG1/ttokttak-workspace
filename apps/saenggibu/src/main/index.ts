@@ -28,7 +28,15 @@ import {
 import { askFailure, pickTurn, type RecordFormat } from './ai-turn'
 import { LocalAi, type ModelSource } from './local-ai'
 import { ModelStore } from './model-store'
-import { createNeisDriver, neisRequest, type PlaywrightNeisDriver } from './neis-driver'
+import { neisRequest } from './neis-driver'
+import {
+  NeisSettingsStore,
+  createSaenggibuNeisDriver,
+  isLegacyNeisEngine,
+  neis0135Request,
+  probeTeacherBrowserStatus,
+  type SaenggibuNeisDriver,
+} from './neis-0135'
 import { TABLE_EXTENSIONS, readTableFile } from './table-file'
 
 app.setName('똑딱생기부')
@@ -43,7 +51,8 @@ app.userAgentFallback = app.userAgentFallback
 if (process.env.SAENGGIBU_USER_DATA) app.setPath('userData', process.env.SAENGGIBU_USER_DATA)
 
 let win: BrowserWindow | null = null
-let neis: PlaywrightNeisDriver | undefined
+let neis: SaenggibuNeisDriver | undefined
+let neisStore: NeisSettingsStore | undefined
 let activeNeisSend:
   | {
       owner: WebContents
@@ -298,6 +307,16 @@ function registerIpc(): void {
     if (picked.canceled || !picked.filePaths[0]) return null
     return readTableFile(picked.filePaths[0])
   })
+  const isMainPage = (event: IpcMainInvokeEvent): boolean =>
+    event.sender === win?.webContents && event.senderFrame?.parent === null
+  const getNeisStore = (): NeisSettingsStore => {
+    neisStore ??= new NeisSettingsStore(app.getPath('userData'))
+    return neisStore
+  }
+  const getNeisDriver = (): SaenggibuNeisDriver => {
+    neis ??= createSaenggibuNeisDriver(app.getPath('userData'), getNeisStore())
+    return neis
+  }
   const ownsNeis = (event: IpcMainInvokeEvent, requestId: unknown): boolean =>
     event.senderFrame?.parent === null &&
     activeNeisSend?.owner === event.sender &&
@@ -317,13 +336,14 @@ function registerIpc(): void {
       return { ok: false, route: 'direct', message: '보낼 내용을 읽지 못했어요.' }
     if (activeNeisSend)
       return { ok: false, route: 'direct', message: '다른 나이스 전송이 진행 중이에요.' }
-    neis ??= createNeisDriver(app.getPath('userData'))
+    const driver = getNeisDriver()
     const controller = new AbortController()
     const request = { owner, requestId, controller, orphaned: false }
     activeNeisSend = request
     const started = Date.now()
+    const runSend = isLegacyNeisEngine() ? neisRequest : neis0135Request
     try {
-      return await neisRequest(text, neis, {
+      return await runSend(text, driver, {
         signal: controller.signal,
         onStage: (stage, hint) => {
           if (
@@ -353,9 +373,62 @@ function registerIpc(): void {
     if (ownsNeis(event, requestId)) activeNeisSend?.controller.abort()
   })
   // 나이스에서 가져오기: read only; the same window and profile as 나이스로 보내기
-  ipcMain.handle(CHANNELS.readNeisClass, async () => {
-    neis ??= createNeisDriver(app.getPath('userData'))
-    return neis.readClass()
+  ipcMain.handle(CHANNELS.readNeisClass, async (event) => {
+    if (!isMainPage(event)) return { ok: false, message: '요청을 확인하지 못했어요.' }
+    return getNeisDriver().readClass()
+  })
+  ipcMain.handle(CHANNELS.neisSettingsGet, (event) => {
+    if (!isMainPage(event)) return { reason: '', offices: [] }
+    return getNeisStore().getSettings()
+  })
+  ipcMain.handle(CHANNELS.neisSettingsSet, (event, raw: unknown) => {
+    if (!isMainPage(event)) return { ok: false, reason: '요청을 확인하지 못했어요.' }
+    const input = (raw && typeof raw === 'object' ? raw : {}) as {
+      office?: unknown
+      reason?: unknown
+    }
+    return getNeisStore().setSettings({
+      ...(typeof input.office === 'string' ? { office: input.office } : {}),
+      ...(typeof input.reason === 'string' ? { reason: input.reason } : {}),
+    })
+  })
+  ipcMain.handle(CHANNELS.neisVaultState, (event) => {
+    if (!isMainPage(event)) return { saved: false, open: false }
+    return getNeisStore().vaultState()
+  })
+  ipcMain.handle(CHANNELS.neisVaultSave, async (event, raw: unknown) => {
+    if (!isMainPage(event)) return { ok: false, reason: '요청을 확인하지 못했어요.' }
+    const input = (raw && typeof raw === 'object' ? raw : {}) as {
+      id?: unknown
+      password?: unknown
+      pin?: unknown
+    }
+    return getNeisStore().saveVault({
+      id: typeof input.id === 'string' ? input.id : '',
+      password: typeof input.password === 'string' ? input.password : '',
+      pin: typeof input.pin === 'string' ? input.pin : '',
+    })
+  })
+  ipcMain.handle(CHANNELS.neisVaultOpen, async (event, pin: unknown) => {
+    if (!isMainPage(event)) return { ok: false, reason: '요청을 확인하지 못했어요.' }
+    return getNeisStore().openVault(typeof pin === 'string' ? pin : '')
+  })
+  ipcMain.handle(CHANNELS.neisVaultLock, (event) => {
+    if (!isMainPage(event)) return { ok: false, reason: '요청을 확인하지 못했어요.' }
+    return getNeisStore().lockVault()
+  })
+  ipcMain.handle(CHANNELS.neisVaultClear, (event) => {
+    if (!isMainPage(event)) return { ok: false, reason: '요청을 확인하지 못했어요.' }
+    return getNeisStore().clearVault()
+  })
+  ipcMain.handle(CHANNELS.neisBrowserStatus, async (event) => {
+    if (!isMainPage(event)) return { teacherConnected: false, installedBrowser: false }
+    return probeTeacherBrowserStatus()
+  })
+  ipcMain.handle(CHANNELS.neisLastDiagnostic, (event) => {
+    if (!isMainPage(event)) return null
+    const diag = neis?.getLastDiagnostic?.() ?? null
+    return diag ? JSON.stringify(diag, null, 2) : null
   })
 }
 
@@ -394,6 +467,7 @@ if (!app.requestSingleInstanceLock()) {
       return
     }
     ai.stop()
+    neisStore?.lockVault()
     if (!neis) return
     event.preventDefault()
     closingNeis = neis.close().catch(() => undefined)

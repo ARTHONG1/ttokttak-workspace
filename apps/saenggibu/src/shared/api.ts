@@ -82,6 +82,31 @@ export interface NeisProgress {
   hint?: string
 }
 
+export interface NeisOffice {
+  code: string
+  name: string
+}
+
+export interface NeisSettingsInfo {
+  office?: string
+  lastOffice?: string
+  reason: string
+  offices: readonly NeisOffice[]
+}
+
+export interface NeisVaultState {
+  saved: boolean
+  open: boolean
+}
+
+export interface NeisBrowserStatus {
+  teacherConnected: boolean
+  teacherBrowser?: 'chrome' | 'edge'
+  installedBrowser: boolean
+}
+
+export type NeisActionReply = { ok: true; message: string } | { ok: false; reason: string }
+
 /** window.saenggibu: everything the page reaches outside itself */
 export interface SaenggibuApi {
   ask(request: AskRequest): Promise<AskResult>
@@ -103,6 +128,16 @@ export interface SaenggibuApi {
   onNeisProgress(handler: (progress: NeisProgress) => void): () => void
   /** 나이스에서 가져오기: the class list and 누가기록 of the NEIS screen in the app's browser */
   readNeisClass(): Promise<NeisClassResult>
+  /** 나이스 무확장 전송 설정 (교육청·다운로드 사유·PIN 잠금 로그인·브라우저 연결 상태·진단) */
+  neisSettingsGet(): Promise<NeisSettingsInfo>
+  neisSettingsSet(change: { office?: string; reason?: string }): Promise<NeisActionReply>
+  neisVaultState(): Promise<NeisVaultState>
+  neisVaultSave(input: { id: string; password: string; pin: string }): Promise<NeisActionReply>
+  neisVaultOpen(pin: string): Promise<NeisActionReply>
+  neisVaultLock(): Promise<NeisActionReply>
+  neisVaultClear(): Promise<NeisActionReply>
+  neisBrowserStatus(): Promise<NeisBrowserStatus>
+  neisLastDiagnostic(): Promise<string | null>
   version(): Promise<string>
   /** whether the page holds students' work not yet kept with [임시 저장] (asked about on close) */
   setUnsaved(unsaved: boolean): void
@@ -129,6 +164,15 @@ export const CHANNELS = {
   cancelNeisSend: 'saenggibu:cancel-neis-send',
   neisProgress: 'saenggibu:neis-progress',
   readNeisClass: 'saenggibu:read-neis-class',
+  neisSettingsGet: 'saenggibu:neis-settings-get',
+  neisSettingsSet: 'saenggibu:neis-settings-set',
+  neisVaultState: 'saenggibu:neis-vault-state',
+  neisVaultSave: 'saenggibu:neis-vault-save',
+  neisVaultOpen: 'saenggibu:neis-vault-open',
+  neisVaultLock: 'saenggibu:neis-vault-lock',
+  neisVaultClear: 'saenggibu:neis-vault-clear',
+  neisBrowserStatus: 'saenggibu:neis-browser-status',
+  neisLastDiagnostic: 'saenggibu:neis-last-diagnostic',
   version: 'saenggibu:version',
   unsaved: 'saenggibu:unsaved',
   saveBeforeClose: 'saenggibu:save-before-close',
