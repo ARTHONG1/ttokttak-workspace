@@ -106,7 +106,7 @@ describe.skipIf(!browserPath)('똑딱생기부 다운로드 랜딩 페이지 검
     expect(await page.getByTestId('panel-mac').isVisible()).toBe(true)
     expect(await page.getByTestId('panel-win').isVisible()).toBe(false)
 
-    // 다운로드 버튼 클릭 시 파란 창 5초 해결 팝업이 즉시 뜨는지 확인
+    // 다운로드 버튼 클릭 시 4단계 그림 순서 팝업이 즉시 뜨고 단계 이동이 되는지 확인
     await page.evaluate(() => {
       document
         .getElementById('primaryDownload')
@@ -114,11 +114,21 @@ describe.skipIf(!browserPath)('똑딱생기부 다운로드 랜딩 페이지 검
     })
     await page.getByTestId('primary-download').click()
     expect(await page.getByTestId('download-popup').isVisible()).toBe(true)
+    expect(await page.getByTestId('wizard-count').textContent()).toBe('1 / 4 단계')
+    expect(await page.getByTestId('wizard-step-title').textContent()).toContain('받은 파일 클릭')
+    await page.getByTestId('wizard-next').click()
+    expect(await page.getByTestId('wizard-count').textContent()).toBe('2 / 4 단계')
+    expect(await page.getByTestId('wizard-step-title').textContent()).toContain('추가 정보')
+    await page.getByTestId('wizard-next').click()
+    expect(await page.getByTestId('wizard-count').textContent()).toBe('3 / 4 단계')
+    expect(await page.getByTestId('wizard-step-title').textContent()).toContain('실행')
+    await page.getByTestId('wizard-next').click()
+    expect(await page.getByTestId('wizard-count').textContent()).toBe('4 / 4 단계')
     await page.getByTestId('popup-close').click()
     expect(await page.getByTestId('download-popup').isVisible()).toBe(false)
   })
 
-  it('Mac에서는 .dmg를 주 버튼으로, Mac 확인 없이 열기 가이드를 기본으로 보여 준다', async () => {
+  it('Mac에서 열어도 Windows가 기본 주 버튼이며, Mac용 다운로드를 누르면 Mac 3단계 그림 안내가 열린다', async () => {
     const page = await openDownloadPage({
       userAgent:
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
@@ -127,11 +137,22 @@ describe.skipIf(!browserPath)('똑딱생기부 다운로드 랜딩 페이지 검
       (document.getElementById('versionText')?.textContent || '').includes('v0.8.0'),
     )
     expect(await page.getByTestId('primary-download').getAttribute('href')).toBe(
+      MOCK_RELEASE.assets[0].browser_download_url,
+    )
+    expect(await page.getByTestId('primary-download').textContent()).toContain('Windows용')
+    expect(await page.getByTestId('secondary-download').getAttribute('href')).toBe(
       MOCK_RELEASE.assets[1].browser_download_url,
     )
-    expect(await page.getByTestId('primary-download').textContent()).toContain('Mac용')
-    expect(await page.getByTestId('panel-mac').isVisible()).toBe(true)
-    expect(await page.getByTestId('panel-win').isVisible()).toBe(false)
+    expect(await page.getByTestId('panel-win').isVisible()).toBe(true)
+
+    await page.evaluate(() => {
+      document
+        .getElementById('secondaryDownload')
+        ?.addEventListener('click', (e) => e.preventDefault())
+    })
+    await page.getByTestId('secondary-download').click()
+    expect(await page.getByTestId('download-popup').isVisible()).toBe(true)
+    expect(await page.getByTestId('wizard-count').textContent()).toBe('1 / 3 단계')
   })
 
   it('인스타그램 모바일 브라우저에서는 카톡·메모용 주소 복사 안내를 우선 표시한다', async () => {
