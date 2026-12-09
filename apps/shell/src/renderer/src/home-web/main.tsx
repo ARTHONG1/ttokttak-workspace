@@ -1,6 +1,5 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { LocaleProvider } from '../locale'
 import { TrialHome } from '../TrialHome'
 import { GO_HOME_EVENT } from '../desktop-start'
 import type { WorkFeatureId } from '../edition'
@@ -34,35 +33,33 @@ function openWorkFeatureFromLightHome(id: WorkFeatureId): void {
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <LocaleProvider initial="ko">
-      <div className="home-web-frame">
-        <div className="tab-bar home-web-bar" role="tablist" aria-label="똑딱작업실">
-          <div className="tab-strip">
-            <button
-              type="button"
-              role="tab"
-              aria-selected="true"
-              className="tab-item tab-home active"
-              title="처음 화면"
-              data-testid="home-web-tab"
-              onClick={() => window.dispatchEvent(new Event(GO_HOME_EVENT))}
-            >
-              <span className="tab-title">똑딱작업실</span>
-            </button>
-          </div>
+    <div className="home-web-frame">
+      <div className="tab-bar home-web-bar" role="tablist" aria-label="똑딱작업실">
+        <div className="tab-strip">
           <button
             type="button"
-            className="tab-intro-btn"
-            data-testid="tab-intro"
-            onClick={() => window.location.assign('/intro')}
+            role="tab"
+            aria-selected="true"
+            className="tab-item tab-home active"
+            title="처음 화면"
+            data-testid="home-web-tab"
+            onClick={() => window.dispatchEvent(new Event(GO_HOME_EVENT))}
           >
-            소개 및 다운로드
+            <span className="tab-title">똑딱작업실</span>
           </button>
         </div>
-        <div className="home-web-content">
-          <TrialHome onOpenWorkFeature={openWorkFeatureFromLightHome} />
-        </div>
+        <button
+          type="button"
+          className="tab-intro-btn"
+          data-testid="tab-intro"
+          onClick={() => window.location.assign('/intro')}
+        >
+          소개 및 다운로드
+        </button>
       </div>
-    </LocaleProvider>
+      <div className="home-web-content">
+        <TrialHome onOpenWorkFeature={openWorkFeatureFromLightHome} />
+      </div>
+    </div>
   </React.StrictMode>,
 )

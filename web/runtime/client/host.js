@@ -618,7 +618,7 @@
     title.textContent = '웹 버전에서 문서 보관하기'
     var text = document.createElement('span')
     text.textContent =
-      '웹에서 연 문서는 서버에 잠시만 보관되고, 15분 동안 쓰지 않거나 페이지를 새로 고치면 지워집니다. 저장한 뒤 알림의 ‘내려받기’로 내 컴퓨터에 받아 두세요.'
+      '웹에서 연 문서는 서버에 잠시만 보관되고, 5분 동안 쓰지 않거나 페이지를 새로 고치면 지워집니다. 저장한 뒤 알림의 ‘내려받기’로 내 컴퓨터에 받아 두세요.'
     var ok = document.createElement('button')
     ok.type = 'button'
     ok.className = 'notice-ok'

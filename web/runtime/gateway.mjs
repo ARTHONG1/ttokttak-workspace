@@ -54,7 +54,7 @@ function withPopupEditor(body, req) {
       '<a href="/__dev/popups/" class="pp-dev-entry">알림·홍보 관리 · 미리보기 전용</a></body>',
     )
 }
-const IDLE_MS = Number(process.env.WEB_SESSION_IDLE_MS || 15 * 60 * 1000)
+const IDLE_MS = Number(process.env.WEB_SESSION_IDLE_MS || 5 * 60 * 1000)
 const MAX_UPLOAD = 200 * 1024 * 1024
 const DOC_EXT =
   /\.(hwp|hwpx|docx|doc|xlsx|xls|xlsm|csv|pptx|ppt|pdf|md|markdown|html|htm|epub|xmind|txt|odt|rtf|png|jpg|jpeg|zip)$/i

@@ -1,13 +1,11 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { selectAiProvider } from '@genoffice/ai-provider/browser'
 import { FirstConnectionDialog, useFirstConnectionNotice } from './FirstConnectionNotice'
 import { LaunchRecoveryList } from './RecoveryList'
-import { SettingsModal, type SettingsTarget } from './SettingsModal'
+import type { SettingsTarget } from './SettingsModal'
 import { TrialHome } from './TrialHome'
 import { isWebEdition } from './edition'
 import { useSubscriptionConnection } from './subscription-client'
-import { DesktopWelcome } from './DesktopWelcome'
-import { DesktopConnectionPage } from './DesktopConnectionPage'
 import {
   GO_HOME_EVENT,
   SHOW_INTRO_EVENT,
@@ -16,6 +14,16 @@ import {
   type DesktopPage,
 } from './desktop-start'
 import { OPEN_AI_SETTINGS_EVENT } from './special-common'
+
+const LazySettingsModal = lazy(() =>
+  import('./SettingsModal').then((m) => ({ default: m.SettingsModal })),
+)
+const LazyDesktopWelcome = lazy(() =>
+  import('./DesktopWelcome').then((m) => ({ default: m.DesktopWelcome })),
+)
+const LazyDesktopConnectionPage = lazy(() =>
+  import('./DesktopConnectionPage').then((m) => ({ default: m.DesktopConnectionPage })),
+)
 
 export function WorkspaceHome() {
   // straight to the home: the intro is one click away (TrialHome's 소개 button)
@@ -68,21 +76,27 @@ export function WorkspaceHome() {
             background: '#07080b',
           }}
         >
-          {page === 'welcome' ? (
-            <DesktopWelcome onConnect={() => setPage('connection')} onStart={start} />
-          ) : (
-            <DesktopConnectionPage
-              connection={connection}
-              state={connectionState}
-              provider={activeProvider?.connected ? activeProvider.provider : undefined}
-              onBack={() => setPage('welcome')}
-              onStart={start}
-            />
-          )}
+          <Suspense fallback={null}>
+            {page === 'welcome' ? (
+              <LazyDesktopWelcome onConnect={() => setPage('connection')} onStart={start} />
+            ) : (
+              <LazyDesktopConnectionPage
+                connection={connection}
+                state={connectionState}
+                provider={activeProvider?.connected ? activeProvider.provider : undefined}
+                onBack={() => setPage('welcome')}
+                onStart={start}
+              />
+            )}
+          </Suspense>
         </div>
       )}
       <LaunchRecoveryList />
-      {target && <SettingsModal target={target} onClose={() => setTarget(null)} />}
+      {target && (
+        <Suspense fallback={null}>
+          <LazySettingsModal target={target} onClose={() => setTarget(null)} />
+        </Suspense>
+      )}
       {(target || page === 'connection') && !isWebEdition() && notice.due && (
         <FirstConnectionDialog onAcknowledge={notice.acknowledge} />
       )}

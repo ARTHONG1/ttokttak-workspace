@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { RecentEntry } from '../../shared/home-api'
 import iconHwp from './assets/file-hwp.svg'
@@ -10,10 +10,15 @@ import iconMd from './assets/file-md.svg'
 import iconHtml from './assets/file-html.svg'
 import iconMindmap from './assets/file-mindmap.svg'
 import iconEpub from './assets/file-epub.svg'
-import { ClassTools } from './ClassTools'
 import { HubTiles, type HubPage } from './HubTiles'
-import { SpecialFeatures } from './SpecialFeatures'
 import { GO_HOME_EVENT, SHOW_INTRO_EVENT } from './desktop-start'
+
+const LazySpecialFeatures = lazy(() =>
+  import('./SpecialFeatures').then((m) => ({ default: m.SpecialFeatures })),
+)
+const LazyClassTools = lazy(() =>
+  import('./ClassTools').then((m) => ({ default: m.ClassTools })),
+)
 import {
   consumeWebPendingNewDoc,
   consumeWebPendingOpenFile,
@@ -217,15 +222,21 @@ export function TrialHome({
   if (page) {
     return (
       <div className="trial">
-        {page === 'work' ? (
-          <SpecialFeatures
-            variant="web"
-            onExit={() => setPage(null)}
-            onSelectFeature={onOpenWorkFeature}
-          />
-        ) : (
-          <ClassTools variant="web" onExit={() => setPage(null)} onWork={() => setPage('work')} />
-        )}
+        <Suspense fallback={<div className="trial-main" aria-busy="true" />}>
+          {page === 'work' ? (
+            <LazySpecialFeatures
+              variant="web"
+              onExit={() => setPage(null)}
+              onSelectFeature={onOpenWorkFeature}
+            />
+          ) : (
+            <LazyClassTools
+              variant="web"
+              onExit={() => setPage(null)}
+              onWork={() => setPage('work')}
+            />
+          )}
+        </Suspense>
       </div>
     )
   }

@@ -4,7 +4,6 @@
  * document upload to the server); cart screenshots are validated and encoded as base64 for
  * the AI vision turn at /__web/pumui-ai.
  */
-import { xlsxToText } from '@genoffice/file-parse/xlsx'
 import type { HwpDocument } from '@rhwp/core'
 import type { CartFileKind, CartFileResult } from '../../../shared/home-api'
 import { decodeCsvBytes } from '../record/record-core'
@@ -251,8 +250,13 @@ export interface CartParserDeps {
   readHwp(bytes: Uint8Array): Promise<string>
 }
 
+async function xlsxBytesToText(bytes: Uint8Array): Promise<string> {
+  const { xlsxToText } = await import('@genoffice/file-parse/xlsx')
+  return xlsxToText(bytes)
+}
+
 const DEFAULT_DEPS: CartParserDeps = {
-  readXlsx: xlsxToText,
+  readXlsx: xlsxBytesToText,
   readPdf: pdfBytesToText,
   readHwp: hwpBytesToText,
 }
