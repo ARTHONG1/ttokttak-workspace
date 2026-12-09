@@ -14,7 +14,14 @@ import { ClassTools } from './ClassTools'
 import { HubTiles, type HubPage } from './HubTiles'
 import { SpecialFeatures } from './SpecialFeatures'
 import { GO_HOME_EVENT, SHOW_INTRO_EVENT } from './desktop-start'
-import { isWebEdition, webAddressFeature } from './edition'
+import {
+  consumeWebPendingNewDoc,
+  consumeWebPendingOpenFile,
+  isWebEdition,
+  webAddressFeature,
+  type WorkFeatureId,
+} from './edition'
+import { takePendingWebFile } from './home-web/pending-file'
 import { DesktopPopups, HomePromos, useNotices } from './notice/HomeNotices'
 import './trial-home.css'
 
@@ -135,11 +142,42 @@ function ago(ms: number): string {
   return date.getMonth() + 1 + '월 ' + date.getDate() + '일'
 }
 
-export function TrialHome(): ReactElement {
+export function TrialHome({
+  onOpenWorkFeature,
+}: {
+  /** light web home (/): route 똑딱업무 card clicks without spawning a session ahead of time */
+  onOpenWorkFeature?: (id: WorkFeatureId) => void
+} = {}): ReactElement {
   const recents = useRecents()
   const notices = useNotices()
   const [dragging, setDragging] = useState(false)
-  const [page, setPage] = useState<HubPage | null>(() => (webAddressFeature() ? 'work' : null))
+  const [page, setPage] = useState<HubPage | null>(() =>
+    !onOpenWorkFeature && webAddressFeature() ? 'work' : null,
+  )
+
+  useEffect(() => {
+    // full web work space (/app): complete a one-shot action handed off from the light home (/)
+    if (!isWebEdition() || onOpenWorkFeature) return
+    const pendingExt = consumeWebPendingNewDoc()
+    if (pendingExt) {
+      const target = NEW_ITEMS.find((item) => item.ext === pendingExt)
+      if (target) void target.make()
+      return
+    }
+    if (!consumeWebPendingOpenFile()) return
+    void (async () => {
+      const file = await takePendingWebFile()
+      if (!file) return
+      const host = (
+        window.parent as Window & {
+          __electronHost?: { uploadFile?: (picked: File) => Promise<string> }
+        }
+      )?.__electronHost
+      if (!host?.uploadFile) return
+      const uploadedPath = await host.uploadFile(file)
+      if (uploadedPath) await window.aiOffice.openPath(uploadedPath)
+    })().catch((err) => console.warn('[trial-home] pending file handoff failed', err))
+  }, [onOpenWorkFeature])
 
   useEffect(() => {
     const goHome = () => setPage(null)
@@ -180,7 +218,11 @@ export function TrialHome(): ReactElement {
     return (
       <div className="trial">
         {page === 'work' ? (
-          <SpecialFeatures variant="web" onExit={() => setPage(null)} />
+          <SpecialFeatures
+            variant="web"
+            onExit={() => setPage(null)}
+            onSelectFeature={onOpenWorkFeature}
+          />
         ) : (
           <ClassTools variant="web" onExit={() => setPage(null)} onWork={() => setPage('work')} />
         )}

@@ -609,7 +609,7 @@ function ensureRecordCookieHeader(req) {
  * page names its files relative to itself, which the app-file route serves; the icon and the
  * 알림·홍보 popups are the web app's own (client/).
  */
-async function sendLightPage(res, file, title, headers) {
+async function sendLightPage(res, file, title, headers, req) {
   const page = await fsp.readFile(path.join(RECORD_PAGE_DIR, file), 'utf8').catch(() => null)
   if (!page) return send(res, 503, title + ' 화면을 준비하고 있어요. 잠시 뒤 다시 열어 주세요.')
   const head =
@@ -617,7 +617,8 @@ async function sendLightPage(res, file, title, headers) {
     encodeURI(RECORD_PAGE_DIR) +
     '/"><link rel="icon" href="/__web/icon.png"><link rel="stylesheet" href="/__web/announcements.css">'
   const popups = '<script type="module" src="/__web/announcements.js"></script></body>'
-  return send(res, 200, page.replace('<head>', '<head>' + head).replace('</body>', popups), {
+  const html = page.replace('<head>', '<head>' + head).replace('</body>', popups)
+  return send(res, 200, req ? withPopupEditor(html, req) : html, {
     'Content-Type': 'text/html; charset=utf-8',
     ...headers,
   })
@@ -786,9 +787,15 @@ async function handleHttp(req, res) {
   if (signLight && (p === '/ttoksign' || p === '/ttoksign/')) {
     return sendLightPage(res, 'sign-web.html', '똑딱서명', {})
   }
+  // / is the light home hub page: renders TrialHome, 똑딱업무 list and 똑딱수업 with no work
+  // space behind them; only document editing/conversion/organization/quiz hand off to /app.
+  // WEB_HOME_LIGHT=0 puts / back on the full work space.
+  const homeLight = process.env.WEB_HOME_LIGHT !== '0'
+  if (homeLight && (p === '/' || p === '/index.html')) {
+    return sendLightPage(res, 'home-web.html', '똑딱작업실', {}, req)
+  }
   if (
-    p === '/' ||
-    p === '/index.html' ||
+    (!homeLight && (p === '/' || p === '/index.html')) ||
     p === '/app' ||
     p === '/app/' ||
     (!pumuiLight && (p === '/ttokpumui' || p === '/ttokpumui/')) ||

@@ -124,6 +124,8 @@ export default defineConfig({
           'doc-picker': resolve(__dirname, 'src/renderer/doc-picker.html'),
           // Quick Look preview window (see src/main/quick-look/quick-look-window.ts)
           'quick-look': resolve(__dirname, 'src/renderer/quick-look.html'),
+          // the web edition's light home hub page at / (web/runtime/gateway.mjs)
+          'home-web': resolve(__dirname, 'src/renderer/home-web.html'),
           // the web edition's light 생기부 page at /saenggibu (web/runtime/gateway.mjs)
           'record-web': resolve(__dirname, 'src/renderer/record-web.html'),
           // the web edition's light 품의서 생성 page at /ttokpumui (web/runtime/gateway.mjs)

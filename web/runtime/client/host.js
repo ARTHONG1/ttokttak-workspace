@@ -24,6 +24,10 @@
   var nextId = 1
   var appMenu = { id: null, items: [] }
   var uploadRoot = ''
+  var resolveUploadRoot = null
+  var uploadRootReady = new Promise(function (resolve) {
+    resolveUploadRoot = resolve
+  })
   var uploads = new Set()
   var lastPoint = { x: 80, y: 80 }
   var ws = null
@@ -54,6 +58,7 @@
         })
         .then(function (j) {
           uploadRoot = j.root
+          if (resolveUploadRoot) resolveUploadRoot(uploadRoot)
         })
         .catch(function () {})
     }
@@ -524,6 +529,14 @@
     var path = uploadRoot + '/' + uploadFolder() + '/' + file.name
     upload(file, path, null)
     return path
+  }
+  function uploadFile(file) {
+    var ready = uploadRoot ? Promise.resolve(uploadRoot) : uploadRootReady
+    return ready.then(function (rootDir) {
+      if (!rootDir) return ''
+      var path = rootDir + '/' + uploadFolder() + '/' + file.name
+      return upload(file, path, null)
+    })
   }
   // Each pick gets its own folder so two files with the same name never meet; the
   // folder is named by the time it was opened, which is what the home list shows.
@@ -1081,6 +1094,7 @@
       rawSend({ t: 'wc-event', wc: wc, ev: ev, data: data || null })
     },
     reserveUpload: reserveUpload,
+    uploadFile: uploadFile,
     key: onKey,
     pointer: function (wc, x, y) {
       var rec = wcs.get(wc)

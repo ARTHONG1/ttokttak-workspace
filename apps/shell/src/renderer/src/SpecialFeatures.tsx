@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { PUMUI_FILE_EXTENSION } from '@genoffice/ttokttak-extension/package'
 import type { CartFileKind } from '../../shared/home-api'
@@ -25,15 +25,97 @@ import {
   downloadBlob,
   useToast,
 } from './special-common'
-import { QuizGenerator, QuizIcon } from './QuizGenerator'
-import { TtokSign } from './sign/TtokSign'
 import { FeatureVideoPreview, RECORD_VIDEO, SignVideoPreview } from './sign/sign-video'
-import { ConvertIcon, TtokConvert } from './convert/TtokConvert'
-import { OrganizeIcon, TtokOrganize } from './organize/TtokOrganize'
-import { SchoolRecord } from './record/SchoolRecord'
 import { DirectTransferControls, useDirectTransferProgress } from './direct-transfer-controls'
 import './special-features.css'
 import './quiz-generator.css'
+
+const LazyQuizGenerator = lazy(() =>
+  import('./QuizGenerator').then((m) => ({ default: m.QuizGenerator })),
+)
+const LazyTtokSign = lazy(() => import('./sign/TtokSign').then((m) => ({ default: m.TtokSign })))
+const LazyTtokConvert = lazy(() =>
+  import('./convert/TtokConvert').then((m) => ({ default: m.TtokConvert })),
+)
+const LazyTtokOrganize = lazy(() =>
+  import('./organize/TtokOrganize').then((m) => ({ default: m.TtokOrganize })),
+)
+const LazySchoolRecord = lazy(() =>
+  import('./record/SchoolRecord').then((m) => ({ default: m.SchoolRecord })),
+)
+
+function QuizCardIcon(): ReactElement {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.5" y="3.5" width="17" height="17" rx="4" stroke="currentColor" strokeWidth="1.7" />
+      <path
+        d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.9-1.1 1.6v.4"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+      <circle cx="12" cy="16.6" r="1" fill="currentColor" />
+    </svg>
+  )
+}
+
+function ConvertCardIcon(): ReactElement {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 3.5h7l3.5 3.5v5"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M11.5 3.5V7h3.5" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+      <path d="M5 3.5v15h5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path
+        d="M14 15.5h6.5m0 0-2.4-2.4m2.4 2.4-2.4 2.4M20.5 20H14m0 0 2.4-2.4M14 20l2.4 2.4"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function OrganizeCardIcon(): ReactElement {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.5" y="3.5" width="7" height="9" rx="1.6" stroke="currentColor" strokeWidth="1.7" />
+      <rect
+        x="13.5"
+        y="3.5"
+        width="7"
+        height="5.5"
+        rx="1.6"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      />
+      <rect
+        x="13.5"
+        y="12"
+        width="7"
+        height="8.5"
+        rx="1.6"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      />
+      <rect
+        x="3.5"
+        y="15.5"
+        width="7"
+        height="5"
+        rx="1.6"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      />
+    </svg>
+  )
+}
 
 /**
  * 특화 기능: tools made for Korean school and public-office work, opened from the
@@ -371,11 +453,11 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
                 <span className="sf-work-kicker">{CARD_VISUAL[f.id].kicker}</span>
                 <span className="sf-work-paper" aria-hidden="true">
                   {f.id === 'quiz' ? (
-                    <QuizIcon />
+                    <QuizCardIcon />
                   ) : f.id === 'convert' ? (
-                    <ConvertIcon />
+                    <ConvertCardIcon />
                   ) : f.id === 'organize' ? (
-                    <OrganizeIcon />
+                    <OrganizeCardIcon />
                   ) : (
                     <ProposalIcon />
                   )}
@@ -1257,14 +1339,25 @@ export function ProposalGenerator({
 export function SpecialFeatures({
   variant,
   onExit,
+  onSelectFeature,
 }: {
   /** desktop: the home's content pane; web: the trial home's whole page */
   variant: 'desktop' | 'web'
   /** web only: back to the trial home */
   onExit?: () => void
+  /** light web home: route feature cards to light pages (/saenggibu, /ttokpumui, /ttoksign) or /app */
+  onSelectFeature?: (id: FeatureId) => void
 }): ReactElement {
-  const [open, setOpen] = useState<FeatureId | null>(() => webAddressFeature())
-  useEffect(() => clearWebAddressFeature(), [])
+  const [open, setOpen] = useState<FeatureId | null>(() =>
+    onSelectFeature ? null : webAddressFeature(),
+  )
+  useEffect(() => {
+    if (!onSelectFeature) clearWebAddressFeature()
+  }, [onSelectFeature])
+  const handleOpen = (id: FeatureId) => {
+    if (onSelectFeature) onSelectFeature(id)
+    else setOpen(id)
+  }
   return (
     <div className={'sf sf-' + variant} data-testid="special-features">
       {open === null && onExit && (
@@ -1274,18 +1367,22 @@ export function SpecialFeatures({
       )}
       {open === 'proposal' ? (
         <ProposalGenerator onBack={() => setOpen(null)} />
-      ) : open === 'quiz' ? (
-        <QuizGenerator onBack={() => setOpen(null)} />
-      ) : open === 'sign' ? (
-        <TtokSign onBack={() => setOpen(null)} />
-      ) : open === 'convert' ? (
-        <TtokConvert onBack={() => setOpen(null)} />
-      ) : open === 'organize' ? (
-        <TtokOrganize onBack={() => setOpen(null)} />
-      ) : open === 'record' ? (
-        <SchoolRecord onBack={() => setOpen(null)} />
+      ) : open !== null ? (
+        <Suspense fallback={<div className="sf-list" aria-busy="true" />}>
+          {open === 'quiz' ? (
+            <LazyQuizGenerator onBack={() => setOpen(null)} />
+          ) : open === 'sign' ? (
+            <LazyTtokSign onBack={() => setOpen(null)} />
+          ) : open === 'convert' ? (
+            <LazyTtokConvert onBack={() => setOpen(null)} />
+          ) : open === 'organize' ? (
+            <LazyTtokOrganize onBack={() => setOpen(null)} />
+          ) : (
+            <LazySchoolRecord onBack={() => setOpen(null)} />
+          )}
+        </Suspense>
       ) : (
-        <FeatureList onOpen={setOpen} />
+        <FeatureList onOpen={handleOpen} />
       )}
     </div>
   )

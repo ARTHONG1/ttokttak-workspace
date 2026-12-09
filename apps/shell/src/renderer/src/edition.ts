@@ -8,31 +8,94 @@ export function isWebEdition(): boolean {
   return typeof document !== 'undefined' && document.documentElement.dataset.edition === 'web'
 }
 
-/**
- * The web addresses that open a page straight away (links shared on Instagram):
- * /saenggibu opens 똑딱업무 › 생기부, /ttokpumui opens 똑딱업무 › 품의서 생성 and /ttoksign
- * opens 똑딱업무 › 똑딱서명. The pages run in frames of the same origin, so the address is the
- * top window's.
- */
-export function webAddressFeature(): 'record' | 'sign' | 'proposal' | null {
-  if (!isWebEdition()) return null
+export type WorkFeatureId = 'proposal' | 'quiz' | 'sign' | 'convert' | 'organize' | 'record'
+
+const WORK_FEATURE_IDS = new Set<string>([
+  'proposal',
+  'quiz',
+  'sign',
+  'convert',
+  'organize',
+  'record',
+])
+
+const NEW_DOC_EXTS = new Set<string>(['hwp', 'docx', 'xlsx', 'pptx', 'pdf', 'md', 'html', 'xmind'])
+
+function topLocation(): Location | null {
   try {
-    const address = window.top?.location.pathname ?? ''
-    if (/^\/saenggibu\/?$/.test(address)) return 'record'
-    if (/^\/ttokpumui\/?$/.test(address)) return 'proposal'
-    if (/^\/ttoksign\/?$/.test(address)) return 'sign'
-    return null
+    return window.top?.location ?? null
   } catch {
     return null
   }
 }
 
-/** once that page is open the address goes back to /, so 처음 화면 and a reload work as usual */
+/**
+ * The web addresses that open a page straight away (links shared on Instagram, or handoffs from
+ * the light home at /): /saenggibu, /ttokpumui, /ttoksign, or /app?open=<feature>.
+ * The pages run in frames of the same origin, so the address is the top window's.
+ */
+export function webAddressFeature(): WorkFeatureId | null {
+  if (!isWebEdition()) return null
+  const loc = topLocation()
+  if (!loc) return null
+  if (/^\/saenggibu\/?$/.test(loc.pathname)) return 'record'
+  if (/^\/ttokpumui\/?$/.test(loc.pathname)) return 'proposal'
+  if (/^\/ttoksign\/?$/.test(loc.pathname)) return 'sign'
+  const open = new URLSearchParams(loc.search).get('open')
+  if (open && WORK_FEATURE_IDS.has(open)) return open as WorkFeatureId
+  return null
+}
+
+/** once that page is open the address goes back to a clean URL so 처음 화면 and reload work cleanly */
 export function clearWebAddressFeature(): void {
   if (webAddressFeature() === null) return
   try {
-    window.top?.history.replaceState(null, '', '/' + (window.top?.location.search ?? ''))
+    const loc = window.top?.location
+    if (!loc) return
+    const params = new URLSearchParams(loc.search)
+    if (params.has('open')) {
+      params.delete('open')
+      const qs = params.toString()
+      window.top?.history.replaceState(null, '', loc.pathname + (qs ? '?' + qs : ''))
+      return
+    }
+    window.top?.history.replaceState(null, '', '/' + (loc.search ?? ''))
   } catch {
     // the address stays; the page is already open
   }
+}
+
+/** one-shot ?new=<ext> handoff from the light home (/) to the full work space (/app) */
+export function consumeWebPendingNewDoc(): string | null {
+  if (!isWebEdition()) return null
+  const loc = topLocation()
+  if (!loc) return null
+  const params = new URLSearchParams(loc.search)
+  const ext = params.get('new')
+  if (!ext || !NEW_DOC_EXTS.has(ext)) return null
+  try {
+    params.delete('new')
+    const qs = params.toString()
+    window.top?.history.replaceState(null, '', loc.pathname + (qs ? '?' + qs : ''))
+  } catch {
+    // ignore history restriction
+  }
+  return ext
+}
+
+/** one-shot ?openPendingFile=1 handoff from the light home (/) to the full work space (/app) */
+export function consumeWebPendingOpenFile(): boolean {
+  if (!isWebEdition()) return false
+  const loc = topLocation()
+  if (!loc) return false
+  const params = new URLSearchParams(loc.search)
+  if (params.get('openPendingFile') !== '1') return false
+  try {
+    params.delete('openPendingFile')
+    const qs = params.toString()
+    window.top?.history.replaceState(null, '', loc.pathname + (qs ? '?' + qs : ''))
+  } catch {
+    // ignore history restriction
+  }
+  return true
 }
