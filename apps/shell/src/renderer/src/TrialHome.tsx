@@ -16,9 +16,7 @@ import { GO_HOME_EVENT, SHOW_INTRO_EVENT } from './desktop-start'
 const LazySpecialFeatures = lazy(() =>
   import('./SpecialFeatures').then((m) => ({ default: m.SpecialFeatures })),
 )
-const LazyClassTools = lazy(() =>
-  import('./ClassTools').then((m) => ({ default: m.ClassTools })),
-)
+const LazyClassTools = lazy(() => import('./ClassTools').then((m) => ({ default: m.ClassTools })))
 import {
   consumeWebPendingNewDoc,
   consumeWebPendingOpenFile,
