@@ -5,6 +5,7 @@ import {
   ASARI_URL,
   asariAnswerText,
   asariConfigFromEnv,
+  asariMaxTokens,
   createAsari,
 } from '../../../web/runtime/asari-ai.mjs'
 
@@ -87,12 +88,33 @@ describe('asariConfigFromEnv', () => {
   })
 })
 
+describe('asariMaxTokens', () => {
+  it('adds room for thinking up to the cap, and 0 keeps the page value', () => {
+    const c = asariConfigFromEnv({})
+    expect(c.extraTokens).toBe(8000)
+    expect(c.maxTokensCap).toBe(16000)
+    expect(asariMaxTokens(c, 4000)).toBe(12000)
+    expect(asariMaxTokens(c, 800)).toBe(8800)
+    expect(asariMaxTokens({ ...c, maxTokensCap: 10000 }, 4000)).toBe(10000)
+    const off = asariConfigFromEnv({ ASARI_EXTRA_TOKENS: '0' })
+    expect(off.extraTokens).toBe(0)
+    expect(asariMaxTokens(off, 4000)).toBe(4000)
+    // a cap below the page value never lowers it
+    expect(asariMaxTokens({ ...c, maxTokensCap: 100 }, 4000)).toBe(4000)
+    // a value it cannot read keeps the default
+    expect(asariConfigFromEnv({ ASARI_EXTRA_TOKENS: 'lots' }).extraTokens).toBe(8000)
+  })
+})
+
 describe('asariAnswerText', () => {
   it('drops the think part', () => {
     const body = { choices: [{ message: { content: '<think>음…</think>\n세특 문장' } }] }
     expect(asariAnswerText(body)).toBe('세특 문장')
     expect(asariAnswerText({ choices: [{ message: { content: '생각</think>답' } }] })).toBe('답')
     expect(asariAnswerText({})).toBe('')
+    expect(
+      asariAnswerText({ choices: [{ message: { content: '<think>끝나지 않은 생각' } }] }),
+    ).toBe('')
   })
 })
 
@@ -110,7 +132,7 @@ describe('createAsari', () => {
         { role: 'system', content: request.system },
         { role: 'user', content: request.text },
       ],
-      max_tokens: 800,
+      max_tokens: 8800,
       stream: false,
     })
   })
@@ -174,7 +196,9 @@ describe('createAsari', () => {
   ])('goes to Vertex on %s, without trying other keys', async (_name, reply) => {
     const t = setup(reply)
     await expect(t.ask()).resolves.toBe('vertex answer')
-    expect(t.fetch.calls).toHaveLength(1)
+    // a 400 is asked once more of the same key with the page's max_tokens
+    expect(new Set(t.fetch.calls.map((c) => c.key)).size).toBe(1)
+    expect(t.fetch.calls.length).toBeLessThanOrEqual(2)
   })
 
   it('stops asking Asari after repeated errors, then checks it again with one request', async () => {
@@ -354,5 +378,52 @@ describe('createAsari', () => {
       expect(seen).not.toContain(key)
       expect(seen).not.toContain(key.slice(-6))
     }
+  })
+
+  it('sends the page value from env ASARI_EXTRA_TOKENS=0', async () => {
+    const t = setup(() => answerBody('ok'), { ASARI_EXTRA_TOKENS: '0' })
+    await t.ask()
+    expect(JSON.parse(t.fetch.calls[0].init.body).max_tokens).toBe(800)
+  })
+
+  it('on a 400 asks again with the page value, and keeps to it after that', async () => {
+    const t = setup((_key, _n, init) =>
+      JSON.parse(init.body).max_tokens > 800 ? status(400) : answerBody('ok'),
+    )
+    await expect(t.ask()).resolves.toBe('ok')
+    expect(t.fetch.calls.map((c) => JSON.parse(c.init.body).max_tokens)).toEqual([8800, 800])
+    await expect(t.ask()).resolves.toBe('ok')
+    expect(JSON.parse(t.fetch.calls[2].init.body).max_tokens).toBe(800)
+    expect(t.vertex).not.toHaveBeenCalled()
+  })
+
+  it('keeps the larger value when the 400 was the request itself', async () => {
+    const t = setup(() => status(400))
+    await expect(t.ask()).resolves.toBe('vertex answer')
+    const t2 = t.fetch.calls.length
+    await t.ask()
+    expect(JSON.parse(t.fetch.calls[t2].init.body).max_tokens).toBe(8800)
+  })
+
+  it('writes numbers only for an empty answer', async () => {
+    const t = setup(
+      () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              { finish_reason: 'length', message: { content: '<think>비밀 메모 ' + KEYS[0] } },
+            ],
+            usage: { completion_tokens: 8800 },
+          }),
+          { status: 200 },
+        ),
+    )
+    await expect(t.ask()).resolves.toBe('vertex answer')
+    const line = t.logs.find((l) => l.includes('empty answer'))
+    expect(line).toContain('finish length')
+    expect(line).toContain('completion tokens 8800')
+    expect(line).toContain('max_tokens 8800')
+    expect(line).not.toContain('비밀')
+    for (const key of KEYS) expect(t.logs.join('\n')).not.toContain(key)
   })
 })

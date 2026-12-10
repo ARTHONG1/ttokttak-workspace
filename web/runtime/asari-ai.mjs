@@ -8,6 +8,11 @@
  * - ASARI_ENABLED=0 turns Asari off at once (every request goes to Vertex as before).
  * - ASARI_UNTIL (default 2027-01-01 00:00 KST): from then on Asari is not asked at all.
  * - ASARI_ROUTES (default "record"): which light pages use it ("record", "pumui").
+ * - ASARI_EXTRA_TOKENS (default 8000) is added to the page's max_tokens for Asari only, up to
+ *   ASARI_MAX_TOKENS_CAP (default 16000): the model's hidden thinking counts against max_tokens,
+ *   and without room it can stop before writing the answer. 0 sends the page's value as it is.
+ *   On a 400 the request is sent again with the page's value; when that one is not refused, the
+ *   larger value is not sent again until the server restarts.
  *
  * One request: the key with the most free room is asked (ties at random), so all keys work in
  * parallel. Each key has its own number of requests at once, starting at ASARI_START_IN_FLIGHT,
@@ -32,6 +37,12 @@ const ROUTES = new Set(['record', 'pumui'])
 const positive = (value, fallback) => {
   const n = Number(value)
   return Number.isFinite(n) && n > 0 ? n : fallback
+}
+
+const notNegative = (value, fallback) => {
+  if (value === undefined || value === null || value === '') return fallback
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 0 ? n : fallback
 }
 
 /** the settings, from the server's env; keys are the raw strings and stay inside this module */
@@ -71,17 +82,31 @@ export function asariConfigFromEnv(env = process.env) {
     tripWindowMs: positive(env.ASARI_TRIP_WINDOW_MS, 30_000),
     tripRestMs: positive(env.ASARI_TRIP_REST_MS, 30_000),
     summaryMs: positive(env.ASARI_SUMMARY_MS, 5 * 60_000),
+    extraTokens: Math.floor(notNegative(env.ASARI_EXTRA_TOKENS, 8000)),
+    maxTokensCap: Math.floor(positive(env.ASARI_MAX_TOKENS_CAP, 16_000)),
   }
+}
+
+/** the max_tokens sent to Asari: the page's value plus room for thinking, never below the page's */
+export function asariMaxTokens(config, pageMaxTokens) {
+  const page = Math.max(1, Math.floor(Number(pageMaxTokens) || 1))
+  const extra = Math.max(0, Math.floor(Number(config.extraTokens) || 0))
+  const cap = Math.max(page, Math.floor(Number(config.maxTokensCap) || page))
+  return Math.min(cap, page + extra)
 }
 
 /** an answer without the model's <think> part, or '' when nothing is left */
 export function asariAnswerText(body) {
   const content = body?.choices?.[0]?.message?.content
   if (typeof content !== 'string') return ''
-  return content
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/^[\s\S]*<\/think>/i, '')
-    .trim()
+  return (
+    content
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/^[\s\S]*<\/think>/i, '')
+      // thinking cut off by max_tokens, never closed: there is no answer after it
+      .replace(/<think>[\s\S]*$/i, '')
+      .trim()
+  )
 }
 
 /**
@@ -108,6 +133,8 @@ export function createAsari(config, deps = {}) {
   const breaker = { failures: [], openUntil: 0, probing: false, open: false }
   const counts = { asari: 0, vertex: {} }
   let summaryAt = now()
+  // set when Asari refused the larger max_tokens once: from then on the page's value is sent
+  let raiseRefused = false
 
   const toVertex = (reason) => {
     counts.vertex[reason] = (counts.vertex[reason] || 0) + 1
@@ -191,6 +218,19 @@ export function createAsari(config, deps = {}) {
 
   /** one key's answer: { ok: true, text } or { ok: false, status | reason } */
   async function askKey(key, request, signal) {
+    const raised = raiseRefused ? request.maxTokens : asariMaxTokens(config, request.maxTokens)
+    const result = await askKeyOnce(key, request, raised, signal)
+    if (result.status !== 400 || raised === request.maxTokens || signal.aborted) return result
+    // a 400 may be the larger value or the request itself: ask once more with the page's value
+    const again = await askKeyOnce(key, request, request.maxTokens, signal)
+    if (again.status !== 400 && !raiseRefused) {
+      raiseRefused = true
+      log('[asari] max_tokens ' + raised + ' refused (400), the page value is sent from now on')
+    }
+    return again
+  }
+
+  async function askKeyOnce(key, request, maxTokens, signal) {
     const controller = new AbortController()
     const onAbort = () => controller.abort()
     signal.addEventListener('abort', onAbort)
@@ -206,7 +246,7 @@ export function createAsari(config, deps = {}) {
             { role: 'system', content: request.system },
             { role: 'user', content: request.text },
           ],
-          max_tokens: request.maxTokens,
+          max_tokens: maxTokens,
           stream: false,
         }),
       })
@@ -215,8 +255,26 @@ export function createAsari(config, deps = {}) {
         res.body?.cancel?.().catch?.(() => {})
         return { ok: false, status: res.status }
       }
-      const text = asariAnswerText(await res.json())
-      return text ? { ok: true, text } : { ok: false, reason: 'empty' }
+      const body = await res.json()
+      const text = asariAnswerText(body)
+      if (text) return { ok: true, text }
+      // numbers only: never the content or the key
+      const choice = body?.choices?.[0]
+      const content = choice?.message?.content
+      const reasoning = choice?.message?.reasoning_content
+      log(
+        '[asari] empty answer: finish ' +
+          String(choice?.finish_reason ?? '-').slice(0, 20) +
+          ', completion tokens ' +
+          (Number(body?.usage?.completion_tokens) || 0) +
+          ', content chars ' +
+          (typeof content === 'string' ? content.length : 0) +
+          ', reasoning chars ' +
+          (typeof reasoning === 'string' ? reasoning.length : 0) +
+          ', max_tokens ' +
+          maxTokens,
+      )
+      return { ok: false, reason: 'empty' }
     } catch {
       if (signal.aborted) return { ok: false, reason: 'aborted' }
       return { ok: false, reason: controller.signal.aborted ? 'timeout' : 'network' }
