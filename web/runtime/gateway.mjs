@@ -22,10 +22,26 @@ import {
   parsePumuiAiRequest,
   parseRecordAiRequest,
 } from './record-ai.mjs'
+import { asariConfigFromEnv, createAsari } from './asari-ai.mjs'
 import zlib from 'node:zlib'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const vertexTiers = createRequire(import.meta.url)('./vertex-auth.cjs')
+// December 2026 only (asari-ai.mjs): the light 생기부 asks Asari first, Vertex second. The keys
+// are read once and then dropped from this process's env, so no work space ever sees them.
+const asariConfig = asariConfigFromEnv()
+delete process.env.ASARI_API_KEYS
+const asari = createAsari(asariConfig)
+console.log(
+  asariConfig.enabled && asariConfig.keys.length > 0 && Date.now() < asariConfig.until
+    ? '[asari] on: ' +
+        asariConfig.keys.length +
+        ' keys, until ' +
+        new Date(asariConfig.until).toISOString() +
+        ', for ' +
+        [...asariConfig.routes].join(',')
+    : '[asari] off',
+)
 const APP_ROOT = path.resolve(process.env.WEB_APP_ROOT || path.join(HERE, '..', '..'))
 const CLIENT = path.join(HERE, 'client')
 // the light 생기부 page (/saenggibu): the shell's record-web.html entry, built with its renderer
@@ -159,10 +175,12 @@ class Session {
   }
   start() {
     this.stop()
+    const { ASARI_API_KEYS: _asariKeys, ...serverEnv } = process.env
     const child = fork(path.join(HERE, 'session-host.cjs'), [], {
       cwd: this.home,
       env: {
-        ...process.env,
+        // never the Asari keys (asari-ai.mjs): they belong to the light pages only
+        ...serverEnv,
         HOME: this.home,
         TMPDIR: path.join(this.dir, 'tmp'),
         WEB_SESSION_DIR: this.dir,
@@ -629,7 +647,7 @@ async function sendLightPage(res, file, title, headers, req) {
  * Only this site's own page in a person's browser may ask; the limits and the models are
  * record-ai.mjs's and vertex-auth.cjs's, whatever the request says.
  */
-async function answerLightAi(req, res, { tag, screenName, bodyLimit, parse }) {
+async function answerLightAi(req, res, { tag, route, screenName, bodyLimit, parse }) {
   const json = (status, body, headers = {}) =>
     send(res, status, JSON.stringify(body), {
       'Content-Type': 'application/json; charset=utf-8',
@@ -662,14 +680,20 @@ async function answerLightAi(req, res, { tag, screenName, bodyLimit, parse }) {
     if (!res.writableEnded) controller.abort()
   })
   try {
-    const text = await generateRecordText(parsed.request, {
-      fetch: globalThis.fetch,
-      token: vertexTiers.accessToken,
-      onUnauthorized: vertexTiers.clearAccessToken,
-      baseUrl: vertexTiers.vertexBaseUrl(),
-      chain: vertexTiers.basicModelChain,
-      onRefused: vertexTiers.noteRefused,
+    // Asari first while it may be asked; the Vertex path below is unchanged and answers whatever
+    // Asari cannot (asari-ai.mjs)
+    const text = await asari.answer(route, parsed.request, {
       signal: controller.signal,
+      vertex: (signal) =>
+        generateRecordText(parsed.request, {
+          fetch: globalThis.fetch,
+          token: vertexTiers.accessToken,
+          onUnauthorized: vertexTiers.clearAccessToken,
+          baseUrl: vertexTiers.vertexBaseUrl(),
+          chain: vertexTiers.basicModelChain,
+          onRefused: vertexTiers.noteRefused,
+          signal,
+        }),
     })
     return json(200, { text })
   } catch (err) {
@@ -689,6 +713,7 @@ async function answerLightAi(req, res, { tag, screenName, bodyLimit, parse }) {
 function answerRecordAi(req, res) {
   return answerLightAi(req, res, {
     tag: 'record-ai',
+    route: 'record',
     screenName: '생기부',
     bodyLimit: RECORD_AI_BODY_LIMIT,
     parse: parseRecordAiRequest,
@@ -698,6 +723,7 @@ function answerRecordAi(req, res) {
 function answerPumuiAi(req, res) {
   return answerLightAi(req, res, {
     tag: 'pumui-ai',
+    route: 'pumui',
     screenName: '품의서 생성',
     bodyLimit: PUMUI_AI_BODY_LIMIT,
     parse: parsePumuiAiRequest,
