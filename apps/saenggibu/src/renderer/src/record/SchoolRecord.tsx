@@ -52,6 +52,14 @@ import {
   type Work,
 } from './record-core'
 import { askRecordAi, cancelRecordAi, rewordWithAi } from './record-ai'
+
+/** 글 쓰는 방식: 똑딱AI's own short request, or the web app's long instructions */
+type PromptStyle = 'compact' | 'web'
+const PROMPT_STYLES: readonly { id: PromptStyle; label: string }[] = [
+  { id: 'compact', label: '기본 (짧은 지침)' },
+  { id: 'web', label: '웹앱과 같은 지침' },
+]
+const PROMPT_STYLE_KEY = 'ttokttak_saenggibu_prompt_style'
 import { NeisImport } from './NeisImport'
 import { NeisSettingsModal } from './NeisSettingsModal'
 import { applyNeisClass } from './record-neis'
@@ -296,6 +304,26 @@ export function SchoolRecord(): ReactElement {
   const [phrasesOf, setPhrasesOf] = useState<string | null>(null)
   /** a reworded text and what it was, by mode + ':' + id, to take the rewording back */
   const [reworded, setReworded] = useState<Record<string, { old: string; now: string }>>({})
+  /**
+   * how 똑딱AI is asked (2026-12-11): 'compact', its own short request held to the record's
+   * endings, or 'web', the long instructions the web app sends its AI, word for word
+   */
+  const [promptStyle, setPromptStyle] = useState<PromptStyle>(() => {
+    try {
+      return localStorage.getItem(PROMPT_STYLE_KEY) === 'web' ? 'web' : 'compact'
+    } catch {
+      return 'compact'
+    }
+  })
+  const promptStyleRef = useRef(promptStyle)
+  promptStyleRef.current = promptStyle
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROMPT_STYLE_KEY, promptStyle)
+    } catch {
+      // a full or closed storage: the page still works
+    }
+  }, [promptStyle])
   const work = works[mode]
   const [sendProgress, setSendProgress] = useState<RecordSendProgress | null>(null)
   const [sendNote, setSendNote] = useState<{ mode: RecordMode; text: string; ok: boolean } | null>(
@@ -406,11 +434,15 @@ export function SchoolRecord(): ReactElement {
       setDrafts((prev) => ({ ...prev, [student.id]: text.replace(/\s*\n\s*/g, ' ') }))
     const order = w.students.findIndex((s) => s.id === student.id) + 1 || undefined
     // 똑딱AI's own request: the notes sorted, with model answers ahead of it
-    const compact = {
-      system: COMPACT_SYSTEM,
-      text: compactRequest(m, w.info, w.length, w.instructions, student),
-      examples: compactExamples(m),
-    }
+    // 'web': no short request, so the main process sends the long instructions as they are
+    const compact =
+      promptStyleRef.current === 'web'
+        ? undefined
+        : {
+            system: COMPACT_SYSTEM,
+            text: compactRequest(m, w.info, w.length, w.instructions, student),
+            examples: compactExamples(m),
+          }
     const reply =
       m === 'subject'
         ? await askRecordAi(
@@ -907,6 +939,16 @@ export function SchoolRecord(): ReactElement {
                 value={work.length}
                 onPick={(length) => patch(mode, (w) => ({ ...w, length }))}
                 testId="record-length"
+              />
+            </div>
+            <div className="sf-field">
+              <span>글 쓰는 방식</span>
+              <Segs
+                label="글 쓰는 방식"
+                options={PROMPT_STYLES}
+                value={promptStyle}
+                onPick={setPromptStyle}
+                testId="record-prompt-style"
               />
             </div>
             <label className="sf-field">
