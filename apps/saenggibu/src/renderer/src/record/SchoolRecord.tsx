@@ -246,6 +246,43 @@ const studentsKey = (work: Work): string =>
 
 const NO_STUDENTS = studentsKey({ ...emptyWork() })
 
+/** who made 생기부, and the study group behind it: a coloured strip at the top of the web page (shown in 똑딱생기부 desktop as well) */
+const MAKER_ABOUT_URL = 'https://classddok.com/about'
+const ACE_URL = 'https://www.instagram.com/ace_teachers/'
+function MakerBanner(): ReactElement {
+  return (
+    <div className="sr-maker" data-testid="record-maker">
+      <a
+        className="sr-maker-me"
+        href={MAKER_ABOUT_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="record-maker-about"
+      >
+        <span className="sr-maker-mark" aria-hidden="true">
+          똑
+        </span>
+        <span className="sr-maker-text">
+          <small>만든 사람</small>
+          <b>개발자 AI찬우쌤</b>
+        </span>
+        <span className="sr-maker-go" aria-hidden="true">
+          ↗
+        </span>
+      </a>
+      <a
+        className="sr-maker-ace"
+        href={ACE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="record-maker-ace"
+      >
+        ACE 연구회 ↗
+      </a>
+    </div>
+  )
+}
+
 export function SchoolRecord(): ReactElement {
   const [mode, setMode] = useState<RecordMode>('subject')
   const [works, setWorks] = useState<Works>(initialWorks)
@@ -870,6 +907,7 @@ export function SchoolRecord(): ReactElement {
 
   return (
     <div className="sf-page sr-page">
+      <MakerBanner />
       <header className="sf-page-head">
         <span className="sf-card-icon">
           <RecordIcon />
