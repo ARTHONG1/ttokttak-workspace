@@ -102,6 +102,36 @@ function sendOriginals(exampleCount: number): boolean {
 
 let nextId = 1
 
+/** files stay in the browser: said the same way on the empty page and beside the request */
+function PrivacyNote(): ReactElement {
+  return (
+    <div className="tr-privacy" data-testid="rename-privacy">
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M10 2.5 4 4.8v4.6c0 3.7 2.5 6.6 6 8.1 3.5-1.5 6-4.4 6-8.1V4.8L10 2.5Z"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <path
+          d="m7.4 10 1.9 1.9 3.4-3.6"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <div>
+        <strong>AI는 문서 이름만 읽어요</strong>
+        <span>
+          파일은 열지도, 서버로 보내지도 않아요. 오로지 문서 이름만 보내요(전화번호 같은 번호는
+          가려서).
+        </span>
+      </div>
+    </div>
+  )
+}
+
 export function TtokRename({
   onBack,
   backLabel,
@@ -454,10 +484,10 @@ export function TtokRename({
   }
 
   const runLabel = hasResult
-    ? '다시 바꾸기'
+    ? 'AI에게 다시 요청하기'
     : remaining > 0
-      ? '나머지 ' + remaining + '개 바꾸기'
-      : '이 이름으로 바꾸기'
+      ? 'AI에게 나머지 ' + remaining + '개 요청하기'
+      : 'AI에게 요청하기'
 
   return (
     <div className={'tr-root' + (dropOver ? ' is-drop-over' : '')} {...dropHandlers}>
@@ -478,7 +508,9 @@ export function TtokRename({
             파일 이름,
             <br />한 번에 맞춰 드릴게요
           </h1>
-          <p className="tr-lead">두 개만 직접 바꿔 보여 주면 나머지는 AI가 같은 모양으로 바꿔요.</p>
+          <p className="tr-lead">
+            2개만 직접 바꿔 보여 주고 AI에게 요청하면, 나머지는 AI가 같은 모양으로 바꿔요.
+          </p>
           <button
             type="button"
             className={'tr-drop' + (dropOver ? ' is-over' : '')}
@@ -509,10 +541,7 @@ export function TtokRename({
               ZIP 넣기
             </button>
           </div>
-          <p className="tr-safe">
-            파일은 이 컴퓨터 밖으로 나가지 않아요. AI에는 이름만 보내요(전화번호 같은 번호는
-            가려요).
-          </p>
+          <PrivacyNote />
         </main>
       ) : (
         <div className="tr-board">
@@ -520,7 +549,7 @@ export function TtokRename({
           <section className="tr-col is-before" data-testid="rename-files">
             <div className="tr-col-head">
               <span className="tr-tag">전</span>
-              <strong>원래 이름</strong>
+              <strong>지금 이름</strong>
               <span className="tr-count">
                 {included.length}개
                 {included.length !== rows.length
@@ -596,17 +625,23 @@ export function TtokRename({
           {/* 가운데: how the names should look */}
           <section className="tr-col is-ask" data-testid="rename-step-teach">
             <div className="tr-ask-body">
-              <h1 className="tr-title">어떻게 바꿀까요?</h1>
+              <p className="tr-eyebrow">AI에게 요청하기</p>
+              <h1 className="tr-title">어떤 이름으로 바꿀지 알려 주세요</h1>
               <p className="tr-lead">
-                {needExamples > 1 ? needExamples + '개만' : '하나만'} 직접 바꿔 보여 주세요.
-                나머지는 AI가 같은 모양으로 바꿔요.
+                {needExamples > 1 ? needExamples + '개만' : '하나만'} 직접 바꿔 보여 주면, AI가
+                나머지를 같은 모양으로 바꿔요.
               </p>
+              <PrivacyNote />
 
+              <div className="tr-group-head">
+                보여 줄 답안 <em>필수 {needExamples}개</em>
+              </div>
               <div className="tr-answers" data-testid="rename-examples">
                 {shownSlots.map(({ slot, row, i }) => (
                   <div className="tr-answer" key={i}>
                     <label className="tr-answer-label">
                       <span className="tr-answer-no">{i + 1}</span>
+                      <span className="tr-answer-cap">지금</span>
                       <select
                         aria-label={'답안 ' + (i + 1) + '의 원래 파일'}
                         value={row?.id ?? ''}
@@ -621,6 +656,7 @@ export function TtokRename({
                       </select>
                     </label>
                     <div className="tr-answer-to">
+                      <span className="tr-answer-cap">바꿀 이름</span>
                       <input
                         value={slot.to}
                         aria-label={'답안 ' + (i + 1) + '의 바꿀 이름'}
@@ -647,7 +683,9 @@ export function TtokRename({
               )}
 
               <label className="tr-field-label">
-                양식 <em>선택</em>
+                <span className="tr-label-row">
+                  AI에게 알려 줄 양식 <em>선택</em>
+                </span>
                 <input
                   className="tr-field"
                   data-testid="rename-format"
@@ -660,21 +698,23 @@ export function TtokRename({
                 />
               </label>
               <label className="tr-field-label">
-                덧붙일 요청 <em>선택</em>
+                <span className="tr-label-row">
+                  AI에게 덧붙일 요청 <em>선택</em>
+                </span>
                 <textarea
                   className="tr-field"
                   rows={2}
                   maxLength={1000}
                   value={instruction}
                   placeholder="예: 학교 이름이 없으면 맨 앞을 '확인필요'로 해 줘"
-                  aria-label="덧붙일 요청"
+                  aria-label="AI에게 덧붙일 요청"
                   disabled={busy !== null}
                   onChange={(e) => setInstruction(e.target.value)}
                 />
               </label>
               {previewPayload && (
                 <details className="tr-payload">
-                  <summary>AI에 보내는 내용 보기</summary>
+                  <summary>AI에게 실제로 보내는 내용 보기 (문서 이름만)</summary>
                   <pre>{previewPayload}</pre>
                 </details>
               )}
@@ -687,17 +727,19 @@ export function TtokRename({
                 </p>
               ) : missingExamples > 0 && busy === null ? (
                 <p className="tr-msg" data-testid="rename-need-examples">
-                  답안을 {missingExamples}개 더 적어 주세요
+                  AI에게 요청하려면 답안을 {missingExamples}개 더 적어 주세요
                 </p>
               ) : dirty && busy === null ? (
-                <p className="tr-msg is-blue">요청이 바뀌었어요. 다시 바꾸면 오른쪽이 바뀌어요.</p>
+                <p className="tr-msg is-blue">
+                  요청이 바뀌었어요. 다시 요청하면 오른쪽이 바뀌어요.
+                </p>
               ) : hasResult && busy === null ? (
                 <p className="tr-msg is-green">{summary || '오른쪽에서 결과를 확인하세요.'}</p>
               ) : null}
               {busy === 'ai' ? (
                 <button type="button" className="tr-btn is-busy" onClick={stop}>
                   <span className="sf-spinner" />
-                  AI가 바꾸는 중{progress ? ' ' + progress : ''} · 멈추기
+                  AI가 이름을 바꾸는 중{progress ? ' ' + progress : ''} · 멈추기
                 </button>
               ) : (
                 <button
@@ -725,7 +767,7 @@ export function TtokRename({
               <span className="tr-tag is-blue">후</span>
               <strong>바뀔 이름</strong>
               <span className="tr-count">
-                {hasResult ? changedCount + '개 바뀜' : '바꾸기를 누르면 채워져요'}
+                {hasResult ? changedCount + '개 바뀜' : 'AI에게 요청하면 채워져요'}
               </span>
             </div>
             <ul
