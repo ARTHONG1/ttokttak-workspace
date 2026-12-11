@@ -9,9 +9,11 @@ export const TTOK_SIGN_EMBED_URL = 'https://www.youtube.com/embed/tLxKYB8qInY?re
 /** a 똑딱업무 card's video: the YouTube id and the FEATURE_LINKS key the desktop opens it by */
 interface FeatureVideo {
   youtubeId: string
-  site: 'ttokSignVideo' | 'recordVideo'
+  site: 'ttokSignVideo' | 'recordVideo' | 'pumuiVideo' | 'recordDesktopVideo'
   title: string
   testId: string
+  /** where playback starts, in seconds (the shared link's t=) */
+  start?: number
 }
 
 const SIGN_VIDEO: FeatureVideo = {
@@ -28,6 +30,32 @@ export const RECORD_VIDEO: FeatureVideo = {
   title: '생기부 사용법 동영상',
   testId: 'record-video',
 }
+
+/** 똑딱품의's how-to video, on its 똑딱업무 card */
+export const PUMUI_VIDEO: FeatureVideo = {
+  youtubeId: 'gqiAytNKI_0',
+  site: 'pumuiVideo',
+  title: '똑딱품의 사용법 영상',
+  testId: 'pumui-video',
+}
+
+/** 똑딱생기부 데스크탑's introduction video, on its 똑딱업무 card (the shared link starts at 2s) */
+export const RECORD_DESKTOP_VIDEO: FeatureVideo = {
+  youtubeId: 'EBLx24pIP-k',
+  site: 'recordDesktopVideo',
+  title: '똑딱생기부 데스크탑 소개 영상',
+  testId: 'record-desktop-video',
+  start: 2,
+}
+
+const embedUrlOf = (video: FeatureVideo): string =>
+  'https://www.youtube.com/embed/' +
+  video.youtubeId +
+  '?rel=0&autoplay=1' +
+  (video.start ? '&start=' + video.start : '')
+
+const watchUrlOf = (video: FeatureVideo): string =>
+  'https://youtu.be/' + video.youtubeId + (video.start ? '?t=' + video.start : '')
 
 /** the desktop opens YouTube in the browser through the main process; the web edition follows the link */
 function openOnYouTube(e: MouseEvent<HTMLAnchorElement>, site: FeatureVideo['site']): void {
@@ -50,7 +78,7 @@ function PlayIcon(): ReactElement {
 /** Load the player only after a deliberate click, keeping the card preview lightweight. */
 export function FeatureVideoPreview({ video }: { video: FeatureVideo }): ReactElement {
   const [playing, setPlaying] = useState(false)
-  const embedUrl = 'https://www.youtube.com/embed/' + video.youtubeId + '?rel=0&autoplay=1'
+  const embedUrl = embedUrlOf(video)
   return (
     <div className="sf-work-video">
       {playing ? (
@@ -84,7 +112,7 @@ export function FeatureVideoPreview({ video }: { video: FeatureVideo }): ReactEl
         </button>
       )}
       <a
-        href={'https://youtu.be/' + video.youtubeId}
+        href={watchUrlOf(video)}
         target="_blank"
         rel="noopener noreferrer"
         className="sf-work-youtube"
@@ -129,7 +157,7 @@ export function FeatureVideoButton({
         <Modal title={video.title} onClose={() => setOpen(false)} wide>
           <div className="ct-video-wrap" data-testid={video.testId + '-player'}>
             <iframe
-              src={'https://www.youtube.com/embed/' + video.youtubeId + '?rel=0&autoplay=1'}
+              src={embedUrlOf(video)}
               title={video.title}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               referrerPolicy="strict-origin-when-cross-origin"
@@ -138,7 +166,7 @@ export function FeatureVideoButton({
           </div>
           <div className="sf-video-foot">
             <a
-              href={'https://youtu.be/' + video.youtubeId}
+              href={watchUrlOf(video)}
               target="_blank"
               rel="noopener noreferrer"
               className="ct-video-link"

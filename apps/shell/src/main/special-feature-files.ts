@@ -28,6 +28,10 @@ export const FEATURE_LINKS = {
   ttokSignVideo: 'https://youtu.be/tLxKYB8qInY',
   /** 똑딱업무 > 생기부's introduction video (똑딱생기부 설명 영상) */
   recordVideo: 'https://youtu.be/Yfx4MP6UrtA',
+  /** 똑딱업무 > 똑딱품의's how-to video */
+  pumuiVideo: 'https://www.youtube.com/watch?v=gqiAytNKI_0',
+  /** 똑딱업무 > 똑딱생기부 데스크탑's introduction video (web card only) */
+  recordDesktopVideo: 'https://www.youtube.com/watch?v=EBLx24pIP-k&t=2s',
 } as const
 export type FeatureLinkSite = keyof typeof FEATURE_LINKS
 

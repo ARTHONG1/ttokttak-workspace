@@ -1350,7 +1350,11 @@ button.sf-card:hover .sf-card-go svg {
   padding-top: 12px;
   font-size: 14px;
 }
+a.sf-work-body {
+  text-decoration: none;
+}
 .sf-work-card:has(button:hover),
+.sf-work-card:has(a.sf-work-body:hover),
 .sf-work-card:focus-within {
   border-color: var(--sf-visual-accent);
 }

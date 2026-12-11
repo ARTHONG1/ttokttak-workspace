@@ -25,7 +25,13 @@ import {
   downloadBlob,
   useToast,
 } from './special-common'
-import { FeatureVideoPreview, RECORD_VIDEO, SignVideoPreview } from './sign/sign-video'
+import {
+  FeatureVideoPreview,
+  PUMUI_VIDEO,
+  RECORD_DESKTOP_VIDEO,
+  RECORD_VIDEO,
+  SignVideoPreview,
+} from './sign/sign-video'
 import { RenameIcon } from './rename-web/RenameIcon'
 import { DirectTransferControls, useDirectTransferProgress } from './direct-transfer-controls'
 import './special-features.css'
@@ -131,8 +137,14 @@ function OrganizeCardIcon(): ReactElement {
 
 type FeatureId = 'proposal' | 'quiz' | 'sign' | 'convert' | 'organize' | 'record' | 'rename'
 
+/** a card that only links out (no page in this app): 똑딱생기부 데스크탑's download page */
+type LinkCardId = 'recordDesktop'
+
+/** 똑딱생기부 데스크탑: the installable app's download page, opened in a new tab */
+export const RECORD_DESKTOP_URL = 'https://arthong1.github.io/ttokttak-saenggibu/'
+
 interface Feature {
-  id: FeatureId
+  id: FeatureId | LinkCardId
   title: string
   summary: string
   tags: string[]
@@ -143,7 +155,7 @@ interface Feature {
 export const FEATURES: Feature[] = [
   {
     id: 'proposal',
-    title: '품의서 생성',
+    title: '똑딱품의',
     summary: '장바구니 내용을 붙여 넣으면 AI가 품의 기안문과 품의 목록을 만들어요.',
     tags: ['기안문', '품의 목록', 'CSV'],
   },
@@ -181,6 +193,13 @@ export const FEATURES: Feature[] = [
     tags: ['교과 세특', '행발', '나이스로 보내기', '유사도 검사'],
   },
   {
+    id: 'recordDesktop',
+    title: '똑딱생기부 데스크탑',
+    summary: '내 컴퓨터에 설치해 쓰는 똑딱생기부예요. 내장 AI로 횟수 제한 없이 세특과 행발을 써요.',
+    tags: ['Windows·Mac', '내장 AI', '무제한'],
+    webOnly: true,
+  },
+  {
     id: 'rename',
     title: '똑딱파일명',
     summary:
@@ -192,10 +211,9 @@ export const FEATURES: Feature[] = [
 
 /** the picture side of a card that has no video: a tilted paper with the tool's stamp */
 const CARD_VISUAL: Record<
-  Exclude<FeatureId, 'sign' | 'record'>,
+  Exclude<FeatureId, 'sign' | 'record' | 'proposal'>,
   { kicker: string; stamp: string; caption: string }
 > = {
-  proposal: { kicker: '문서 작성', stamp: 'AI', caption: '장바구니에서 기안문까지' },
   quiz: { kicker: '학습 자료', stamp: 'Q & A', caption: '자료 하나로 다채로운 퀴즈' },
   convert: { kicker: '형식 바꾸기', stamp: 'HWP→PDF', caption: '올리고, 고르고, 내려받기' },
   organize: { kicker: '문서 정리', stamp: '합치기·나누기', caption: '쪽 지우기와 용량 줄이기까지' },
@@ -441,6 +459,9 @@ function ProposalIcon(): ReactElement {
 }
 
 function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElement {
+  const openCard = (id: FeatureId | LinkCardId): void => {
+    if (id !== 'recordDesktop') onOpen(id)
+  }
   return (
     <div className="sf-list sf-work-list">
       <header className="sf-head">
@@ -455,12 +476,16 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
               <SignVideoPreview />
             ) : f.id === 'record' ? (
               <FeatureVideoPreview video={RECORD_VIDEO} />
+            ) : f.id === 'proposal' ? (
+              <FeatureVideoPreview video={PUMUI_VIDEO} />
+            ) : f.id === 'recordDesktop' ? (
+              <FeatureVideoPreview video={RECORD_DESKTOP_VIDEO} />
             ) : (
               <button
                 type="button"
                 className="sf-work-visual"
                 aria-label={f.title + ' 열기'}
-                onClick={() => onOpen(f.id)}
+                onClick={() => openCard(f.id)}
               >
                 <span className="sf-work-kicker">{CARD_VISUAL[f.id].kicker}</span>
                 <span className="sf-work-paper" aria-hidden="true">
@@ -482,34 +507,55 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
                 <span className="sf-work-caption">{CARD_VISUAL[f.id].caption}</span>
               </button>
             )}
-            <button
-              type="button"
-              className="sf-work-body"
-              data-testid={'special-feature-' + f.id}
-              onClick={() => onOpen(f.id)}
-            >
-              <span className="sf-card-title">{f.title}</span>
-              <span className="sf-card-sum">{f.summary}</span>
-              <span className="sf-tags">
-                {f.tags.map((tag) => (
-                  <span key={tag} className="sf-tag">
-                    {tag}
-                  </span>
-                ))}
-              </span>
-              <span className="sf-card-go">
-                열기
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path
-                    d="M3 8h9.5M8.5 4l4 4-4 4"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
-            </button>
+            {f.id === 'recordDesktop' ? (
+              <a
+                href={RECORD_DESKTOP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sf-work-body"
+                data-testid="special-feature-recordDesktop"
+              >
+                <span className="sf-card-title">{f.title}</span>
+                <span className="sf-card-sum">{f.summary}</span>
+                <span className="sf-tags">
+                  {f.tags.map((tag) => (
+                    <span key={tag} className="sf-tag">
+                      {tag}
+                    </span>
+                  ))}
+                </span>
+                <span className="sf-card-go">다운로드 페이지 열기 ↗</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="sf-work-body"
+                data-testid={'special-feature-' + f.id}
+                onClick={() => openCard(f.id)}
+              >
+                <span className="sf-card-title">{f.title}</span>
+                <span className="sf-card-sum">{f.summary}</span>
+                <span className="sf-tags">
+                  {f.tags.map((tag) => (
+                    <span key={tag} className="sf-tag">
+                      {tag}
+                    </span>
+                  ))}
+                </span>
+                <span className="sf-card-go">
+                  열기
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path
+                      d="M3 8h9.5M8.5 4l4 4-4 4"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+              </button>
+            )}
           </article>
         ))}
         <div className="sf-card sf-card-soon sf-work-soon" aria-label="다음 기능 준비 중">

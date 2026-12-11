@@ -155,7 +155,7 @@ export function HubTiles({
           icon={<WorkIcon />}
           title="똑딱업무"
           sub="학교 업무를 빠르게 끝내는 도구예요."
-          list="품의서 생성 · 똑딱퀴즈 · 똑딱서명 · 문서 변환 · 똑딱정리 · 생기부"
+          list="똑딱품의 · 똑딱퀴즈 · 똑딱서명 · 문서 변환 · 똑딱정리 · 생기부"
           go="업무 도구 열기"
           onClick={() => onOpen('work')}
           testId={testIds.work}

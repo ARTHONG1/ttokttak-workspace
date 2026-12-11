@@ -10,13 +10,16 @@ describe('똑딱업무 tools', () => {
       'convert',
       'organize',
       'record',
+      'recordDesktop',
       'rename',
     ])
     expect(FEATURES.find((f) => f.id === 'convert')?.title).toBe('문서 변환')
     expect(FEATURES.find((f) => f.id === 'organize')?.title).toBe('똑딱정리')
     expect(FEATURES.find((f) => f.id === 'record')?.title).toBe('생기부')
     // the desktop app lists only the tools that are not web-only
-    expect(FEATURES.filter((f) => f.webOnly).map((f) => f.id)).toEqual(['rename'])
+    expect(FEATURES.filter((f) => f.webOnly).map((f) => f.id)).toEqual(['recordDesktop', 'rename'])
+    expect(FEATURES.find((f) => f.id === 'proposal')?.title).toBe('똑딱품의')
+    expect(FEATURES.find((f) => f.id === 'recordDesktop')?.title).toBe('똑딱생기부 데스크탑')
   })
 })
 
