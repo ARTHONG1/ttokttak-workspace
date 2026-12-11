@@ -11,15 +11,34 @@ export interface AiName {
   stem: string
 }
 
+export interface AiExample {
+  from: string
+  to: string
+}
+
 /** what goes to the AI for these names (shown under 「AI에 보내는 내용 보기」) */
 export function aiPayload(
   instruction: string,
   stems: Array<{ id: string; stem: string }>,
   table: MaskTable,
-): { version: 1; instruction: string; names: AiName[] } {
+  examples: AiExample[] = [],
+  format = '',
+): {
+  version: 1
+  format?: string
+  instruction: string
+  examples?: AiExample[]
+  names: AiName[]
+} {
+  const shown = examples.slice(0, 5).map(({ from, to }) => ({
+    from: maskStem(from, table).slice(0, 200),
+    to: maskStem(to, table).slice(0, 200),
+  }))
   return {
     version: 1,
+    ...(format.trim() ? { format: format.trim().slice(0, 200) } : {}),
     instruction: instruction.trim(),
+    ...(shown.length ? { examples: shown } : {}),
     names: stems.map(({ id, stem }) => ({ id, stem: maskStem(stem, table).slice(0, 200) })),
   }
 }

@@ -66,6 +66,70 @@ body {
 .tr-ask {
   resize: vertical;
 }
+/* "this file → this name" examples the AI learns the pattern from */
+.tr-examples {
+  display: grid;
+  gap: 8px;
+}
+.tr-example {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1.2fr);
+  align-items: center;
+  gap: 8px;
+}
+.tr-example-no {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--sf-ink-3);
+  white-space: nowrap;
+}
+.tr-example-from {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 8px;
+  border: 1px solid var(--sf-line);
+  border-radius: 9px;
+  background: var(--sf-card);
+  color: var(--sf-ink-2);
+  font: inherit;
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+}
+.tr-example-from:focus {
+  outline: none;
+  border-color: var(--sf-accent);
+  box-shadow: 0 0 0 3px var(--sf-accent-soft);
+}
+.tr-example-arrow {
+  color: var(--sf-ink-3);
+}
+.tr-example-to {
+  gap: 4px;
+}
+.tr-ask-label {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--sf-ink-2);
+}
+.tr-ask-label-first {
+  margin-top: 0;
+}
+.tr-format {
+  font-weight: 650;
+}
+.tr-chips + .tr-ask-label {
+  margin-top: 16px;
+}
+@media (max-width: 640px) {
+  .tr-example {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .tr-example-arrow {
+    display: none;
+  }
+}
 .tr-chips {
   display: flex;
   flex-wrap: wrap;

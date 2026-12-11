@@ -11,15 +11,8 @@ import {
   unmaskStem,
   type AiPlan,
 } from './rename-core'
-import { BATCH, RenameAiError, aiPayload, askRenameAi } from './rename-ai'
-import {
-  ZIP_LIMIT_BYTES,
-  buildZip,
-  canSaveToFolder,
-  resultName,
-  saveToFolder,
-  totalBytes,
-} from './rename-save'
+import { BATCH, RenameAiError, aiPayload, askRenameAi, type AiExample } from './rename-ai'
+import { ZIP_LIMIT_BYTES, buildZip, resultName, totalBytes } from './rename-save'
 
 /** the most files one page takes in; past this the browser and the person both slow down */
 const MAX_FILES = 1000
@@ -38,9 +31,36 @@ interface Row {
 
 const EXAMPLES = [
   '띄어쓰기·밑줄을 정리하고 (1), 복사본, 최종 같은 꼬리는 지워 줘',
-  '모두 "학교명_이름_연수이수증" 모양으로 맞춰 줘',
-  '앞에 "2026_"을 붙이고 끝에 01, 02 번호를 붙여 줘',
+  '학교 이름이 없는 파일은 맨 앞을 "확인필요"로 해 줘',
+  '끝에 01, 02 번호를 붙여 줘',
 ]
+
+/** name patterns people often want, one tap to fill the 양식 box */
+const FORMATS = ['학교명_이름_연수이수증', '이름_문서종류', '학교명_결과보고서']
+
+/** how many "this file → this name" examples the page asks for */
+const EXAMPLE_SLOTS = 3
+
+interface ExampleSlot {
+  /** the file this example is about; null = the page's pick */
+  rowId: string | null
+  /** the name the person wants for it, without the extension */
+  to: string
+}
+
+/** files spread over the list (first, middle, last), so the examples show some variety */
+function defaultPicks(ids: string[]): string[] {
+  const n = ids.length
+  const at = [0, Math.floor(n / 2), n - 1, 1, n - 2].filter((i) => i >= 0 && i < n)
+  return [...new Set(at.map((i) => ids[i]))].slice(0, EXAMPLE_SLOTS)
+}
+
+/** what the person typed, without the file's own extension if they typed it too */
+function exampleStem(typed: string, ext: string): string {
+  const t = typed.trim()
+  if (ext && t.toLowerCase().endsWith(ext.toLowerCase())) return t.slice(0, -ext.length).trim()
+  return t
+}
 
 const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' })
 
@@ -48,6 +68,11 @@ function sizeText(bytes: number): string {
   if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + 'KB'
   if (bytes < 1024 * 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + 'MB'
   return (bytes / 1024 / 1024 / 1024).toFixed(2) + 'GB'
+}
+
+/** with examples, the AI starts from the original names, the same ones the examples start from */
+function sendOriginals(exampleCount: number): boolean {
+  return exampleCount > 0
 }
 
 let nextId = 1
@@ -62,6 +87,10 @@ export function TtokRename({
   const [rows, setRows] = useState<Row[]>([])
   const [history, setHistory] = useState<Array<Array<string | null>>>([])
   const [instruction, setInstruction] = useState('')
+  const [format, setFormat] = useState('')
+  const [slots, setSlots] = useState<ExampleSlot[]>(() =>
+    Array.from({ length: EXAMPLE_SLOTS }, () => ({ rowId: null, to: '' })),
+  )
   const [busy, setBusy] = useState<null | 'ai' | 'save'>(null)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
@@ -79,6 +108,36 @@ export function TtokRename({
   }, [])
 
   const included = useMemo(() => rows.filter((row) => !row.excluded), [rows])
+
+  /** each example slot with its file (the page's pick until the person chooses one) */
+  const exampleRows = useMemo(() => {
+    const picks = defaultPicks(included.map((row) => row.id))
+    return slots.map((slot, i) => {
+      const chosen = slot.rowId ? included.find((row) => row.id === slot.rowId) : undefined
+      const row = chosen ?? included.find((r) => r.id === picks[i])
+      return { slot, row }
+    })
+  }, [slots, included])
+
+  /** the filled examples, as the AI sees them: the current name → the name the person typed */
+  const examples = useMemo(() => {
+    const out: Array<AiExample & { id: string }> = []
+    for (const { slot, row } of exampleRows) {
+      if (!row) continue
+      const to = exampleStem(slot.to, row.ext)
+      if (!to || out.some((e) => e.id === row.id)) continue
+      out.push({ id: row.id, from: row.stem, to })
+    }
+    return out
+  }, [exampleRows])
+
+  const canAsk =
+    (format.trim() !== '' || instruction.trim() !== '' || examples.length > 0) &&
+    included.length > 0
+
+  function setSlot(index: number, patch: Partial<ExampleSlot>): void {
+    setSlots((prev) => prev.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)))
+  }
 
   /** the final names of the included rows, made safe and told apart */
   const finals = useMemo(() => {
@@ -145,6 +204,7 @@ export function TtokRename({
     stopper.current?.abort()
     setRows([])
     setHistory([])
+    setSlots(Array.from({ length: EXAMPLE_SLOTS }, () => ({ rowId: null, to: '' })))
     setSummary('')
     setError('')
   }
@@ -153,24 +213,30 @@ export function TtokRename({
     setRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)))
   }
 
-  /** the names the AI sees: the current name of each included row, before any typed change */
+  /** the names the AI sees: the current name of each included row, before any typed change.
+   *  With examples the AI starts from the original names, the same ones the examples start from. */
+  function sentStem(row: Row): string {
+    return sendOriginals(examples.length) ? row.stem : (row.planned ?? row.stem)
+  }
+
   function batches(): Array<Array<{ id: string; stem: string }>> {
-    const names = included.map((row) => ({ id: row.id, stem: row.planned ?? row.stem }))
+    const names = included.map((row) => ({ id: row.id, stem: sentStem(row) }))
     const out: Array<Array<{ id: string; stem: string }>> = []
     for (let i = 0; i < names.length; i += BATCH) out.push(names.slice(i, i + BATCH))
     return out
   }
 
   const previewPayload = useMemo(() => {
-    if (!instruction.trim() || included.length === 0) return ''
-    const first = included
-      .slice(0, BATCH)
-      .map((row) => ({ id: row.id, stem: row.planned ?? row.stem }))
-    return JSON.stringify(aiPayload(instruction, first, newMaskTable()), null, 2)
-  }, [instruction, included])
+    if (!canAsk) return ''
+    const first = included.slice(0, BATCH).map((row) => ({
+      id: row.id,
+      stem: sendOriginals(examples.length) ? row.stem : (row.planned ?? row.stem),
+    }))
+    return JSON.stringify(aiPayload(instruction, first, newMaskTable(), examples, format), null, 2)
+  }, [canAsk, instruction, included, examples, format])
 
   async function runAi(): Promise<void> {
-    if (busy || !instruction.trim() || included.length === 0) return
+    if (busy || !canAsk) return
     const controller = new AbortController()
     stopper.current = controller
     setBusy('ai')
@@ -183,7 +249,10 @@ export function TtokRename({
     try {
       for (let i = 0; i < parts.length; i++) {
         setProgress(parts.length > 1 ? i + 1 + ' / ' + parts.length + '묶음' : '')
-        const plan = await askRenameAi(aiPayload(instruction, parts[i], table), controller.signal)
+        const plan = await askRenameAi(
+          aiPayload(instruction, parts[i], table, examples, format),
+          controller.signal,
+        )
         firstPlan ??= plan
         if (plan.mode === 'plan') {
           // one rule for every name: no need to ask about the other batches
@@ -199,6 +268,13 @@ export function TtokRename({
         }
       }
       if (controller.signal.aborted) return
+      // the files the person wrote an example for get exactly that name
+      let offExample = 0
+      for (const example of examples) {
+        const made = results.get(example.id)
+        if (made !== undefined && sanitizeStem(made) !== sanitizeStem(example.to)) offExample++
+        results.set(example.id, example.to)
+      }
       remember()
       setRows((prev) =>
         prev.map((row) =>
@@ -208,7 +284,10 @@ export function TtokRename({
       const missing = included.length - results.size
       setSummary(
         (firstPlan?.summary || 'AI가 새 이름을 만들었어요.') +
-          (missing > 0 ? ' (' + missing + '개는 AI가 답하지 않아 그대로 두었어요)' : ''),
+          (missing > 0 ? ' (' + missing + '개는 AI가 답하지 않아 그대로 두었어요)' : '') +
+          (offExample > 0
+            ? ' 예시와 다르게 나온 것이 있었어요. 아래 바뀔 이름을 한번 훑어 봐 주세요.'
+            : ''),
       )
     } catch (err) {
       if (controller.signal.aborted) return
@@ -233,36 +312,6 @@ export function TtokRename({
     return { items, list }
   }
 
-  async function saveFolder(): Promise<void> {
-    if (busy || included.length === 0) return
-    const controller = new AbortController()
-    stopper.current = controller
-    setBusy('save')
-    setError('')
-    const { items, list } = saveItems()
-    try {
-      const folder = await saveToFolder(
-        items,
-        list,
-        (done) => setProgress(done + ' / ' + items.length),
-        controller.signal,
-      )
-      if (folder) say('고른 폴더 안 「' + folder + '」에 ' + items.length + '개를 저장했어요.')
-    } catch (err) {
-      if (!controller.signal.aborted)
-        setError(
-          '폴더에 저장하지 못했어요. ' +
-            (err instanceof Error && err.name === 'NotAllowedError'
-              ? '폴더 쓰기를 허락해 주세요.'
-              : 'ZIP으로 받기를 써 보세요.'),
-        )
-    } finally {
-      if (stopper.current === controller) stopper.current = null
-      setBusy(null)
-      setProgress('')
-    }
-  }
-
   async function saveZip(): Promise<void> {
     if (busy || included.length === 0) return
     const { items, list } = saveItems()
@@ -275,10 +324,7 @@ export function TtokRename({
       setError(
         '파일이 모두 ' +
           sizeText(size) +
-          '라서 ZIP으로 묶기엔 커요. ' +
-          (canSaveToFolder()
-            ? '[폴더에 저장]을 써 주세요.'
-            : '500MB 아래로 나눠서 받거나, 크롬·엣지에서 [폴더에 저장]을 써 주세요.'),
+          '라서 한 ZIP으로 묶기엔 커요. [빼기]로 나눠서 500MB 아래씩 받아 주세요.',
       )
       return
     }
@@ -409,16 +455,77 @@ export function TtokRename({
           <section className="sf-box">
             <div className="sf-box-head">
               <div>
-                <h2>2. 어떻게 바꿀지 말하기</h2>
-                <p className="sf-box-sub">원하는 이름 모양을 적으면 AI가 규칙을 만들어요.</p>
+                <h2>2. 어떻게 바꿀지 알려 주기</h2>
+                <p className="sf-box-sub">
+                  양식을 적고, 파일 2~3개를 그 양식대로 직접 바꿔 보여 주세요. AI가 나머지를 똑같이
+                  맞춰요.
+                </p>
               </div>
             </div>
+            <p className="tr-ask-label tr-ask-label-first">① 이름 양식</p>
+            <input
+              className="tr-format"
+              data-testid="rename-format"
+              maxLength={200}
+              value={format}
+              placeholder="예: 학교명_이름_연수이수증"
+              aria-label="이름 양식"
+              onChange={(e) => setFormat(e.target.value)}
+            />
+            <div className="tr-chips">
+              {FORMATS.map((text) => (
+                <button
+                  key={text}
+                  type="button"
+                  className="tr-chip"
+                  onClick={() => setFormat(text)}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+            <p className="tr-ask-label">② 모범 답안 2~3개 (이 파일은 이렇게)</p>
+            <div className="tr-examples" data-testid="rename-examples">
+              {exampleRows.map(({ slot, row }, i) => (
+                <div className="tr-example" key={i}>
+                  <span className="tr-example-no">답안 {i + 1}</span>
+                  <select
+                    className="tr-example-from"
+                    aria-label={'답안 ' + (i + 1) + '의 원래 파일'}
+                    value={row?.id ?? ''}
+                    onChange={(e) => setSlot(i, { rowId: e.target.value })}
+                  >
+                    {included.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.file.name}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="tr-example-arrow" aria-hidden="true">
+                    →
+                  </span>
+                  <div className="tr-new tr-example-to">
+                    <input
+                      value={slot.to}
+                      aria-label={'답안 ' + (i + 1) + '의 바꿀 이름'}
+                      placeholder={i === 0 ? '예: 가나초_홍길동_연수이수증' : '양식대로 바꾼 이름'}
+                      onChange={(e) => setSlot(i, { to: e.target.value, rowId: row?.id ?? null })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void runAi()
+                      }}
+                    />
+                    <span className="tr-ext">{row?.ext}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="tr-ask-label">③ 덧붙일 말 (선택)</p>
             <textarea
               className="tr-ask"
-              rows={3}
+              rows={2}
               maxLength={1000}
               value={instruction}
-              placeholder='예: 모두 "학교명_이름_연수이수증" 모양으로 맞춰 줘'
+              placeholder="예: 학교 이름이 없는 파일은 맨 앞을 '확인필요'로 해 줘"
               onChange={(e) => setInstruction(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void runAi()
@@ -446,7 +553,7 @@ export function TtokRename({
                 <button
                   type="button"
                   className="sf-primary"
-                  disabled={!instruction.trim() || included.length === 0 || busy !== null}
+                  disabled={!canAsk || busy !== null}
                   onClick={() => void runAi()}
                 >
                   AI로 이름 바꾸기
@@ -493,19 +600,9 @@ export function TtokRename({
                 </p>
               </div>
               <div className="sf-btn-row">
-                {canSaveToFolder() && (
-                  <button
-                    type="button"
-                    className="sf-primary sf-sm"
-                    disabled={busy !== null || included.length === 0}
-                    onClick={() => void saveFolder()}
-                  >
-                    폴더에 저장
-                  </button>
-                )}
                 <button
                   type="button"
-                  className={(canSaveToFolder() ? 'sf-secondary' : 'sf-primary') + ' sf-sm'}
+                  className="sf-primary sf-sm"
                   disabled={busy !== null || included.length === 0}
                   onClick={() => void saveZip()}
                 >

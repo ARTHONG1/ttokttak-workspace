@@ -57,6 +57,64 @@ describe('parseRenameAiRequest (the server takes names and a request, nothing el
     expect(parseRenameAiRequest(null).ok).toBe(false)
     expect(parseRenameAiRequest([]).ok).toBe(false)
   })
+
+  it('takes up to 5 "this name → that name" examples, with or without words', () => {
+    const examples = [
+      { from: '이수증(홍길동)', to: '홍길동_연수이수증' },
+      { from: '김철수 이수증 최종', to: '김철수_연수이수증' },
+    ]
+    const parsed = parseRenameAiRequest({ ...good, instruction: '', examples })
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(JSON.parse(parsed.request.text)).toEqual({
+      examples,
+      files: [{ id: '1', stem: '홍길동' }],
+    })
+    expect(RENAME_SYSTEM).toContain('examples')
+    // neither words nor examples: nothing to go on
+    expect(parseRenameAiRequest({ ...good, instruction: '', examples: [] }).ok).toBe(false)
+    expect(parseRenameAiRequest({ ...good, instruction: '' }).ok).toBe(false)
+    const six = Array.from({ length: 6 }, () => examples[0])
+    expect(parseRenameAiRequest({ ...good, examples: six }).ok).toBe(false)
+    expect(parseRenameAiRequest({ ...good, examples: [{ from: 'a', to: 'b', why: 'x' }] }).ok).toBe(
+      false,
+    )
+    expect(parseRenameAiRequest({ ...good, examples: [{ from: 'a', to: ' ' }] }).ok).toBe(false)
+    expect(
+      parseRenameAiRequest({ ...good, examples: [{ from: 'a', to: 'x'.repeat(201) }] }).ok,
+    ).toBe(false)
+    expect(parseRenameAiRequest({ ...good, examples: 'a' }).ok).toBe(false)
+  })
+
+  it('takes a name format, alone or with examples, and puts it first', () => {
+    const parsed = parseRenameAiRequest({
+      ...good,
+      instruction: '',
+      format: ' 학교명_이름_연수이수증 ',
+      examples: [{ from: '가나초 홍길동', to: '가나초_홍길동_연수이수증' }],
+    })
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const sent = JSON.parse(parsed.request.text)
+    expect(Object.keys(sent)).toEqual(['format', 'examples', 'files'])
+    expect(sent.format).toBe('학교명_이름_연수이수증')
+    expect(parseRenameAiRequest({ ...good, instruction: '', format: '이름_이수증' }).ok).toBe(true)
+    expect(parseRenameAiRequest({ ...good, instruction: '', format: ' ' }).ok).toBe(false)
+    expect(parseRenameAiRequest({ ...good, format: 'x'.repeat(201) }).ok).toBe(false)
+    expect(parseRenameAiRequest({ ...good, format: 3 }).ok).toBe(false)
+    const payload = aiPayload('', [{ id: '1', stem: 'a' }], newMaskTable(), [], '학교명_이름')
+    expect(payload.format).toBe('학교명_이름')
+    expect(parseRenameAiRequest(payload).ok).toBe(true)
+  })
+
+  it('masks numbers in the examples too', () => {
+    const payload = aiPayload('', [{ id: '1', stem: '홍길동' }], newMaskTable(), [
+      { from: '홍길동_010-1234-5678', to: '홍길동_이수증_010-1234-5678' },
+    ])
+    expect(payload.examples).toEqual([{ from: '홍길동_<전화1>', to: '홍길동_이수증_<전화1>' }])
+    expect(parseRenameAiRequest(payload).ok).toBe(true)
+    expect(aiPayload('x', [{ id: '1', stem: 'a' }], newMaskTable())).not.toHaveProperty('examples')
+  })
 })
 
 describe('splitName', () => {
