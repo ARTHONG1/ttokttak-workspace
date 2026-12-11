@@ -172,7 +172,18 @@ export async function readStream(
   }
 }
 
-/** an answer that ran to the token cap instead of ending: a loop, not a 생기부 entry */
+/**
+ * An answer that ran to the token cap, cut back to its last whole sentence ("…함." "…임."):
+ * the teacher reads and fixes what was written rather than being told to start over. Nothing
+ * ended yet: RAN_ON.
+ */
+export function keepWholeSentences(text: string): string {
+  const end = text.lastIndexOf('.')
+  if (end < 0) throw new RequestProblem(RAN_ON)
+  return text.slice(0, end + 1).trim()
+}
+
+/** an answer that ran to the token cap without one whole sentence: a loop, not a 생기부 entry */
 export const RAN_ON = '똑딱AI의 답이 끝나지 않고 계속 길어져 멈췄어요. 다시 생성해 주세요.'
 
 /** what a writing request is told while the model is not usable yet */
@@ -476,16 +487,15 @@ export class LocalAi {
       if (!res.ok) throw new Error('똑딱AI가 답하지 못했어요 (' + res.status + '). 다시 해 주세요.')
       if (onPartial) {
         const { text: answer, finish } = await readStream(res, onPartial)
-        if (finish === 'length') throw new RequestProblem(RAN_ON)
-        return answer
+        return finish === 'length' ? keepWholeSentences(answer) : answer
       }
       const json = (await res.json()) as {
         choices?: { message?: { content?: string }; finish_reason?: string }[]
       }
       const choice = json.choices?.[0]
       // a 1,500-byte entry is far under the cap: one that reaches it is cut off mid-sentence
-      if (choice?.finish_reason === 'length') throw new RequestProblem(RAN_ON)
-      return choice?.message?.content ?? ''
+      const answer = choice?.message?.content ?? ''
+      return choice?.finish_reason === 'length' ? keepWholeSentences(answer) : answer
     } catch (err) {
       if (controller.signal.aborted) throw new Error('멈췄어요.', { cause: err })
       throw err

@@ -3,19 +3,16 @@
  * rewording, and calling a request off. 똑딱작업실 keeps a file of the same name for its own AI
  * (apps/shell/src/renderer/src/record/record-ai.ts); the pages use only these three.
  */
-import { StudentProblem, askAi } from '../common'
-import { cleanReply, entryGrammar, pickEntry, type RecordTurn } from './record-core'
+import { askAi } from '../common'
+import { cleanReply, entryGrammar, type RecordTurn } from './record-core'
 import { NOT_REWORDED, REWORD_SYSTEM, rewordRequest, sameWording } from './record-similarity'
-
-/** answers asked for one entry at most: the first, and again while the best has a problem */
-const RECORD_TRIES = 3
 
 /**
  * one answer, under an id that [멈추기] can call off; compact is the same request as 똑딱AI's
- * own, which the main process sends instead, held to entryGrammar. While the answer has a
- * problem (record-core.ts entryProblems: a concern written as praise, too short…) or ran on,
- * it is asked again, three answers at most; the best of them (pickEntry) is kept. onPartial
- * gets each answer's text while it is being written (a retry starts it over).
+ * own, which the main process sends instead, held to entryGrammar. The first answer is the one
+ * shown: asking again while an answer had a problem wrote the box over up to three times and
+ * read to teachers as a loop (2026-12-11). A teacher fixes an odd entry by hand or with
+ * [다시 생성]. onPartial gets the answer's text while it is being written.
  */
 export async function askRecordAi(
   system: string,
@@ -26,20 +23,7 @@ export async function askRecordAi(
 ): Promise<string> {
   if (!compact) return askAi(system, text, { id, onPartial })
   const request = { ...compact, grammar: entryGrammar(compact.text) }
-  const replies: string[] = []
-  let failure: unknown = null
-  for (let tries = 0; tries < RECORD_TRIES; tries++) {
-    try {
-      replies.push(cleanReply(await askAi(system, text, { id, compact: request, onPartial })))
-    } catch (err) {
-      // an answer that ran on is asked again; a stop, or an AI that is not there, is not
-      if (!(err instanceof StudentProblem)) throw err
-      failure = err
-    }
-    if (replies.length && pickEntry(replies, compact.text).problems === 0) break
-  }
-  if (!replies.length) throw failure
-  return pickEntry(replies, compact.text).entry
+  return cleanReply(await askAi(system, text, { id, compact: request, onPartial }))
 }
 
 /** call a running request off: it ends as '멈췄어요.' */
