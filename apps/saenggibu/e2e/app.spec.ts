@@ -65,6 +65,7 @@ test('똑딱생기부 writes 행발 and 세특 with the built-in 똑딱AI', asyn
     await page.getByTestId('record-generate-one').first().click()
     const behavior = page.getByTestId('record-result').first()
     await expect(behavior).not.toHaveValue('', { timeout: 120_000 })
+    await expect(behavior).not.toHaveClass(/is-writing/, { timeout: 120_000 })
     const said = await behavior.inputValue()
     expect(said).toMatch(NOMINAL)
     expect(said).not.toContain('\n')
@@ -86,6 +87,7 @@ test('똑딱생기부 writes 행발 and 세특 with the built-in 똑딱AI', asyn
     await page.getByTestId('record-generate-one').first().click()
     const subject = page.getByTestId('record-result').first()
     await expect(subject).not.toHaveValue('', { timeout: 120_000 })
+    await expect(subject).not.toHaveClass(/is-writing/, { timeout: 120_000 })
     expect(await subject.inputValue()).toMatch(NOMINAL)
     await page.screenshot({ path: join(APP, 'test-results/saenggibu-subject.png') })
 
@@ -108,6 +110,7 @@ test('똑딱생기부 writes 행발 and 세특 with the built-in 똑딱AI', asyn
     await page.getByTestId('record-generate-one').first().click()
     const activity = page.getByTestId('record-result').first()
     await expect(activity).not.toHaveValue('', { timeout: 120_000 })
+    await expect(activity).not.toHaveClass(/is-writing/, { timeout: 120_000 })
     expect(await activity.inputValue()).toMatch(NOMINAL)
     await expect(page.getByTestId('record-bytes').first()).toContainText('/ 1,500 바이트')
     await page.screenshot({

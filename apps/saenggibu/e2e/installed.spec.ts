@@ -50,6 +50,8 @@ test('the installed app downloads its model and writes a 행발', async () => {
     await page.getByTestId('record-generate-one').first().click()
     const result = page.getByTestId('record-result').first()
     await expect(result).not.toHaveValue('', { timeout: 5 * 60_000 })
+    // the box fills in while 똑딱AI writes: read it once the writing is over
+    await expect(result).not.toHaveClass(/is-writing/, { timeout: 5 * 60_000 })
     const said = await result.inputValue()
     console.log('[installed] 행발', JSON.stringify(said))
     expect(said).toMatch(NOMINAL)
