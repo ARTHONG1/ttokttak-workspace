@@ -241,43 +241,6 @@ class Stopped extends Error {
   }
 }
 
-/** who made 생기부, and the study group behind it: a coloured strip at the top of the web page (the 똑딱작업실 desktop does not show it) */
-const MAKER_ABOUT_URL = 'https://classddok.com/about'
-const ACE_URL = 'https://www.instagram.com/ace_teachers/'
-function MakerBanner(): ReactElement {
-  return (
-    <div className="sr-maker" data-testid="record-maker">
-      <a
-        className="sr-maker-me"
-        href={MAKER_ABOUT_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        data-testid="record-maker-about"
-      >
-        <span className="sr-maker-mark" aria-hidden="true">
-          똑
-        </span>
-        <span className="sr-maker-text">
-          <small>만든 사람</small>
-          <b>개발자 AI찬우쌤</b>
-        </span>
-        <span className="sr-maker-go" aria-hidden="true">
-          ↗
-        </span>
-      </a>
-      <a
-        className="sr-maker-ace"
-        href={ACE_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        data-testid="record-maker-ace"
-      >
-        ACE 연구회 ↗
-      </a>
-    </div>
-  )
-}
-
 export function SchoolRecord({
   onBack,
   backLabel = '똑딱업무',
@@ -1077,7 +1040,6 @@ export function SchoolRecord({
 
   return (
     <div className="sf-page sr-page">
-      {isWebEdition() && <MakerBanner />}
       <div className="sf-page-bar">
         <Back onClick={onBack} label={backLabel} />
         {showAiPicker && <SpecialAiPicker />}
