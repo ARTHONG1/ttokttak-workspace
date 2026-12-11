@@ -4,7 +4,8 @@
  */
 import { maskStem, parseAiAnswer, type AiPlan, type MaskTable } from './rename-core'
 
-export const BATCH = 100
+// smaller batches answer sooner and run side by side (TtokRename PARALLEL); the server takes up to 100
+export const BATCH = 50
 
 export interface AiName {
   id: string

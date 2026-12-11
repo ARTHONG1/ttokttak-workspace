@@ -16,6 +16,29 @@ import { ZIP_LIMIT_BYTES, buildZip, resultName, totalBytes } from './rename-save
 
 /** the most files one page takes in; past this the browser and the person both slow down */
 const MAX_FILES = 1000
+/** batches asked of the AI at the same time */
+const PARALLEL = 4
+
+/** fn over items, at most limit at once; the results keep the items' order. The first error
+ *  stops new work and is thrown. */
+async function inPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  let failed = false
+  async function worker(): Promise<void> {
+    while (!failed && next < items.length) {
+      const index = next++
+      try {
+        out[index] = await fn(items[index])
+      } catch (err) {
+        failed = true
+        throw err
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
 
 interface Row {
   id: string
@@ -69,6 +92,9 @@ function sizeText(bytes: number): string {
   if (bytes < 1024 * 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + 'MB'
   return (bytes / 1024 / 1024 / 1024).toFixed(2) + 'GB'
 }
+
+/** the AI guesses the rule well from two model answers (one was not enough in tests) */
+const MIN_EXAMPLES = 2
 
 /** with examples, the AI starts from the original names, the same ones the examples start from */
 function sendOriginals(exampleCount: number): boolean {
@@ -131,9 +157,10 @@ export function TtokRename({
     return out
   }, [exampleRows])
 
-  const canAsk =
-    (format.trim() !== '' || instruction.trim() !== '' || examples.length > 0) &&
-    included.length > 0
+  /** model answers the person has to give before the AI is asked: two (one when there is one file) */
+  const needExamples = Math.min(MIN_EXAMPLES, included.length)
+  const missingExamples = Math.max(0, needExamples - examples.length)
+  const canAsk = included.length > 0 && missingExamples === 0
 
   function setSlot(index: number, patch: Partial<ExampleSlot>): void {
     setSlots((prev) => prev.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)))
@@ -247,12 +274,19 @@ export function TtokRename({
     const results = new Map<string, string>()
     let firstPlan: AiPlan | null = null
     try {
+      // the payloads are made (and masked) up front, in order; up to PARALLEL batches are asked
+      // at once, and the answers are used in batch order below, as before
+      const payloads = parts.map((part) => aiPayload(instruction, part, table, examples, format))
+      let done = 0
+      if (parts.length > 1) setProgress('0 / ' + parts.length + '묶음')
+      const plans = await inPool(payloads, PARALLEL, async (payload) => {
+        const plan = await askRenameAi(payload, controller.signal)
+        done++
+        if (parts.length > 1) setProgress(done + ' / ' + parts.length + '묶음')
+        return plan
+      })
       for (let i = 0; i < parts.length; i++) {
-        setProgress(parts.length > 1 ? i + 1 + ' / ' + parts.length + '묶음' : '')
-        const plan = await askRenameAi(
-          aiPayload(instruction, parts[i], table, examples, format),
-          controller.signal,
-        )
+        const plan = plans[i]
         firstPlan ??= plan
         if (plan.mode === 'plan') {
           // one rule for every name: no need to ask about the other batches
@@ -484,7 +518,7 @@ export function TtokRename({
                 </button>
               ))}
             </div>
-            <p className="tr-ask-label">② 모범 답안 2~3개 (이 파일은 이렇게)</p>
+            <p className="tr-ask-label">② 모범 답안 (2개는 꼭, 이 파일은 이렇게)</p>
             <div className="tr-examples" data-testid="rename-examples">
               {exampleRows.map(({ slot, row }, i) => (
                 <div className="tr-example" key={i}>
@@ -576,6 +610,12 @@ export function TtokRename({
                 처음 이름으로
               </button>
             </div>
+            {missingExamples > 0 && busy === null && (
+              <p className="tr-summary" data-testid="rename-need-examples">
+                모범 답안을 {missingExamples}개 더 적어 주세요. 파일을 골라 바꿀 이름을 적으면 AI가
+                나머지를 똑같이 맞춰요.
+              </p>
+            )}
             {summary && <p className="tr-summary">{summary}</p>}
             {previewPayload && (
               <details className="tr-payload">
