@@ -410,7 +410,9 @@
   color: var(--sf-danger);
 }
 .sr-result.is-writing {
-  opacity: 0.6;
+  /* the entry fills in as 똑딱AI writes it: still readable, marked as not done */
+  opacity: 0.85;
+  color: var(--sf-ink-2);
 }
 
 .sr-modal-body {

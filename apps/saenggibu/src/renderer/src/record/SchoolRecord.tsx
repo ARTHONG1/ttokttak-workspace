@@ -249,6 +249,8 @@ export function SchoolRecord(): ReactElement {
     behavior: [],
     activity: [],
   })
+  /** the text 똑딱AI has written so far for a student being written, by student id */
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [running, setRunning] = useState<Record<RecordMode, boolean>>({
     subject: false,
     behavior: false,
@@ -399,6 +401,9 @@ export function SchoolRecord(): ReactElement {
 
   const writeOne = async (m: RecordMode, student: Student, id: string): Promise<string> => {
     const w = worksRef.current[m]
+    // the entry shows up in the student's box as 똑딱AI writes it (a retry starts it over)
+    const showDraft = (text: string) =>
+      setDrafts((prev) => ({ ...prev, [student.id]: text.replace(/\s*\n\s*/g, ' ') }))
     const order = w.students.findIndex((s) => s.id === student.id) + 1 || undefined
     // 똑딱AI's own request: the notes sorted, with model answers ahead of it
     const compact = {
@@ -413,6 +418,7 @@ export function SchoolRecord(): ReactElement {
             subjectRequest(w.info, w.length, w.instructions, student, order),
             id,
             compact,
+            showDraft,
           )
         : m === 'activity'
           ? await askRecordAi(
@@ -420,12 +426,14 @@ export function SchoolRecord(): ReactElement {
               activityRequest(w.info, w.length, w.instructions, student, order),
               id,
               compact,
+              showDraft,
             )
           : await askRecordAi(
               BEHAVIOR_SYSTEM,
               behaviorRequest(w.length, w.instructions, student, order),
               id,
               compact,
+              showDraft,
             )
     const out = cleanReply(reply)
     if (!out) throw new Error('AI가 빈 답을 보냈어요. 다시 해 주세요.')
@@ -479,6 +487,7 @@ export function SchoolRecord(): ReactElement {
             streak += 1
             if (streak >= 2) stop.current[m] = true
           } finally {
+            setDrafts(({ [student.id]: _done, ...rest }) => rest)
             setBusy((prev) => ({ ...prev, [m]: prev[m].filter((id) => id !== student.id) }))
           }
         },
@@ -1454,7 +1463,7 @@ export function SchoolRecord(): ReactElement {
                         rows={4}
                         className={'sr-result' + (writing ? ' is-writing' : '')}
                         data-testid="record-result"
-                        value={s.result}
+                        value={writing && drafts[s.id] !== undefined ? drafts[s.id] : s.result}
                         readOnly={writing}
                         onChange={(e) => patchStudent(mode, s.id, { result: e.target.value })}
                         placeholder={

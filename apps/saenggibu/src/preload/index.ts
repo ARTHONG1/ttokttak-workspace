@@ -3,6 +3,12 @@ import { CHANNELS, type AiState, type NeisProgress, type SaenggibuApi } from '..
 
 const api: SaenggibuApi = {
   ask: (request) => ipcRenderer.invoke(CHANNELS.ask, request),
+  onAskPartial(handler) {
+    const listener = (_event: IpcRendererEvent, requestId: string, text: string) =>
+      handler(requestId, text)
+    ipcRenderer.on(CHANNELS.askPartial, listener)
+    return () => ipcRenderer.removeListener(CHANNELS.askPartial, listener)
+  },
   cancel: (requestId) => ipcRenderer.invoke(CHANNELS.cancel, requestId),
   aiState: () => ipcRenderer.invoke(CHANNELS.aiState),
   onAiState(handler) {

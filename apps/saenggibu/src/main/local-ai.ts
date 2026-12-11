@@ -126,6 +126,52 @@ export function requestBody(
   }
 }
 
+/**
+ * A streamed answer (stream: true): the server's "data: {…}" lines read as they come, each
+ * piece added to the text and handed to onPartial, so the page shows the entry being written
+ * instead of an empty box for a second or two. Ends at "data: [DONE]" or the stream's end.
+ */
+export async function readStream(
+  res: Response,
+  onPartial: (text: string) => void,
+): Promise<{ text: string; finish: string | null }> {
+  let text = ''
+  let finish: string | null = null
+  let pending = ''
+  const decoder = new TextDecoder()
+  const take = (line: string): boolean => {
+    const data = line.trim()
+    if (!data.startsWith('data:')) return false
+    const body = data.slice(5).trim()
+    if (body === '[DONE]') return true
+    try {
+      const json = JSON.parse(body) as {
+        choices?: { delta?: { content?: string }; finish_reason?: string | null }[]
+      }
+      const choice = json.choices?.[0]
+      const piece = choice?.delta?.content ?? ''
+      if (choice?.finish_reason) finish = choice.finish_reason
+      if (piece) {
+        text += piece
+        onPartial(text)
+      }
+    } catch {
+      // a line that is not JSON (a keep-alive comment): nothing to add
+    }
+    return false
+  }
+  if (!res.body) return { text, finish }
+  const reader = res.body.getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    pending += decoder.decode(value, { stream: !done })
+    const lines = pending.split('\n')
+    pending = done ? '' : (lines.pop() ?? '')
+    for (const line of lines) if (take(line)) return { text, finish }
+    if (done) return { text, finish }
+  }
+}
+
 /** an answer that ran to the token cap instead of ending: a loop, not a 생기부 entry */
 export const RAN_ON = '똑딱AI의 답이 끝나지 않고 계속 길어져 멈췄어요. 다시 생성해 주세요.'
 
@@ -410,6 +456,7 @@ export class LocalAi {
     text: string,
     sampling: Sampling = { temperature: 0 },
     examples: readonly Example[] = [],
+    onPartial?: (text: string) => void,
   ): Promise<string> {
     const turn = plainTurn(system, text, examples)
     if (!turn.ok) throw new RequestProblem(turn.error)
@@ -420,12 +467,18 @@ export class LocalAi {
       const res = await fetch(endpoint.url + '/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + endpoint.key },
-        body: JSON.stringify(
-          requestBody(turn.system, turn.text, sampling, this.loraFor(0, 1), turn.examples),
-        ),
+        body: JSON.stringify({
+          ...requestBody(turn.system, turn.text, sampling, this.loraFor(0, 1), turn.examples),
+          ...(onPartial ? { stream: true } : {}),
+        }),
         signal: controller.signal,
       })
       if (!res.ok) throw new Error('똑딱AI가 답하지 못했어요 (' + res.status + '). 다시 해 주세요.')
+      if (onPartial) {
+        const { text: answer, finish } = await readStream(res, onPartial)
+        if (finish === 'length') throw new RequestProblem(RAN_ON)
+        return answer
+      }
       const json = (await res.json()) as {
         choices?: { message?: { content?: string }; finish_reason?: string }[]
       }

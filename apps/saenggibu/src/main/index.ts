@@ -242,7 +242,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(CHANNELS.openModelPage, () => shell.openExternal(MODEL_PAGE))
   ipcMain.handle(CHANNELS.version, () => app.getVersion())
-  ipcMain.handle(CHANNELS.ask, async (_event, raw: unknown) => {
+  ipcMain.handle(CHANNELS.ask, async (event, raw: unknown) => {
     const r = (raw ?? {}) as Partial<AskRequest>
     if (
       typeof r.requestId !== 'string' ||
@@ -278,7 +278,26 @@ function registerIpc(): void {
       recordFormat(),
     )
     try {
-      const text = await ai.ask(r.requestId, turn.system, turn.text, turn.sampling, turn.examples)
+      // the text so far, to the page that asked, at most every 50 ms (a token is ~20 ms)
+      const requestId = r.requestId
+      let sentAt = 0
+      const onPartial =
+        r.stream === true
+          ? (text: string) => {
+              const now = Date.now()
+              if (now - sentAt < 50 || event.sender.isDestroyed()) return
+              sentAt = now
+              event.sender.send(CHANNELS.askPartial, requestId, text)
+            }
+          : undefined
+      const text = await ai.ask(
+        requestId,
+        turn.system,
+        turn.text,
+        turn.sampling,
+        turn.examples,
+        onPartial,
+      )
       return { ok: true, text }
     } catch (err) {
       return askFailure(err)

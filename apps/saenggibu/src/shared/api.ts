@@ -11,6 +11,8 @@ export interface AskRequest {
    * is asked once more with some variety
    */
   temperature?: number
+  /** hand the answer to the page while it is being written (onAskPartial) */
+  stream?: boolean
   /**
    * the same request in 똑딱AI's short format (record-core.ts COMPACT_SYSTEM and
    * compactRequest): sent instead, at temperature 0, once the pinned 생기부 adapter learned it
@@ -110,6 +112,8 @@ export type NeisActionReply = { ok: true; message: string } | { ok: false; reaso
 /** window.saenggibu: everything the page reaches outside itself */
 export interface SaenggibuApi {
   ask(request: AskRequest): Promise<AskResult>
+  /** the text of an answer while it is being written (AskRequest.stream), for its requestId */
+  onAskPartial(handler: (requestId: string, text: string) => void): () => void
   cancel(requestId: string): Promise<void>
   aiState(): Promise<AiState>
   onAiState(handler: (state: AiState) => void): () => void
@@ -152,6 +156,7 @@ export type { NeisClassResult, RecordPackage }
 export const CHANNELS = {
   ask: 'saenggibu:ask',
   cancel: 'saenggibu:cancel',
+  askPartial: 'saenggibu:ask-partial',
   aiState: 'saenggibu:ai-state',
   aiStateChanged: 'saenggibu:ai-state-changed',
   modelInfo: 'saenggibu:model-info',

@@ -234,3 +234,32 @@ describe('the form a 생기부 request goes in', () => {
     })
   })
 })
+
+describe('a streamed answer (2026-12-11)', () => {
+  it('hands the text over as it comes, split anywhere, and reports how it ended', async () => {
+    const { readStream } = await import('../src/main/local-ai')
+    const lines = [
+      'data: {"choices":[{"delta":{"content":"수업에"}}]}',
+      '',
+      'data: {"choices":[{"delta":{"content":" 적극 참여함."}}]}',
+      '',
+      ': keep-alive',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n')
+    const bytes = new TextEncoder().encode(lines)
+    // cut in the middle of a Korean letter's bytes
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let at = 0; at < bytes.length; at += 7) c.enqueue(bytes.slice(at, at + 7))
+        c.close()
+      },
+    })
+    const seen: string[] = []
+    const out = await readStream(new Response(body), (text) => seen.push(text))
+    expect(out).toEqual({ text: '수업에 적극 참여함.', finish: 'stop' })
+    expect(seen).toEqual(['수업에', '수업에 적극 참여함.'])
+  })
+})

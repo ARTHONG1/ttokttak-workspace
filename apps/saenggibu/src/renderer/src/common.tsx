@@ -16,21 +16,40 @@ export class StudentProblem extends Error {}
 export async function askAi(
   system: string,
   text: string,
-  options: { id?: string; temperature?: number; compact?: {
-    system: string
-    text: string
-    examples?: readonly (readonly [string, string])[]
-    grammar?: string
-    observation?: unknown
-  } } = {},
+  options: {
+    id?: string
+    temperature?: number
+    compact?: {
+      system: string
+      text: string
+      examples?: readonly (readonly [string, string])[]
+      grammar?: string
+      observation?: unknown
+    }
+    onPartial?: (text: string) => void
+  } = {},
 ): Promise<string> {
-  const out = await window.saenggibu.ask({
-    requestId: options.id ?? crypto.randomUUID(),
-    system,
-    text,
-    ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
-    ...(options.compact ? { compact: options.compact } : {}),
-  })
+  const requestId = options.id ?? crypto.randomUUID()
+  const onPartial = options.onPartial
+  // the answer so far, while it is being written (main/local-ai.ts readStream)
+  const off = onPartial
+    ? window.saenggibu.onAskPartial((id, partial) => {
+        if (id === requestId) onPartial(partial)
+      })
+    : null
+  let out: Awaited<ReturnType<typeof window.saenggibu.ask>>
+  try {
+    out = await window.saenggibu.ask({
+      requestId,
+      system,
+      text,
+      ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+      ...(options.compact ? { compact: options.compact } : {}),
+      ...(onPartial ? { stream: true } : {}),
+    })
+  } finally {
+    off?.()
+  }
   if (!out.ok) throw out.student ? new StudentProblem(out.error) : new Error(out.error)
   return out.text
 }

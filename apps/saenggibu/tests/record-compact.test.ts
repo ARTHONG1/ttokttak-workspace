@@ -49,7 +49,7 @@ describe("똑딱AI's own 생기부 request", () => {
       ),
     ).toBe(
       [
-        '[교과 세부능력 및 특기사항] 중학교 2학년 과학 · 분량: 4~5문장, 250자 안팎',
+        '[교과 세부능력 및 특기사항] 중학교 2학년 과학 · 분량: 1문장, 150자 안팎',
         '단원: 물질의 구성',
         '과제: 여러 가지 물질의 밀도를 측정하는 탐구 실험을 설계하고 결과를 보고서로 작성함.',
         '성취기준: [9과05-03] 밀도를 측정하는 실험을 설계하고 수행하여 물질의 특성으로서 밀도를 설명할 수 있다.',
@@ -81,7 +81,7 @@ describe("똑딱AI's own 생기부 request", () => {
       ),
     ).toBe(
       [
-        '[교과 평어] 초등학교 4학년 국어 · 분량: 2문장, 120자 안팎',
+        '[교과 평어] 초등학교 4학년 국어 · 분량: 1문장, 80자 안팎',
         '과제: 이야기 속 인물의 마음 짐작하기',
         '성취도: 보통',
         '관찰:',
@@ -252,6 +252,15 @@ describe("choosing 똑딱AI's entry", () => {
     expect(grammar[3]).toContain('함')
     expect(grammar[3]).not.toContain('다')
   })
+
+  it('holds a one-sentence 세특 to one sentence, as the web app writes it', () => {
+    const one = '[교과 세부능력 및 특기사항] 중학교 1학년 사회 · 분량: 1문장, 150자 안팎'
+    expect(entryGrammar(one).split('\n')[0]).toBe('root ::= sentence (" " sentence){0,0}')
+    const concern = one + '\n관찰:\n잘하는 점:\n- 지도를 잘 읽음\n보완할 점:\n- 발표를 어려워함'
+    expect(entryGrammar(concern).split('\n')[0]).toBe('root ::= sentence (" " sentence){0,1}')
+    const more = '[교과 세부능력 및 특기사항] 중학교 1학년 사회 · 분량: 2~3문장, 300자 안팎'
+    expect(entryGrammar(more).split('\n')[0]).toBe('root ::= sentence (" " sentence){1,3}')
+  })
 })
 
 describe("똑딱AI's rewording request", () => {
@@ -269,5 +278,56 @@ describe("똑딱AI's rewording request", () => {
       '- 글 전체의 문장 구성',
       '변형: 2',
     ])
+  })
+})
+
+describe('똑딱AI 한 문장 기록 점검 (2026-12-10)', () => {
+  const request = [
+    '[교과 평어] 초등학교 4학년 수학 · 분량: 1문장, 120자 안팎',
+    '과제: 세 자리 수의 덧셈과 뺄셈',
+    '성취도: 보통',
+    '잘하는 점:',
+    '- 모둠 활동에서 친구를 도움',
+  ].join('\n')
+  const fine =
+    ' 세 자리 수의 덧셈과 뺄셈 원리를 이해하고 모둠 활동에서 친구를 도우며 계산 과정을 차근차근 설명하는 모습을 보임.'
+
+  it('sorts the new concern words and praised negations', () => {
+    expect(sortedNotes('수업 중 자주 떠듦').concern).toHaveLength(1)
+    expect(sortedNotes('수업 시간에 졸음').concern).toHaveLength(1)
+    expect(sortedNotes('친구들의 싸움을 말려 줌').good).toHaveLength(1)
+    expect(sortedNotes('수업 시간에 졸지 않음').good).toHaveLength(1)
+  })
+
+  it('finds a request word with one final consonant changed', () => {
+    expect(entryProblems('세 자리 수의 덧셈과 뺌셈 원리를 이해하고' + fine, request)).toContain(
+      '낱말 오타',
+    )
+    expect(entryProblems(fine.trim(), request)).not.toContain('낱말 오타')
+  })
+
+  it('finds a weakness the notes never named', () => {
+    expect(
+      entryProblems(
+        '계산 원리를 이해하나 받아내림 과정에서 어려움이 있어 보완이 필요함.' + fine,
+        request,
+      ),
+    ).toContain('없는 단점')
+  })
+
+  it('finds the request school and class words and a noun-phrase ending', () => {
+    expect(entryProblems('초등학교 4학급 학생으로' + fine, request)).toContain('요청 문구')
+    expect(entryProblems(fine.trim().replace(/보임\.$/u, '보이는 점.'), request)).toContain(
+      '문장 끝',
+    )
+  })
+})
+
+describe('cleanReply header (2026-12-10)', () => {
+  it('drops the request header said back with 학급 for 학년', async () => {
+    const { cleanReply } = await import('../src/renderer/src/record/record-core')
+    expect(cleanReply('초등학교 4학급 수학 활동에서 분수를 설명함.')).toBe(
+      '수학 활동에서 분수를 설명함.',
+    )
   })
 })

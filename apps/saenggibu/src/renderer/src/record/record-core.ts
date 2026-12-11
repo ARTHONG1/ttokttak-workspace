@@ -188,9 +188,9 @@ export const SUBJECT_SYSTEM = [
   "1. 마크다운 서식 절대 금지: '#', '##', '**' 등 어떠한 마크다운 기호도 사용하지 마십시오.",
   "2. 제목 및 헤더 금지: '교과 세부능력 및 특기사항', 과목명, 과제명 등 어떠한 제목이나 머리말도 포함하지 마십시오. 나이스에 바로 입력할 수 있는 순수 문장들만 출력하십시오.",
   '3. 분량 가이드:',
-  '   - 매우 짧게: 1문장 (핵심 성취 위주)',
-  '   - 짧게/보통: 2~3문장 (활동 동기 + 수행 과정 + 성취 결과) - 가장 권장되는 형태',
-  '   - 길게/매우 길게: 4~5문장 이상 (심화 확장 및 구체적 사례 포함)',
+  '   - 매우 짧게/짧게/보통: 1문장 - 가장 권장되는 형태. 실제 학교생활기록부처럼 활동 동기, 수행 과정, 성취 결과와 역량을 한 문장 안에 자연스럽게 이어 쓰고, 문장 끝에서만 종결 어미를 씀. 요청한 글자 수에 맞춰 길이만 달리함',
+  '   - 길게: 2~3문장 (구체적 사례 포함)',
+  '   - 매우 길게: 4~5문장 (심화 확장 및 구체적 사례 포함)',
   "4. 사용자 지시사항 우선: 사용자가 별도의 '사용자(교사)의 최우선 지시사항'을 제공한 경우, 이를 절대적으로 우선하여 반영하십시오.",
   '',
   '# General Guidelines (일반 지침)',
@@ -302,7 +302,11 @@ export function subjectRequest(
     '- 과제 설명: ' + info.assignmentDesc.trim(),
     '- 성취기준: ' + info.achievementStandard.trim(),
     '- 학생 성취도: ' + student.level,
-    '- 요청된 분량 수준: ' + lengthLabel(length),
+    '- 요청된 분량 수준: ' +
+      lengthLabel(length) +
+      ' (' +
+      LENGTH_TARGETS[info.schoolLevel === 'elementary' ? 'elementary' : 'subject'][length] +
+      ')',
   )
   if (student.notes.trim()) lines.push('- 개별 관찰 기록: ' + student.notes.trim())
   lines.push(...variationLine(order))
@@ -386,6 +390,7 @@ export const COMPACT_SYSTEM = [
   '- "교사 요청"이 있으면 가장 먼저 따른다.',
   '- "학생은", "이 학생은", "교사는"으로 시작하지 않고, 이름, 제목, 기호, 줄바꿈 없이 한 문단으로 쓴다.',
   '- 요청한 문장 수와 글자 수를 지킨다.',
+  '- "분량: 1문장"이면 활동 동기, 수행 과정, 성취와 역량을 쉼표와 연결 어미로 이어 한 문장으로 쓰고, 그 한 문장이 요청한 글자 수가 되게 한다. 보완할 점이 있으면 "~으나,"로 이어 같은 문장 안에 반드시 쓴다.',
 ].join('\n')
 
 /** a request in both forms: the long instructions and the request, and 똑딱AI's own request */
@@ -412,18 +417,18 @@ const LENGTH_TARGETS: Record<
     'very-long': '8~9문장, 500자 이내',
   },
   subject: {
-    'very-short': '1~2문장, 100자 안팎',
-    short: '3~4문장, 180자 안팎',
-    medium: '4~5문장, 250자 안팎',
-    long: '6~7문장, 400자 안팎',
-    'very-long': '8문장, 500자 이내',
+    'very-short': '1문장, 60자 안팎',
+    short: '1문장, 100자 안팎',
+    medium: '1문장, 150자 안팎',
+    long: '2~3문장, 300자 안팎',
+    'very-long': '4~5문장, 450자 이내',
   },
   elementary: {
-    'very-short': '1문장, 70자 안팎',
-    short: '2문장, 120자 안팎',
-    medium: '3~4문장, 150자 안팎',
-    long: '5문장, 250자 안팎',
-    'very-long': '6~7문장, 350자 안팎',
+    'very-short': '1문장, 50자 안팎',
+    short: '1문장, 80자 안팎',
+    medium: '1문장, 120자 안팎',
+    long: '2문장, 200자 안팎',
+    'very-long': '3~4문장, 300자 안팎',
   },
   activity: {
     'very-short': '1문장, 80자 안팎',
@@ -439,13 +444,13 @@ const oneLine = (value: string): string => value.trim().replace(/\s*\n\s*/g, ' '
 
 /** words in a note that mark something the student still has to work on */
 const CONCERN =
-  /어려워|어려움|부족|미흡|서툴|서툶|못함|못하|산만|떠듦|떠듬|떠든|떠들|다툼|다투|잦음|잦은|잦고|소극적|지각|대충|소홀|안 해|안 함|안 하|않음|않고|하지 않|미루|미룸|잊어|잊음|빠뜨|빼먹|장난|딴짓|늦게|편식|고집|짜증|거짓말|놀리|놀림|방해/u
+  /어려워|어려움|부족|미흡|서툴|서툶|못함|못하|산만|떠듦|떠듬|떠든|떠들|다툼|다투|잦음|잦은|잦고|소극적|지각|대충|소홀|안 해|안 함|안 하|않음|않고|하지 않|미루|미룸|잊어|잊음|빠뜨|빼먹|장난|딴짓|늦게|편식|고집|짜증|거짓말|놀리|놀림|방해|떠드|싸우|싸움|(?:^|\s)안 [가-힣]|엉망|실수가|실수를 자주|말이 많|목소리가 작|급식을 남|음식을 남|졸거나|졸 때|조는|졸음|집중하지|집중을 못|집중력이 약|자주 빠|산만|느림|느려|지저분|어지럽|욕을|욕설|무례|(?:휴대|핸드|스마트)폰을 자주/u
 /** a bad habit said not to happen ("포기하지 않음", "숙제를 빠뜨리지 않음"): praise */
 const PRAISED_NEGATION =
-  /(?:포기하|빠뜨리|빼먹|늦|잊|미루|다투|싸우|떠들|장난치|놀리|방해하|지각하|결석하|거짓말하|화내|울|편식하|고집하|짜증내|딴짓하)지\s*않/u
+  /(?:포기하|빠뜨리|빼먹|늦|잊|미루|다투|싸우|떠들|장난치|놀리|방해하|지각하|결석하|거짓말하|화내|울|편식하|고집하|짜증내|딴짓하|남기|졸|실수하)지\s*않|(?:싸움|다툼)을 (?:말리|말려|말림|중재)/u
 /** a change for the better ("다툼이 줄어듦"): it stays with what the student does well */
 const GROWTH =
-  /줄어|줄었|감소|개선|나아지|나아짐|좋아지|좋아짐|고쳐|극복|향상|거의 없|없어지|없어짐/u
+  /줄어|줄었|줄임|줄여|감소|개선|나아지|나아짐|좋아지|좋아짐|고쳐|극복|향상|거의 없|없어지|없어짐|이제는|이제 /u
 /** a weaker sign, read only against the other half of "A지만 B" ("글씨가 바르지 않음") */
 const NEGATED = /않|없/u
 
@@ -593,12 +598,16 @@ const COMPACT_EXAMPLES: Record<RecordMode, readonly (readonly [string, string])[
   ],
   subject: [
     [
-      '[교과 세부능력 및 특기사항] 중학교 1학년 사회 · 분량: 3문장, 250자 안팎\n과제: 우리 지역 지형도 읽고 지도 만들기\n성취기준: [9사01-02] 지도에 나타난 지형 정보를 읽고 해석한다.\n성취도: 상\n관찰:\n잘하는 점:\n- 등고선을 해석해 산과 하천 위치를 지도에 표시함',
-      '‘우리 지역 지형도 읽고 지도 만들기’ 활동에서 등고선을 해석하여 산지와 하천의 위치를 지도에 정확하게 표시함. 등고선의 간격과 높이 정보를 바탕으로 지형의 특징을 구분하는 등 지도에 담긴 정보를 읽어 내는 능력이 우수함. 지도 속 지형 정보를 실제 지역의 모습과 연결하여 이해하며 지리적 사고력을 갖추고 있음.',
+      '[교과 세부능력 및 특기사항] 중학교 1학년 사회 · 분량: 1문장, 150자 안팎\n과제: 우리 지역 지형도 읽고 지도 만들기\n성취기준: [9사01-02] 지도에 나타난 지형 정보를 읽고 해석한다.\n성취도: 상\n관찰:\n잘하는 점:\n- 등고선을 해석해 산과 하천 위치를 지도에 표시함',
+      '‘우리 지역 지형도 읽고 지도 만들기’ 활동에서 등고선의 간격과 높이 정보를 꼼꼼히 해석하여 산지와 하천의 위치를 지도에 정확하게 표시하고, 지형의 특징을 실제 지역의 모습과 연결하여 설명하는 과정에서 지도에 담긴 정보를 읽어 내는 능력과 지리적 사고력이 돋보임.',
     ],
     [
-      '[교과 평어] 초등학교 3학년 수학 · 분량: 2~3문장, 150자 안팎\n과제: 여러 물건의 들이와 무게 비교하기\n성취기준: [4수03-14] 들이와 무게를 어림하고 측정할 수 있다.\n성취도: 보통\n관찰:\n잘하는 점:\n- 단위는 앎\n보완할 점:\n- 어림하기를 어려워함',
-      '‘여러 물건의 들이와 무게 비교하기’ 활동에서 들이와 무게의 단위를 알고 단위를 사용하여 물건의 양을 나타냄. 물건의 들이와 무게를 어림하는 데에는 어려움이 있어 생활 속 물건을 직접 재어 보며 양감을 기르는 경험이 필요함.',
+      '[교과 평어] 초등학교 3학년 수학 · 분량: 1문장, 120자 안팎\n과제: 여러 물건의 들이와 무게 비교하기\n성취기준: [4수03-14] 들이와 무게를 어림하고 측정할 수 있다.\n성취도: 보통\n관찰:\n잘하는 점:\n- 단위는 앎\n보완할 점:\n- 어림하기를 어려워함',
+      '‘여러 물건의 들이와 무게 비교하기’ 활동에서 들이와 무게의 단위를 알고 이를 사용하여 물건의 양을 나타낼 수 있으나, 어림하기에는 어려움이 있어 생활 속 물건을 직접 재어 보며 양감을 기르는 경험이 필요함.',
+    ],
+    [
+      '[교과 세부능력 및 특기사항] 고등학교 1학년 영어 · 분량: 1문장, 150자 안팎\n과제: 환경 문제에 관한 영어 설득 에세이 쓰기\n성취도: 중\n관찰:\n잘하는 점:\n- 주제에 맞는 자료를 찾아 활용함\n보완할 점:\n- 문단 사이 연결이 어색함',
+      '‘환경 문제에 관한 영어 설득 에세이 쓰기’ 활동에서 주제와 관련된 통계 자료와 기사를 스스로 찾아 근거로 활용하며 자신의 주장을 뒷받침하였으나, 문단 사이의 연결이 다소 어색하여 연결어와 담화 표지를 익혀 글의 흐름을 매끄럽게 다듬는 노력이 필요함.',
     ],
   ],
   activity: [
@@ -669,18 +678,36 @@ export function entryProblems(entry: string, request: string): string[] {
   if (/[\u3040-\u30ff\u4e00-\u9fff]/u.test(entry)) problems.push('한자·일본 글자')
   const english = (entry.match(/[A-Za-z]{2,}/g) ?? []).filter((word) => !request.includes(word))
   if (english.length) problems.push('영어 낱말')
-  // under 70% of the length asked for: a teacher would have to write the rest
-  if (entry.length < targetLength(request) * 0.7) problems.push('분량 부족')
+  // under 70% of the length asked for: a teacher would have to write the rest. One sentence
+  // (세특·평어 보통) the 2B model wrote at 85~100 of 150 letters, a full record sentence: 55%
+  const one = /분량: 1문장,/u.test(request)
+  if (entry.length < targetLength(request) * (one ? 0.55 : 0.7)) problems.push('분량 부족')
   const rare = [...entry].filter(
     (ch) => /[가-힣]/u.test(ch) && !COMMON_SYLLABLES.has(ch) && !request.includes(ch),
   )
   if (rare.length) problems.push('깨진 글자')
+  if (misspelled(entry, request)) problems.push('낱말 오타')
   const sentences = entry
     .split(/(?<=\.)\s+/)
     .map((sentence) => sentence.trim().replace(/\.$/, ''))
     .filter(Boolean)
   const endsRight = (sentence: string): boolean => isRecordEnding(sentence.slice(-1))
-  if (!sentences.every(endsRight)) problems.push('문장 끝')
+  // "~함", but not "…이 필요한 점." / "…하는 점.": a noun phrase left where the sentence ends
+  if (
+    !sentences.every(endsRight) ||
+    sentences.some((s) => /[가-힣](?:한|는|운|된|던) 점$/u.test(s))
+  )
+    problems.push('문장 끝')
+  // a weakness the notes never named ("기록이 누락되어 … 어려움이 있어"): 관찰 기록 없음 or
+  // only strengths. The 2B model made one up for a student with no notes and 성취도 하
+  if (
+    !concernsOf(request).length &&
+    !request.includes('- 관찰 기록 없음') &&
+    /어려움[이을]|어려워|부족하|부족함|부족한|미흡|누락|서툴|보완이 필요|보완할 필요|개선이 필요/u.test(
+      entry,
+    )
+  )
+    problems.push('없는 단점')
   // a sentence ended and the next run on after a comma or a space ("역량을 보임, 학급 …")
   if (/(?:보임|드러남|기대됨|돋보임|필요함|기여함|수행함|발휘함)(?:,| (?=[가-힣]))/u.test(entry))
     problems.push('문장 이어 붙임')
@@ -707,7 +734,7 @@ export function entryProblems(entry: string, request: string): string[] {
     .join('\n')
   const requestWords =
     entry.match(
-      /관찰 기록|작성된 기록|성취도만으로|교사 요청|(?:초등학교|중학교|고등학교) ?\d+학년/gu,
+      /관찰 기록|작성된 기록|성취도만으로|교사 요청|(?:초등학교|중학교|고등학교) ?\d+학[년급]/gu,
     ) ?? []
   if (requestWords.some((words) => !notes.includes(words))) problems.push('요청 문구')
   for (const concern of concernsOf(request)) {
@@ -731,6 +758,36 @@ export function entryProblems(entry: string, request: string): string[] {
       problems.push('보완할 점을 칭찬으로 씀')
   }
   return problems
+}
+
+/**
+ * A word of the request written with one syllable's final consonant changed ("뺄셈" → "뺌셈",
+ * "뺀셈"): the 2B model's slip on a subject's own word. A final dropped ("모둠" → "모두") is
+ * another word and not counted.
+ */
+function misspelled(entry: string, request: string): boolean {
+  const words = new Set(request.match(/[가-힣]{2,4}/gu) ?? [])
+  const parts = (ch: string) => {
+    const code = ch.charCodeAt(0) - 0xac00
+    return { head: Math.floor(code / 28), final: code % 28 }
+  }
+  for (const word of words) {
+    for (let at = 0; at + word.length <= entry.length; at++) {
+      const seen = entry.slice(at, at + word.length)
+      if (seen === word || !/^[가-힣]+$/u.test(seen) || request.includes(seen)) continue
+      let differ = 0
+      let slip = false
+      for (let i = 0; i < word.length; i++) {
+        if (seen[i] === word[i]) continue
+        differ++
+        const a = parts(word[i])
+        const b = parts(seen[i])
+        slip = a.head === b.head && a.final !== 0 && b.final !== 0
+      }
+      if (differ === 1 && slip) return true
+    }
+  }
+  return false
 }
 
 /** a syllable an entry's sentence ends on: ㅁ under it (함, 음, 임, 됨, 보임) or ㄻ (줄어듦, 만듦) */
@@ -759,10 +816,15 @@ export function entryGrammar(request: string): string {
   const charClass = (chars: Iterable<string>): string =>
     '[' + [...chars].join('').replace(/[\]\\^-]/g, (mark) => '\\' + mark) + ']'
   // one more sentence than asked may come: held to the count, the 2B model chained what was
-  // left onto the last one ("모습을 보임, …")
+  // left onto the last one ("모습을 보임, …"). A one-sentence entry (세특·평어 매우 짧게~보통)
+  // stays one sentence, as the web app writes it
+  const one = fewest === 1 && most === 1
+  // held to one sentence the 2B model left a concern out two times out of three, and made to
+  // turn on "~으나," it broke its endings ("돋보으나"): a concern may take a short second sentence
+  const extra = one ? (concernsOf(request).length ? 1 : 0) : most
   return [
-    'root ::= sentence (" " sentence){' + (fewest - 1) + ',' + most + '}',
-    'sentence ::= letter{12,170} ending "."',
+    'root ::= sentence (" " sentence){' + (fewest - 1) + ',' + extra + '}',
+    'sentence ::= letter{12,' + (one ? 260 : 170) + '} ending "."',
     'letter ::= ' + charClass(letters),
     'ending ::= ' + charClass(syllables.filter(isRecordEnding)),
   ].join('\n')
@@ -826,7 +888,8 @@ export function cleanReply(reply: string): string {
       // ("‘이야기 속 세상’ 활동에서": stripping the first mark alone left "이야기 속 세상’ 활동에서")
       .replace(/^["'“‘「]+([\s\S]*?)["'”’」]+$/, '$1')
       // "초등학교 5학년 학급 회의에서": the request's header said back; an entry names no grade
-      .replace(/^(?:초등학교|중학교|고등학교) ?\d+학년(?:의)? /u, '')
+      // ("초등학교 4학급 수학 활동에서": the same header with 학년 misread, 2026-12-10)
+      .replace(/^(?:초등학교|중학교|고등학교) ?\d+학[년급](?:의)? /u, '')
       // rule 6 of every 생기부 instruction: no "이 학생은"/"위 학생은" opening (the 2B model
       // still opens with one now and then; 2 of 4 행발 in a class, 2026-11-21)
       .replace(/^(?:이|위|해당|본)\s*학생(?:은|이|의 경우)\s*,?\s*/, '')

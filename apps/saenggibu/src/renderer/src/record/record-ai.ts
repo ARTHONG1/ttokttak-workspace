@@ -14,21 +14,23 @@ const RECORD_TRIES = 3
  * one answer, under an id that [멈추기] can call off; compact is the same request as 똑딱AI's
  * own, which the main process sends instead, held to entryGrammar. While the answer has a
  * problem (record-core.ts entryProblems: a concern written as praise, too short…) or ran on,
- * it is asked again, three answers at most; the best of them (pickEntry) is kept.
+ * it is asked again, three answers at most; the best of them (pickEntry) is kept. onPartial
+ * gets each answer's text while it is being written (a retry starts it over).
  */
 export async function askRecordAi(
   system: string,
   text: string,
   id: string,
   compact?: RecordTurn,
+  onPartial?: (text: string) => void,
 ): Promise<string> {
-  if (!compact) return askAi(system, text, { id })
+  if (!compact) return askAi(system, text, { id, onPartial })
   const request = { ...compact, grammar: entryGrammar(compact.text) }
   const replies: string[] = []
   let failure: unknown = null
   for (let tries = 0; tries < RECORD_TRIES; tries++) {
     try {
-      replies.push(cleanReply(await askAi(system, text, { id, compact: request })))
+      replies.push(cleanReply(await askAi(system, text, { id, compact: request, onPartial })))
     } catch (err) {
       // an answer that ran on is asked again; a stop, or an AI that is not there, is not
       if (!(err instanceof StudentProblem)) throw err
