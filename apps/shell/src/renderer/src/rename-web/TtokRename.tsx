@@ -123,6 +123,15 @@ export function TtokRename({
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const stopper = useRef<AbortController | null>(null)
+  const beforeList = useRef<HTMLUListElement>(null)
+  const afterList = useRef<HTMLUListElement>(null)
+  const syncing = useRef(false)
+  /** the row under the pointer, lit on both sides */
+  const [hover, setHover] = useState<string | null>(null)
+  /** what the last AI run was asked with, to tell when the request changed since */
+  const [askedKey, setAskedKey] = useState('')
+  /** counts the runs, so the new names on the right fade in again each time */
+  const [runNo, setRunNo] = useState(0)
 
   useEffect(() => () => stopper.current?.abort(), [])
   useEffect(() => {
@@ -158,6 +167,7 @@ export function TtokRename({
   const needExamples = Math.min(MIN_EXAMPLES, included.length)
   const missingExamples = Math.max(0, needExamples - examples.length)
   const canAsk = included.length > 0 && missingExamples === 0
+  const askKey = JSON.stringify([examples, format, instruction, included.map((row) => row.id)])
 
   function setSlot(index: number, patch: Partial<ExampleSlot>): void {
     setSlots((prev) => prev.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)))
@@ -235,6 +245,7 @@ export function TtokRename({
     setStep('teach')
     setSummary('')
     setError('')
+    setAskedKey('')
   }
 
   function update(id: string, patch: Partial<Row>): void {
@@ -269,7 +280,7 @@ export function TtokRename({
     stopper.current = controller
     setBusy('ai')
     setError('')
-    setSummary('')
+    const asked = askKey
     const table = newMaskTable()
     const parts = batches()
     const results = new Map<string, string>()
@@ -321,6 +332,8 @@ export function TtokRename({
           (missing > 0 ? ' (' + missing + '개는 AI가 답하지 않아 그대로 두었어요)' : '') +
           (offExample > 0 ? ' 예시와 다르게 나온 것이 있었어요. 한번 훑어 봐 주세요.' : ''),
       )
+      setAskedKey(asked)
+      setRunNo((n) => n + 1)
       setStep('review')
     } catch (err) {
       if (controller.signal.aborted) return
@@ -396,7 +409,11 @@ export function TtokRename({
   }
 
   const exampleIds = new Set(examples.map((e) => e.id))
+  const exampleTo = new Map(examples.map((e) => [e.id, e.to]))
   const shownSlots = exampleRows.map((entry, i) => ({ ...entry, i })).filter(({ row }) => row)
+  const hasResult = step === 'review'
+  const dirty = hasResult && askedKey !== askKey
+  const remaining = Math.max(0, included.length - examples.length)
   const pickers = (
     <>
       <input
@@ -422,13 +439,33 @@ export function TtokRename({
     </>
   )
 
+  /** the before and after lists scroll together, so row n on the left is row n on the right */
+  function syncScroll(from: HTMLUListElement | null, to: HTMLUListElement | null): void {
+    if (!from || !to || syncing.current) return
+    syncing.current = true
+    to.scrollTop = from.scrollTop
+    requestAnimationFrame(() => {
+      syncing.current = false
+    })
+  }
+
+  function rowHover(id: string | null): { onMouseEnter: () => void; onMouseLeave: () => void } {
+    return { onMouseEnter: () => setHover(id), onMouseLeave: () => setHover(null) }
+  }
+
+  const runLabel = hasResult
+    ? '다시 바꾸기'
+    : remaining > 0
+      ? '나머지 ' + remaining + '개 바꾸기'
+      : '이 이름으로 바꾸기'
+
   return (
     <div className={'tr-root' + (dropOver ? ' is-drop-over' : '')} {...dropHandlers}>
       <header className="tr-top">
         <Back onClick={onBack} label={backLabel} />
         <span className="tr-brand">
           <span className="tr-brand-icon">
-            <RenameIcon size={16} />
+            <RenameIcon size={15} />
           </span>
           똑딱파일명
         </span>
@@ -437,12 +474,11 @@ export function TtokRename({
 
       {rows.length === 0 ? (
         <main className="tr-empty" data-testid="rename-step-files">
-          <h1 className="tr-title">
-            이름을 바꿀 파일을
-            <br />
-            넣어 주세요
+          <h1 className="tr-hero">
+            파일 이름,
+            <br />한 번에 맞춰 드릴게요
           </h1>
-          <p className="tr-lead">여러 사람에게 받은 파일 이름을 한 모양으로 맞춰 드려요.</p>
+          <p className="tr-lead">두 개만 직접 바꿔 보여 주면 나머지는 AI가 같은 모양으로 바꿔요.</p>
           <button
             type="button"
             className={'tr-drop' + (dropOver ? ' is-over' : '')}
@@ -450,7 +486,7 @@ export function TtokRename({
             onClick={() => fileInput.current?.click()}
           >
             <span className="tr-drop-icon">
-              {busy === 'load' ? <span className="sf-spinner" /> : <RenameIcon size={28} />}
+              {busy === 'load' ? <span className="sf-spinner" /> : <RenameIcon size={26} />}
             </span>
             <strong>{busy === 'load' ? '압축을 푸는 중이에요' : '파일 고르기'}</strong>
             <span>파일·폴더·ZIP을 여기로 끌어다 놓아도 돼요</span>
@@ -458,7 +494,7 @@ export function TtokRename({
           <div className="tr-pick-row">
             <button
               type="button"
-              className="tr-pill"
+              className="tr-chip"
               disabled={busy !== null}
               onClick={() => folderInput.current?.click()}
             >
@@ -466,7 +502,7 @@ export function TtokRename({
             </button>
             <button
               type="button"
-              className="tr-pill"
+              className="tr-chip"
               disabled={busy !== null}
               onClick={() => fileInput.current?.click()}
             >
@@ -479,64 +515,42 @@ export function TtokRename({
           </p>
         </main>
       ) : (
-        <div className="tr-layout">
-          <aside className="tr-side" data-testid="rename-files">
-            <div className="tr-side-head">
-              <div>
-                <h2>넣은 파일</h2>
-                <p>
-                  {included.length}개
-                  {included.length !== rows.length
-                    ? ' (' + (rows.length - included.length) + '개 뺌)'
-                    : ''}{' '}
-                  · {sizeText(totalBytes(rows.map((r) => ({ file: r.file, name: '' }))))}
-                </p>
-              </div>
-              <button type="button" className="tr-link" disabled={busy !== null} onClick={clearAll}>
-                비우기
-              </button>
+        <div className="tr-board">
+          {/* 전: the names as they came in */}
+          <section className="tr-col is-before" data-testid="rename-files">
+            <div className="tr-col-head">
+              <span className="tr-tag">전</span>
+              <strong>원래 이름</strong>
+              <span className="tr-count">
+                {included.length}개
+                {included.length !== rows.length
+                  ? ' · ' + (rows.length - included.length) + '개 뺌'
+                  : ''}
+              </span>
             </div>
-            <div className="tr-side-add">
-              <button
-                type="button"
-                className="tr-pill is-blue"
-                disabled={busy !== null}
-                onClick={() => fileInput.current?.click()}
-              >
-                + 파일·ZIP
-              </button>
-              <button
-                type="button"
-                className="tr-pill"
-                disabled={busy !== null}
-                onClick={() => folderInput.current?.click()}
-              >
-                + 폴더
-              </button>
-              {busy === 'load' && (
-                <span className="tr-side-busy">
-                  <span className="sf-spinner" /> 압축 푸는 중
-                </span>
-              )}
-            </div>
-            <ul className="tr-side-list">
+            <ul
+              className="tr-rows"
+              ref={beforeList}
+              onScroll={() => syncScroll(beforeList.current, afterList.current)}
+            >
               {rows.map((row, i) => (
                 <li
                   key={row.id}
+                  {...rowHover(row.id)}
                   className={
-                    'tr-side-item' +
+                    'tr-row' +
                     (row.excluded ? ' is-excluded' : '') +
-                    (exampleIds.has(row.id) ? ' is-example' : '')
+                    (hover === row.id ? ' is-hover' : '')
                   }
                 >
-                  <span className="tr-side-no">{i + 1}</span>
-                  <span className="tr-side-name" title={row.file.name}>
+                  <span className="tr-no">{i + 1}</span>
+                  <span className="tr-name" title={row.file.name}>
                     {row.file.name}
                   </span>
                   {exampleIds.has(row.id) && <span className="tr-badge">답안</span>}
                   <button
                     type="button"
-                    className="tr-side-x"
+                    className="tr-row-x"
                     disabled={busy !== null}
                     aria-label={row.file.name + (row.excluded ? ' 다시 넣기' : ' 빼기')}
                     onClick={() => update(row.id, { excluded: !row.excluded })}
@@ -546,21 +560,53 @@ export function TtokRename({
                 </li>
               ))}
             </ul>
-          </aside>
+            <div className="tr-col-foot">
+              <button
+                type="button"
+                className="tr-chip"
+                disabled={busy !== null}
+                onClick={() => fileInput.current?.click()}
+              >
+                + 파일·ZIP
+              </button>
+              <button
+                type="button"
+                className="tr-chip"
+                disabled={busy !== null}
+                onClick={() => folderInput.current?.click()}
+              >
+                + 폴더
+              </button>
+              {busy === 'load' && (
+                <span className="tr-foot-busy">
+                  <span className="sf-spinner" /> 압축 푸는 중
+                </span>
+              )}
+              <button
+                type="button"
+                className="tr-text-btn"
+                disabled={busy !== null}
+                onClick={clearAll}
+              >
+                비우기
+              </button>
+            </div>
+          </section>
 
-          {step === 'teach' ? (
-            <main className="tr-main" data-testid="rename-step-teach">
-              <span className="tr-step">1 / 2</span>
-              <h1 className="tr-title">
-                {needExamples > 1 ? needExamples + '개만' : '하나만'} 직접 바꿔 보여 주세요
-              </h1>
-              <p className="tr-lead">나머지는 AI가 똑같은 모양으로 바꿔요.</p>
+          {/* 가운데: how the names should look */}
+          <section className="tr-col is-ask" data-testid="rename-step-teach">
+            <div className="tr-ask-body">
+              <h1 className="tr-title">어떻게 바꿀까요?</h1>
+              <p className="tr-lead">
+                {needExamples > 1 ? needExamples + '개만' : '하나만'} 직접 바꿔 보여 주세요.
+                나머지는 AI가 같은 모양으로 바꿔요.
+              </p>
 
               <div className="tr-answers" data-testid="rename-examples">
                 {shownSlots.map(({ slot, row, i }) => (
                   <div className="tr-answer" key={i}>
-                    <span className="tr-answer-no">{i + 1}</span>
-                    <div className="tr-answer-body">
+                    <label className="tr-answer-label">
+                      <span className="tr-answer-no">{i + 1}</span>
                       <select
                         aria-label={'답안 ' + (i + 1) + '의 원래 파일'}
                         value={row?.id ?? ''}
@@ -573,21 +619,19 @@ export function TtokRename({
                           </option>
                         ))}
                       </select>
-                      <div className="tr-answer-to">
-                        <input
-                          value={slot.to}
-                          aria-label={'답안 ' + (i + 1) + '의 바꿀 이름'}
-                          placeholder={i === 0 ? '예: 가나초_홍길동_연수이수증' : '이렇게 바꿀래요'}
-                          disabled={busy !== null}
-                          onChange={(e) =>
-                            setSlot(i, { to: e.target.value, rowId: row?.id ?? null })
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && canAsk) void runAi()
-                          }}
-                        />
-                        <span className="tr-ext">{row?.ext}</span>
-                      </div>
+                    </label>
+                    <div className="tr-answer-to">
+                      <input
+                        value={slot.to}
+                        aria-label={'답안 ' + (i + 1) + '의 바꿀 이름'}
+                        placeholder={i === 0 ? '예: 가나초_홍길동_연수이수증' : '이렇게 바꿀래요'}
+                        disabled={busy !== null}
+                        onChange={(e) => setSlot(i, { to: e.target.value, rowId: row?.id ?? null })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && canAsk) void runAi()
+                        }}
+                      />
+                      <span className="tr-ext">{row?.ext}</span>
                     </div>
                   </div>
                 ))}
@@ -595,145 +639,176 @@ export function TtokRename({
               {slots.length < EXAMPLE_SLOTS && included.length > slots.length && busy === null && (
                 <button
                   type="button"
-                  className="tr-link tr-add"
+                  className="tr-text-btn tr-add"
                   onClick={() => setSlots((prev) => [...prev, { rowId: null, to: '' }])}
                 >
-                  + 하나 더 보여 주기
+                  + 답안 하나 더
                 </button>
               )}
 
-              <details className="tr-more">
-                <summary>원하는 양식이나 요청 덧붙이기 (선택)</summary>
+              <label className="tr-field-label">
+                양식 <em>선택</em>
                 <input
                   className="tr-field"
                   data-testid="rename-format"
                   maxLength={200}
                   value={format}
-                  placeholder="양식 예: 학교명_이름_연수이수증"
+                  placeholder="예: 학교명_이름_연수이수증"
                   aria-label="이름 양식"
                   disabled={busy !== null}
                   onChange={(e) => setFormat(e.target.value)}
                 />
+              </label>
+              <label className="tr-field-label">
+                덧붙일 요청 <em>선택</em>
                 <textarea
                   className="tr-field"
                   rows={2}
                   maxLength={1000}
                   value={instruction}
-                  placeholder="요청 예: 학교 이름이 없는 파일은 맨 앞을 '확인필요'로 해 줘"
+                  placeholder="예: 학교 이름이 없으면 맨 앞을 '확인필요'로 해 줘"
                   aria-label="덧붙일 요청"
                   disabled={busy !== null}
                   onChange={(e) => setInstruction(e.target.value)}
                 />
-                {previewPayload && (
-                  <details className="tr-payload">
-                    <summary>AI에 보내는 내용 보기</summary>
-                    <pre>{previewPayload}</pre>
-                  </details>
-                )}
-              </details>
+              </label>
+              {previewPayload && (
+                <details className="tr-payload">
+                  <summary>AI에 보내는 내용 보기</summary>
+                  <pre>{previewPayload}</pre>
+                </details>
+              )}
+            </div>
 
-              {error && (
-                <p className="tr-error" role="alert">
+            <div className="tr-ask-foot">
+              {error ? (
+                <p className="tr-msg is-error" role="alert">
                   {error}
                 </p>
+              ) : missingExamples > 0 && busy === null ? (
+                <p className="tr-msg" data-testid="rename-need-examples">
+                  답안을 {missingExamples}개 더 적어 주세요
+                </p>
+              ) : dirty && busy === null ? (
+                <p className="tr-msg is-blue">요청이 바뀌었어요. 다시 바꾸면 오른쪽이 바뀌어요.</p>
+              ) : hasResult && busy === null ? (
+                <p className="tr-msg is-green">{summary || '오른쪽에서 결과를 확인하세요.'}</p>
+              ) : null}
+              {busy === 'ai' ? (
+                <button type="button" className="tr-btn is-busy" onClick={stop}>
+                  <span className="sf-spinner" />
+                  AI가 바꾸는 중{progress ? ' ' + progress : ''} · 멈추기
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={'tr-btn' + (hasResult && !dirty ? ' is-soft' : '')}
+                  disabled={!canAsk || busy !== null}
+                  onClick={() => void runAi()}
+                >
+                  {runLabel}
+                </button>
               )}
+            </div>
+          </section>
 
-              <div className="tr-cta">
-                {missingExamples > 0 && busy === null && (
-                  <p className="tr-cta-hint" data-testid="rename-need-examples">
-                    {missingExamples}개 더 적으면 시작할 수 있어요
-                  </p>
-                )}
-                {busy === 'ai' ? (
-                  <button type="button" className="tr-cta-btn is-busy" onClick={stop}>
-                    <span className="sf-spinner" />
-                    AI가 바꾸는 중{progress ? ' ' + progress : ''} · 멈추기
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="tr-cta-btn"
-                    disabled={!canAsk || busy !== null}
-                    onClick={() => void runAi()}
-                  >
-                    나머지 {Math.max(0, included.length - examples.length)}개 바꾸기
-                  </button>
-                )}
-              </div>
-            </main>
-          ) : (
-            <main className="tr-main" data-testid="rename-step-review">
-              <span className="tr-step is-done">2 / 2 · 완료</span>
-              <h1 className="tr-title">{changedCount}개 이름을 바꿨어요</h1>
-              <p className="tr-lead">{summary || '이름을 눌러 직접 고칠 수 있어요.'}</p>
-
-              <ul className="tr-list">
-                {included.map((row) => {
-                  const final = finals.get(row.id)
-                  const shown = row.manual ?? row.planned ?? row.stem
-                  const changed = final && final.name !== row.file.name
+          {/* 후: the names they will get */}
+          <section
+            className={
+              'tr-col is-after' +
+              (hasResult ? ' has-result' : '') +
+              (busy === 'ai' ? ' is-busy-ai' : '')
+            }
+            data-testid="rename-step-review"
+          >
+            <div className="tr-col-head">
+              <span className="tr-tag is-blue">후</span>
+              <strong>바뀔 이름</strong>
+              <span className="tr-count">
+                {hasResult ? changedCount + '개 바뀜' : '바꾸기를 누르면 채워져요'}
+              </span>
+            </div>
+            <ul
+              className="tr-rows"
+              ref={afterList}
+              onScroll={() => syncScroll(afterList.current, beforeList.current)}
+            >
+              {rows.map((row) => {
+                const final = finals.get(row.id)
+                const shown = row.manual ?? row.planned
+                const typed = exampleTo.get(row.id)
+                if (row.excluded)
                   return (
-                    <li key={row.id} className={'tr-item' + (changed ? ' is-changed' : '')}>
-                      <div className="tr-new">
-                        <input
-                          value={shown}
-                          aria-label={row.file.name + '의 바뀔 이름'}
-                          disabled={busy !== null}
-                          onChange={(e) => update(row.id, { manual: e.target.value })}
-                        />
-                        <span className="tr-ext">{row.ext}</span>
-                      </div>
-                      <span className="tr-old" title={row.file.name}>
-                        {row.file.name}
-                      </span>
-                      {final && final.name !== sanitizeStem(shown) + row.ext && (
-                        <span className="tr-note">저장 이름: {final.name}</span>
+                    <li key={row.id} {...rowHover(row.id)} className="tr-row is-excluded">
+                      <span className="tr-name">빼 둔 파일이에요</span>
+                    </li>
+                  )
+                if (shown === null) {
+                  return (
+                    <li
+                      key={row.id}
+                      {...rowHover(row.id)}
+                      className={'tr-row' + (hover === row.id ? ' is-hover' : '')}
+                    >
+                      {typed ? (
+                        <span className="tr-name is-new">
+                          {typed}
+                          <span className="tr-ext">{row.ext}</span>
+                        </span>
+                      ) : (
+                        <span className="tr-wait" />
                       )}
                     </li>
                   )
-                })}
-              </ul>
-
-              {error && (
-                <p className="tr-error" role="alert">
-                  {error}
-                </p>
-              )}
-
-              <div className="tr-cta">
-                <div className="tr-cta-row">
-                  <button
-                    type="button"
-                    className="tr-cta-btn is-soft"
-                    disabled={busy !== null}
-                    onClick={() => {
-                      setError('')
-                      setStep('teach')
-                    }}
+                }
+                const changed = final && final.name !== row.file.name
+                return (
+                  <li
+                    key={row.id + '-' + runNo}
+                    {...rowHover(row.id)}
+                    className={
+                      'tr-row is-filled' +
+                      (changed ? ' is-changed' : '') +
+                      (hover === row.id ? ' is-hover' : '')
+                    }
                   >
-                    다시 하기
-                  </button>
-                  <button
-                    type="button"
-                    className="tr-cta-btn"
-                    disabled={busy !== null || included.length === 0}
-                    onClick={() => void saveZip()}
-                  >
-                    {busy === 'save' ? (
-                      <>
-                        <span className="sf-spinner" />
-                        만드는 중 {progress}
-                      </>
-                    ) : included.length === 1 ? (
-                      '내려받기'
-                    ) : (
-                      included.length + '개 ZIP으로 받기'
+                    <input
+                      value={shown}
+                      aria-label={row.file.name + '의 바뀔 이름'}
+                      title={final?.name}
+                      disabled={busy !== null}
+                      onChange={(e) => update(row.id, { manual: e.target.value })}
+                    />
+                    <span className="tr-ext">{row.ext}</span>
+                    {final && final.name !== sanitizeStem(shown) + row.ext && (
+                      <span className="tr-badge is-warn" title={'저장 이름: ' + final.name}>
+                        번호 붙음
+                      </span>
                     )}
-                  </button>
-                </div>
-              </div>
-            </main>
-          )}
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="tr-col-foot">
+              <button
+                type="button"
+                className="tr-btn is-small"
+                disabled={!hasResult || busy !== null || included.length === 0}
+                onClick={() => void saveZip()}
+              >
+                {busy === 'save' ? (
+                  <>
+                    <span className="sf-spinner" />
+                    만드는 중 {progress}
+                  </>
+                ) : included.length === 1 ? (
+                  '내려받기'
+                ) : (
+                  included.length + '개 ZIP으로 받기'
+                )}
+              </button>
+            </div>
+          </section>
         </div>
       )}
       <ToastView toast={toast} />
