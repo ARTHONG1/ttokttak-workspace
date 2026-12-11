@@ -66,7 +66,7 @@
           -apple-system,
           BlinkMacSystemFont,
           sans-serif;
-        font-size: 15.5px;
+        font-size: 17px;
         line-height: 1.6;
         word-break: keep-all;
         -webkit-font-smoothing: antialiased;
@@ -132,7 +132,7 @@
       .hero-sub {
         margin: 0 auto 30px;
         max-width: 560px;
-        font-size: 17px;
+        font-size: 19px;
         line-height: 1.6;
         color: var(--ink-2);
       }
@@ -186,8 +186,8 @@
         transform: translateY(1px);
       }
       .btn-primary {
-        padding: 15px 30px;
-        font-size: 16.5px;
+        padding: 20px 40px;
+        font-size: 20px;
         color: #fff;
         background: var(--accent);
       }
@@ -226,7 +226,7 @@
         justify-content: center;
         flex-wrap: wrap;
         gap: 6px 14px;
-        font-size: 14px;
+        font-size: 16px;
         color: var(--ink-2);
       }
       .cta-links a {
@@ -244,7 +244,7 @@
       }
       .cta-note {
         margin: 0;
-        font-size: 13.5px;
+        font-size: 15.5px;
         color: var(--ink-3);
       }
 
@@ -316,13 +316,13 @@
       }
       .quiet-head h2 {
         margin: 0;
-        font-size: 18px;
+        font-size: 23px;
         font-weight: 800;
         letter-spacing: -0.02em;
       }
       .quiet-sub {
         margin: 0 0 22px;
-        font-size: 14px;
+        font-size: 17px;
         color: var(--ink-3);
       }
 
@@ -339,9 +339,9 @@
         background: transparent;
         color: var(--ink-3);
         font: inherit;
-        font-size: 13px;
+        font-size: 16.5px;
         font-weight: 650;
-        padding: 6px 14px;
+        padding: 10px 22px;
         border-radius: 7px;
         cursor: pointer;
       }
@@ -354,37 +354,37 @@
       /* Step-by-Step Visual Strip on Page */
       .guide-panel {
         display: none;
-        gap: 18px;
+        gap: 40px;
       }
       .guide-panel.is-on {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: 1fr;
       }
       .guide-panel.is-mac.is-on {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: 1fr;
       }
       .step-item {
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 12px;
       }
       .step-head {
         display: flex;
         align-items: center;
-        gap: 8px;
-        font-size: 14.5px;
+        gap: 12px;
+        font-size: 20px;
         font-weight: 750;
         color: var(--ink);
       }
       .step-num {
         display: grid;
         place-items: center;
-        width: 23px;
-        height: 23px;
+        width: 34px;
+        height: 34px;
         border-radius: 50%;
         background: var(--accent);
         color: #fff;
-        font-size: 12.5px;
+        font-size: 17px;
         font-weight: 800;
         flex: none;
       }
@@ -396,6 +396,16 @@
         background: var(--surface);
         overflow: hidden;
       }
+      .step-img img,
+      .wizard-stage img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .wizard-btns .btn {
+        padding: 13px 22px;
+        font-size: 17px;
+      }
       .step-img svg {
         display: block;
         width: 100%;
@@ -403,8 +413,8 @@
       }
       .step-cap {
         margin: 0;
-        font-size: 13.5px;
-        color: var(--ink-2);
+        font-size: 17px;
+        color: var(--ink);
         line-height: 1.55;
       }
 
@@ -420,7 +430,7 @@
       details.faq summary {
         cursor: pointer;
         font-weight: 650;
-        font-size: 14.5px;
+        font-size: 16.5px;
         color: var(--ink);
         list-style: none;
         display: flex;
@@ -443,7 +453,7 @@
       }
       .faq-body {
         margin-top: 10px;
-        font-size: 14px;
+        font-size: 16px;
         color: var(--ink-2);
       }
       .faq-body p {
@@ -489,7 +499,7 @@
         display: flex;
       }
       .modal-card {
-        width: min(560px, 100%);
+        width: min(760px, 100%);
         max-height: 92vh;
         overflow-y: auto;
         background: #fff;
@@ -506,7 +516,7 @@
       }
       .modal-head h3 {
         margin: 0;
-        font-size: 19px;
+        font-size: 22px;
         font-weight: 850;
         letter-spacing: -0.02em;
       }
@@ -532,7 +542,7 @@
         border-radius: 10px;
         padding: 8px 6px;
         font: inherit;
-        font-size: 12.5px;
+        font-size: 15px;
         font-weight: 700;
         cursor: pointer;
         text-align: center;
@@ -550,7 +560,7 @@
       }
       .wizard-step-title {
         margin: 0 0 10px;
-        font-size: 17px;
+        font-size: 21px;
         font-weight: 800;
         color: var(--ink);
       }
@@ -568,13 +578,13 @@
       }
       .wizard-desc {
         margin: 0 0 6px;
-        font-size: 15px;
+        font-size: 18px;
         color: var(--ink);
         line-height: 1.55;
       }
       .wizard-tip {
         margin: 0 0 18px;
-        font-size: 13.5px;
+        font-size: 16px;
         color: var(--ink-3);
       }
       .wizard-foot {
@@ -584,7 +594,7 @@
         gap: 10px;
       }
       .wizard-count {
-        font-size: 13px;
+        font-size: 15px;
         font-weight: 700;
         color: var(--ink-3);
       }
@@ -771,7 +781,7 @@
         </section>
 
         <!-- YouTube Video Slot -->
-        <section class="video-sec" id="video-sec" aria-label="사용 방법 영상">
+        <section class="video-sec" id="video-sec" aria-label="사용 방법 영상" hidden>
           <div class="video-frame" id="videoFrame">
             <div class="video-placeholder" id="videoPlaceholder">
               <div class="play-circle" aria-hidden="true">
@@ -974,9 +984,19 @@
         const ua = navigator.userAgent || ''
         const isMobile = /Android|iPhone|iPad|iPod|Mobile|Instagram|KAKAOTALK|NAVER/i.test(ua)
 
+        // Real screenshots in ./guide/ (win-1.png …) replace the drawn pictures once they exist
+        let shownVer = '0.8.2'
+        const shotOk = {}
+        function stepVisual(st) {
+          if (st.shot && shotOk[st.shot])
+            return '<img src="' + st.shot + '" alt="' + st.title + '" loading="lazy" />'
+          return st.svg.split('__VER__').join(shownVer)
+        }
+
         // Crisp inline SVG visual guides (zero external image failures on school networks)
         const WIN_STEPS = [
           {
+            shot: 'guide/win-1.png',
             pill: '① 파일 열기',
             title: '1. 브라우저 오른쪽 위에서 받은 파일 클릭',
             desc: '내려받기가 끝나면 오른쪽 위 다운로드 목록의 TtokttakSaenggibu-Setup 파일을 눌러 주세요.',
@@ -995,7 +1015,7 @@
               '<rect x="166" y="110" width="314" height="68" rx="11" fill="#eff6ff" stroke="#f59e0b" stroke-width="3"/>' +
               '<rect x="180" y="125" width="36" height="36" rx="9" fill="#2563eb"/>' +
               '<text x="198" y="149" text-anchor="middle" fill="#ffffff" font-size="18" font-weight="800" font-family="sans-serif">똑</text>' +
-              '<text x="228" y="141" fill="#0f172a" font-size="13" font-weight="800" font-family="sans-serif">TtokttakSaenggibu-Setup-0.8.0.exe</text>' +
+              '<text x="228" y="141" fill="#0f172a" font-size="13" font-weight="800" font-family="sans-serif">TtokttakSaenggibu-Setup-__VER__.exe</text>' +
               '<text x="228" y="160" fill="#2563eb" font-size="11.5" font-weight="700" font-family="sans-serif">완료 · 클릭해서 열기</text>' +
               '<rect x="330" y="186" width="142" height="28" rx="14" fill="#f59e0b"/>' +
               '<text x="401" y="205" text-anchor="middle" fill="#111827" font-size="12.5" font-weight="800" font-family="sans-serif">① 여기 클릭해서 열기</text>' +
@@ -1003,6 +1023,7 @@
               '</svg>',
           },
           {
+            shot: 'guide/win-2.png',
             pill: '② 추가 정보',
             title: '2. 파란 창이 뜨면 [추가 정보] 클릭',
             desc: '바이러스가 아닙니다. 파란 안내창 글자 바로 아래의 [추가 정보] 글자를 눌러 주세요.',
@@ -1023,6 +1044,7 @@
               '</svg>',
           },
           {
+            shot: 'guide/win-3.png',
             pill: '③ 실행',
             title: '3. 새로 나타난 [실행] 버튼 클릭',
             desc: '오른쪽 아래에 새로 생긴 하얀색 [실행] 버튼을 누르면 설치가 바로 시작됩니다.',
@@ -1032,7 +1054,7 @@
               '<rect width="520" height="250" fill="#e2e8f0"/>' +
               '<rect x="44" y="20" width="432" height="210" rx="12" fill="#0067c0"/>' +
               '<text x="72" y="62" fill="#ffffff" font-size="21" font-weight="700" font-family="sans-serif">Windows의 PC 보호</text>' +
-              '<text x="72" y="96" fill="#e0f2fe" font-size="13" font-family="sans-serif">앱: TtokttakSaenggibu-Setup-0.8.0.exe</text>' +
+              '<text x="72" y="96" fill="#e0f2fe" font-size="13" font-family="sans-serif">앱: TtokttakSaenggibu-Setup-__VER__.exe</text>' +
               '<text x="72" y="118" fill="#e0f2fe" font-size="13" font-family="sans-serif">게시자: 알 수 없는 게시자</text>' +
               '<rect x="242" y="175" width="104" height="36" rx="6" fill="#ffffff" stroke="#fde047" stroke-width="3.5"/>' +
               '<text x="294" y="198" text-anchor="middle" fill="#005096" font-size="14" font-weight="800" font-family="sans-serif">실행</text>' +
@@ -1043,6 +1065,7 @@
               '</svg>',
           },
           {
+            shot: 'guide/win-4.png',
             pill: '④ 설치 끝',
             title: '4. [다음] → [설치] 누르고 2~3분만 기다리기',
             desc: '설치가 끝나고 처음 켤 때만 내장 똑딱AI(2.1GB)를 자동으로 받습니다. 다 받으면 바로 쓰세요!',
@@ -1072,6 +1095,7 @@
 
         const MAC_STEPS = [
           {
+            shot: 'guide/mac-1.png',
             pill: '① 앱 옮기기',
             title: '1. 받은 .dmg 열고 응용 프로그램으로 끌기',
             desc: '다운로드한 파일을 더블클릭한 뒤, 똑딱생기부 아이콘을 응용 프로그램 폴더로 끌어다 놓으세요.',
@@ -1093,6 +1117,7 @@
               '</svg>',
           },
           {
+            shot: 'guide/mac-2.png',
             pill: '② 완료 클릭',
             title: '2. 보안 안내창에서 [완료] 클릭',
             desc: '[휴지통으로 이동]이 아니라 [완료]를 누른 뒤, Mac의 시스템 설정을 열어 주세요.',
@@ -1110,6 +1135,7 @@
               '</svg>',
           },
           {
+            shot: 'guide/mac-3.png',
             pill: '③ 확인 없이 열기',
             title: '3. 시스템 설정 → 개인정보 보호 및 보안 → [확인 없이 열기]',
             desc: '맨 아래의 [확인 없이 열기]를 한 번만 누르면 다음부터는 경고 없이 바로 열립니다.',
@@ -1143,7 +1169,7 @@
                 st.title.replace(/^\d+\.\s*/, '') +
                 '</span></div>' +
                 '<div class="step-img">' +
-                st.svg +
+                stepVisual(st) +
                 '</div>' +
                 '<p class="step-cap">' +
                 st.desc +
@@ -1153,8 +1179,22 @@
             })
             .join('')
         }
-        renderPageGuide('panel-win', WIN_STEPS)
-        renderPageGuide('panel-mac', MAC_STEPS)
+        function renderGuides() {
+          renderPageGuide('panel-win', WIN_STEPS)
+          renderPageGuide('panel-mac', MAC_STEPS)
+          const open = document.getElementById('downloadPopup')
+          if (open && open.classList.contains('is-open')) renderWizard()
+        }
+        renderGuides()
+        WIN_STEPS.concat(MAC_STEPS).forEach(function (st) {
+          if (!st.shot) return
+          const probe = new Image()
+          probe.onload = function () {
+            shotOk[st.shot] = true
+            renderGuides()
+          }
+          probe.src = st.shot
+        })
 
         function extractYoutubeId(raw) {
           const s = String(raw || '').trim()
@@ -1176,6 +1216,7 @@
             'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
           iframe.allowFullscreen = true
           frame.replaceChildren(iframe)
+          document.getElementById('video-sec').hidden = false
         }
         mountYoutube(YOUTUBE_ID)
 
@@ -1313,7 +1354,7 @@
             })
           })
           wizardStepTitle.textContent = step.title
-          wizardStage.innerHTML = step.svg
+          wizardStage.innerHTML = stepVisual(step)
           wizardDesc.textContent = step.desc
           wizardTip.textContent = step.tip
           wizardCount.textContent = wizardIndex + 1 + ' / ' + wizardSteps.length + ' 단계'
@@ -1480,6 +1521,13 @@
           })
 
         Promise.all([staticManifest, liveApi]).then(function (results) {
+          setTimeout(function () {
+            const m = String(appliedTag).match(/(\d+\.\d+\.\d+)/)
+            if (m && m[1] !== shownVer) {
+              shownVer = m[1]
+              renderGuides()
+            }
+          }, 0)
           const hasManifest = results[0]
           const apiData = results[1]
           if (apiData && (!hasManifest || isNewerVersion(apiData.tag, appliedTag))) {
