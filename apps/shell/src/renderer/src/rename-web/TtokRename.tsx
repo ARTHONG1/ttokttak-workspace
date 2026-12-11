@@ -123,10 +123,7 @@ function PrivacyNote(): ReactElement {
       </svg>
       <div>
         <strong>AI는 문서 이름만 읽어요</strong>
-        <span>
-          파일은 열지도, 서버로 보내지도 않아요. 오로지 문서 이름만 보내요(전화번호 같은 번호는
-          가려서).
-        </span>
+        <span>파일은 열지도, 서버로 보내지도 않아요. 오로지 문서 이름만 보내요.</span>
       </div>
     </div>
   )
@@ -141,7 +138,6 @@ export function TtokRename({
 }): ReactElement {
   const [rows, setRows] = useState<Row[]>([])
   const [instruction, setInstruction] = useState('')
-  const [format, setFormat] = useState('')
   const [slots, setSlots] = useState<ExampleSlot[]>(() => emptySlots())
   const [step, setStep] = useState<Step>('teach')
   const [busy, setBusy] = useState<null | 'ai' | 'save' | 'load'>(null)
@@ -197,7 +193,7 @@ export function TtokRename({
   const needExamples = Math.min(MIN_EXAMPLES, included.length)
   const missingExamples = Math.max(0, needExamples - examples.length)
   const canAsk = included.length > 0 && missingExamples === 0
-  const askKey = JSON.stringify([examples, format, instruction, included.map((row) => row.id)])
+  const askKey = JSON.stringify([examples, instruction, included.map((row) => row.id)])
 
   function setSlot(index: number, patch: Partial<ExampleSlot>): void {
     setSlots((prev) => prev.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)))
@@ -301,8 +297,8 @@ export function TtokRename({
       id: row.id,
       stem: sendOriginals(examples.length) ? row.stem : (row.planned ?? row.stem),
     }))
-    return JSON.stringify(aiPayload(instruction, first, newMaskTable(), examples, format), null, 2)
-  }, [canAsk, instruction, included, examples, format])
+    return JSON.stringify(aiPayload(instruction, first, newMaskTable(), examples), null, 2)
+  }, [canAsk, instruction, included, examples])
 
   async function runAi(): Promise<void> {
     if (busy || !canAsk) return
@@ -318,7 +314,7 @@ export function TtokRename({
     try {
       // the payloads are made (and masked) up front, in order; up to PARALLEL batches are asked
       // at once, and the answers are used in batch order below, as before
-      const payloads = parts.map((part) => aiPayload(instruction, part, table, examples, format))
+      const payloads = parts.map((part) => aiPayload(instruction, part, table, examples))
       let done = 0
       if (parts.length > 1) setProgress('0 / ' + parts.length + '묶음')
       const plans = await inPool(payloads, PARALLEL, async (payload) => {
@@ -344,12 +340,14 @@ export function TtokRename({
         }
       }
       if (controller.signal.aborted) return
-      // the files the person wrote an example for get exactly that name
+      // without a request, the files the person wrote an example for get exactly that name; with
+      // one, the request comes first (the server's prompt says so), so the AI's name stands
+      const requestFirst = instruction.trim() !== ''
       let offExample = 0
       for (const example of examples) {
         const made = results.get(example.id)
         if (made !== undefined && sanitizeStem(made) !== sanitizeStem(example.to)) offExample++
-        results.set(example.id, example.to)
+        if (!requestFirst || made === undefined) results.set(example.id, example.to)
       }
       setRows((prev) =>
         prev.map((row) =>
@@ -360,7 +358,11 @@ export function TtokRename({
       setSummary(
         (firstPlan?.summary || 'AI가 새 이름을 만들었어요.') +
           (missing > 0 ? ' (' + missing + '개는 AI가 답하지 않아 그대로 두었어요)' : '') +
-          (offExample > 0 ? ' 예시와 다르게 나온 것이 있었어요. 한번 훑어 봐 주세요.' : ''),
+          (offExample > 0
+            ? requestFirst
+              ? ' 요청을 먼저 따라서 예시 답안과 다른 이름도 있어요.'
+              : ' 예시와 다르게 나온 것이 있었어요. 한번 훑어 봐 주세요.'
+            : ''),
       )
       setAskedKey(asked)
       setRunNo((n) => n + 1)
@@ -443,7 +445,6 @@ export function TtokRename({
   const shownSlots = exampleRows.map((entry, i) => ({ ...entry, i })).filter(({ row }) => row)
   const hasResult = step === 'review'
   const dirty = hasResult && askedKey !== askKey
-  const remaining = Math.max(0, included.length - examples.length)
   const pickers = (
     <>
       <input
@@ -483,12 +484,6 @@ export function TtokRename({
     return { onMouseEnter: () => setHover(id), onMouseLeave: () => setHover(null) }
   }
 
-  const runLabel = hasResult
-    ? 'AI에게 다시 요청하기'
-    : remaining > 0
-      ? 'AI에게 나머지 ' + remaining + '개 요청하기'
-      : 'AI에게 요청하기'
-
   return (
     <div className={'tr-root' + (dropOver ? ' is-drop-over' : '')} {...dropHandlers}>
       <header className="tr-top">
@@ -509,7 +504,7 @@ export function TtokRename({
             <br />한 번에 맞춰 드릴게요
           </h1>
           <p className="tr-lead">
-            2개만 직접 바꿔 보여 주고 AI에게 요청하면, 나머지는 AI가 같은 모양으로 바꿔요.
+            원하는 모양을 AI에게 요청하고 2개만 직접 바꿔 보여 주면, 나머지는 AI가 판단해서 바꿔요.
           </p>
           <button
             type="button"
@@ -622,99 +617,115 @@ export function TtokRename({
             </div>
           </section>
 
-          {/* 가운데: how the names should look */}
-          <section className="tr-col is-ask" data-testid="rename-step-teach">
+          {/* 가운데: what to ask the AI */}
+          <section
+            className={'tr-col is-ask' + (busy === 'ai' ? ' is-working' : '')}
+            data-testid="rename-step-teach"
+          >
             <div className="tr-ask-body">
               <p className="tr-eyebrow">AI에게 요청하기</p>
-              <h1 className="tr-title">어떤 이름으로 바꿀지 알려 주세요</h1>
+              <h1 className="tr-title">어떻게 바꿀까요?</h1>
               <p className="tr-lead">
-                {needExamples > 1 ? needExamples + '개만' : '하나만'} 직접 바꿔 보여 주면, AI가
-                나머지를 같은 모양으로 바꿔요.
+                원하는 모양을 말하고 예시 답안 {needExamples}개를 적으면, AI가 판단해서 나머지
+                이름을 바꿔요.
               </p>
-              <PrivacyNote />
 
-              <div className="tr-group-head">
-                보여 줄 답안 <em>필수 {needExamples}개</em>
-              </div>
-              <div className="tr-answers" data-testid="rename-examples">
-                {shownSlots.map(({ slot, row, i }) => (
-                  <div className="tr-answer" key={i}>
-                    <label className="tr-answer-label">
-                      <span className="tr-answer-no">{i + 1}</span>
-                      <span className="tr-answer-cap">지금</span>
-                      <select
-                        aria-label={'답안 ' + (i + 1) + '의 원래 파일'}
-                        value={row?.id ?? ''}
-                        disabled={busy !== null}
-                        onChange={(e) => setSlot(i, { rowId: e.target.value })}
-                      >
-                        {included.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.file.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <div className="tr-answer-to">
-                      <span className="tr-answer-cap">바꿀 이름</span>
-                      <input
-                        value={slot.to}
-                        aria-label={'답안 ' + (i + 1) + '의 바꿀 이름'}
-                        placeholder={i === 0 ? '예: 가나초_홍길동_연수이수증' : '이렇게 바꿀래요'}
-                        disabled={busy !== null}
-                        onChange={(e) => setSlot(i, { to: e.target.value, rowId: row?.id ?? null })}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && canAsk) void runAi()
-                        }}
-                      />
-                      <span className="tr-ext">{row?.ext}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {slots.length < EXAMPLE_SLOTS && included.length > slots.length && busy === null && (
-                <button
-                  type="button"
-                  className="tr-text-btn tr-add"
-                  onClick={() => setSlots((prev) => [...prev, { rowId: null, to: '' }])}
-                >
-                  + 답안 하나 더
-                </button>
-              )}
-
-              <label className="tr-field-label">
-                <span className="tr-label-row">
-                  AI에게 알려 줄 양식 <em>선택</em>
-                </span>
-                <input
-                  className="tr-field"
-                  data-testid="rename-format"
-                  maxLength={200}
-                  value={format}
-                  placeholder="예: 학교명_이름_연수이수증"
-                  aria-label="이름 양식"
-                  disabled={busy !== null}
-                  onChange={(e) => setFormat(e.target.value)}
-                />
-              </label>
-              <label className="tr-field-label">
-                <span className="tr-label-row">
-                  AI에게 덧붙일 요청 <em>선택</em>
+              <label className="tr-section is-request">
+                <span className="tr-section-head">
+                  <span className="tr-step">1</span>
+                  AI에게 요청 <em>선택</em>
                 </span>
                 <textarea
                   className="tr-field"
-                  rows={2}
+                  data-testid="rename-request"
+                  rows={3}
                   maxLength={1000}
                   value={instruction}
-                  placeholder="예: 학교 이름이 없으면 맨 앞을 '확인필요'로 해 줘"
-                  aria-label="AI에게 덧붙일 요청"
+                  placeholder={
+                    '예: 학교명_이름_연수이수증 모양으로 바꿔 줘\n학교 이름이 없으면 맨 앞을 확인필요로 해 줘'
+                  }
+                  aria-label="AI에게 요청"
                   disabled={busy !== null}
                   onChange={(e) => setInstruction(e.target.value)}
                 />
+                <span className="tr-hint">
+                  비워 두면 AI가 예시 답안과 파일 이름을 보고 알맞은 규칙을 정해요.
+                </span>
               </label>
+
+              <div className="tr-section is-answers">
+                <div className="tr-section-head">
+                  <span className="tr-step">2</span>
+                  예시 답안{' '}
+                  <em className={missingExamples === 0 ? 'is-done' : 'is-need'}>
+                    {missingExamples === 0
+                      ? needExamples + '개 다 적었어요'
+                      : '필수 ' + needExamples + '개'}
+                  </em>
+                </div>
+                <span className="tr-hint">
+                  파일 {needExamples > 1 ? needExamples + '개를' : '하나를'} 직접 바꿔 보여 주면
+                  AI가 훨씬 정확해져요.
+                </span>
+                <div className="tr-answers" data-testid="rename-examples">
+                  {shownSlots.map(({ slot, row, i }) => {
+                    const filled = !!row && exampleStem(slot.to, row.ext) !== ''
+                    return (
+                      <div className={'tr-answer' + (filled ? ' is-filled' : '')} key={i}>
+                        <label className="tr-answer-label">
+                          <span className="tr-answer-no">{i + 1}</span>
+                          <span className="tr-answer-cap">지금</span>
+                          <select
+                            aria-label={'답안 ' + (i + 1) + '의 원래 파일'}
+                            value={row?.id ?? ''}
+                            disabled={busy !== null}
+                            onChange={(e) => setSlot(i, { rowId: e.target.value })}
+                          >
+                            {included.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.file.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <div className="tr-answer-to">
+                          <span className="tr-answer-cap">바꿀 이름</span>
+                          <input
+                            value={slot.to}
+                            aria-label={'답안 ' + (i + 1) + '의 바꿀 이름'}
+                            placeholder={
+                              i === 0 ? '예: 가나초_홍길동_연수이수증' : '이렇게 바꿀래요'
+                            }
+                            disabled={busy !== null}
+                            onChange={(e) =>
+                              setSlot(i, { to: e.target.value, rowId: row?.id ?? null })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && canAsk) void runAi()
+                            }}
+                          />
+                          <span className="tr-ext">{row?.ext}</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+                {slots.length < EXAMPLE_SLOTS &&
+                  included.length > slots.length &&
+                  busy === null && (
+                    <button
+                      type="button"
+                      className="tr-text-btn tr-add"
+                      onClick={() => setSlots((prev) => [...prev, { rowId: null, to: '' }])}
+                    >
+                      + 답안 하나 더
+                    </button>
+                  )}
+              </div>
+
               {previewPayload && (
                 <details className="tr-payload">
-                  <summary>AI에게 실제로 보내는 내용 보기 (문서 이름만)</summary>
+                  <summary>AI에 실제로 보내는 내용 보기 (문서 이름만)</summary>
                   <pre>{previewPayload}</pre>
                 </details>
               )}
@@ -726,15 +737,16 @@ export function TtokRename({
                   {error}
                 </p>
               ) : missingExamples > 0 && busy === null ? (
-                <p className="tr-msg" data-testid="rename-need-examples">
-                  AI에게 요청하려면 답안을 {missingExamples}개 더 적어 주세요
+                <p className="tr-msg is-need" data-testid="rename-need-examples">
+                  예시 답안을 {missingExamples}개 더 적어 주세요
                 </p>
               ) : dirty && busy === null ? (
-                <p className="tr-msg is-blue">
-                  요청이 바뀌었어요. 다시 요청하면 오른쪽이 바뀌어요.
-                </p>
+                <p className="tr-msg is-blue">요청이 바뀌었어요. 다시 바꾸면 오른쪽이 바뀌어요.</p>
               ) : hasResult && busy === null ? (
-                <p className="tr-msg is-green">{summary || '오른쪽에서 결과를 확인하세요.'}</p>
+                <div className="tr-result" data-testid="rename-summary">
+                  <span>AI가 정한 규칙</span>
+                  <p>{summary || '오른쪽에서 결과를 확인하세요.'}</p>
+                </div>
               ) : null}
               {busy === 'ai' ? (
                 <button type="button" className="tr-btn is-busy" onClick={stop}>
@@ -748,9 +760,13 @@ export function TtokRename({
                   disabled={!canAsk || busy !== null}
                   onClick={() => void runAi()}
                 >
-                  {runLabel}
+                  {hasResult ? '다시 바꾸기' : 'AI로 이름 바꾸기'}
                 </button>
               )}
+              <p className="tr-caption" data-testid="rename-privacy">
+                <strong>파일 {included.length}개 · 문서 이름만 보내요.</strong> 파일은 열지도,
+                서버로 보내지도 않아요.
+              </p>
             </div>
           </section>
 
@@ -767,7 +783,7 @@ export function TtokRename({
               <span className="tr-tag is-blue">후</span>
               <strong>바뀔 이름</strong>
               <span className="tr-count">
-                {hasResult ? changedCount + '개 바뀜' : 'AI에게 요청하면 채워져요'}
+                {hasResult ? changedCount + '개 바뀜' : 'AI가 바꾸면 채워져요'}
               </span>
             </div>
             <ul
