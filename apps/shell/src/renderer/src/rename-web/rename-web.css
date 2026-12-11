@@ -1,0 +1,185 @@
+/* the light 똑딱파일명 page (/ttokrename): the web app's 똑딱업무 page surface around the screen */
+:root {
+  /* the web 똑딱업무 page background (special-features.css .sf-web --sf-bg) */
+  --rename-web-bg: #f4f6fb;
+  --tr-safe-bg: #ecfdf3;
+  --tr-safe-line: #b7ebc9;
+  --tr-safe-ink: #166534;
+  --tr-changed-bg: #f5f8ff;
+  --tr-new-ink: #1d4ed8;
+  --tr-note-ink: #b45309;
+}
+body {
+  margin: 0;
+  background: var(--rename-web-bg);
+  font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', sans-serif;
+}
+
+.tr-root {
+  margin: 0 auto;
+}
+.tr-root.is-drop-over .sf-stack {
+  outline: 2px dashed var(--sf-accent);
+  outline-offset: 6px;
+  border-radius: 14px;
+}
+
+.tr-safe {
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  border: 1px solid var(--tr-safe-line);
+  border-radius: 10px;
+  background: var(--tr-safe-bg);
+  color: var(--tr-safe-ink);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.tr-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 36px 16px;
+  border: 2px dashed var(--sf-line-2);
+  border-radius: 12px;
+  background: var(--sf-soft);
+  color: var(--sf-ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.tr-drop:hover,
+.tr-drop.is-over {
+  border-color: var(--sf-accent);
+  color: var(--sf-accent);
+}
+.tr-drop strong {
+  font-size: 15px;
+  color: var(--sf-ink);
+}
+.tr-drop span {
+  font-size: 13px;
+  color: var(--sf-ink-3);
+}
+
+.tr-ask {
+  resize: vertical;
+}
+.tr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.tr-chip {
+  padding: 6px 11px;
+  border: 1px solid var(--sf-line);
+  border-radius: 999px;
+  background: var(--sf-card);
+  color: var(--sf-ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.tr-chip:hover {
+  border-color: var(--sf-accent);
+  color: var(--sf-accent);
+}
+.tr-ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.tr-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  color: var(--sf-ink-2);
+}
+.tr-payload {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--sf-ink-2);
+}
+.tr-payload summary {
+  cursor: pointer;
+}
+.tr-payload pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sf-soft);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.tr-table-wrap {
+  max-height: 560px;
+  overflow-y: auto;
+}
+.tr-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.tr-col-no {
+  width: 44px;
+  color: var(--sf-ink-3);
+  text-align: right;
+}
+.tr-col-act {
+  width: 64px;
+  text-align: right;
+}
+.tr-old {
+  max-width: 340px;
+  padding: 0 8px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sf-ink-2);
+}
+.tr-new {
+  display: flex;
+  align-items: center;
+}
+.tr-new input {
+  flex: 1;
+}
+.tr-ext {
+  flex: none;
+  padding-right: 6px;
+  color: var(--sf-ink-3);
+}
+.tr-table tr.is-changed td {
+  background: var(--tr-changed-bg);
+}
+.tr-table tr.is-changed .tr-new input {
+  color: var(--tr-new-ink);
+  font-weight: 650;
+}
+.tr-table tr.is-excluded td {
+  opacity: 0.5;
+}
+.tr-muted {
+  padding: 0 8px;
+  color: var(--sf-ink-3);
+}
+.tr-note {
+  display: block;
+  padding: 0 8px 4px;
+  font-size: 12px;
+  color: var(--tr-note-ink);
+}
+.tr-error {
+  margin: 0;
+  font-size: 14px;
+}

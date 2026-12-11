@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FEATURES, proposalArticle } from '../src/renderer/src/SpecialFeatures'
 
 describe('똑딱업무 tools', () => {
-  it('lists 문서 변환 after 똑딱서명, then 생기부', () => {
+  it('lists 문서 변환 after 똑딱서명, then 생기부, then the web-only 똑딱파일명', () => {
     expect(FEATURES.map((f) => f.id)).toEqual([
       'proposal',
       'quiz',
@@ -10,10 +10,13 @@ describe('똑딱업무 tools', () => {
       'convert',
       'organize',
       'record',
+      'rename',
     ])
     expect(FEATURES.find((f) => f.id === 'convert')?.title).toBe('문서 변환')
     expect(FEATURES.find((f) => f.id === 'organize')?.title).toBe('똑딱정리')
     expect(FEATURES.find((f) => f.id === 'record')?.title).toBe('생기부')
+    // the desktop app lists only the tools that are not web-only
+    expect(FEATURES.filter((f) => f.webOnly).map((f) => f.id)).toEqual(['rename'])
   })
 })
 

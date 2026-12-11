@@ -1234,6 +1234,10 @@ button.sf-card:hover .sf-card-go svg {
 .sf-work-card-convert .sf-work-paper {
   transform: rotate(-4deg) translateY(-3px);
 }
+.sf-work-card-rename {
+  --sf-visual-accent: var(--sf-work);
+  --sf-visual-soft: var(--sf-work-soft);
+}
 .sf-work-card-convert .sf-work-paper-stamp {
   right: -46px;
   font-size: 14px;

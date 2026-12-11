@@ -1,0 +1,590 @@
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { Back, ToastView, downloadBlob, useToast } from '../special-common'
+import { RenameIcon } from './RenameIcon'
+import {
+  applyOps,
+  isJunkFile,
+  newMaskTable,
+  resolveDuplicates,
+  sanitizeStem,
+  splitName,
+  unmaskStem,
+  type AiPlan,
+} from './rename-core'
+import { BATCH, RenameAiError, aiPayload, askRenameAi } from './rename-ai'
+import {
+  ZIP_LIMIT_BYTES,
+  buildZip,
+  canSaveToFolder,
+  resultName,
+  saveToFolder,
+  totalBytes,
+} from './rename-save'
+
+/** the most files one page takes in; past this the browser and the person both slow down */
+const MAX_FILES = 1000
+
+interface Row {
+  id: string
+  file: File
+  stem: string
+  ext: string
+  /** what the AI or a rule made, or null for the original */
+  planned: string | null
+  /** what the person typed in the list, which wins over planned */
+  manual: string | null
+  excluded: boolean
+}
+
+const EXAMPLES = [
+  '띄어쓰기·밑줄을 정리하고 (1), 복사본, 최종 같은 꼬리는 지워 줘',
+  '모두 "학교명_이름_연수이수증" 모양으로 맞춰 줘',
+  '앞에 "2026_"을 붙이고 끝에 01, 02 번호를 붙여 줘',
+]
+
+const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' })
+
+function sizeText(bytes: number): string {
+  if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + 'KB'
+  if (bytes < 1024 * 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + 'MB'
+  return (bytes / 1024 / 1024 / 1024).toFixed(2) + 'GB'
+}
+
+let nextId = 1
+
+export function TtokRename({
+  onBack,
+  backLabel,
+}: {
+  onBack: () => void
+  backLabel: string
+}): ReactElement {
+  const [rows, setRows] = useState<Row[]>([])
+  const [history, setHistory] = useState<Array<Array<string | null>>>([])
+  const [instruction, setInstruction] = useState('')
+  const [busy, setBusy] = useState<null | 'ai' | 'save'>(null)
+  const [progress, setProgress] = useState('')
+  const [error, setError] = useState('')
+  const [summary, setSummary] = useState('')
+  const [dropOver, setDropOver] = useState(false)
+  const [toast, say] = useToast()
+  const fileInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
+  const stopper = useRef<AbortController | null>(null)
+
+  useEffect(() => () => stopper.current?.abort(), [])
+  useEffect(() => {
+    // the folder picker attribute is not in React's types
+    folderInput.current?.setAttribute('webkitdirectory', '')
+  }, [])
+
+  const included = useMemo(() => rows.filter((row) => !row.excluded), [rows])
+
+  /** the final names of the included rows, made safe and told apart */
+  const finals = useMemo(() => {
+    const wanted = included.map(
+      (row) => sanitizeStem(row.manual ?? row.planned ?? row.stem) + row.ext,
+    )
+    const { names, renamed } = resolveDuplicates(wanted)
+    const byId = new Map<string, { name: string; numbered: boolean }>()
+    included.forEach((row, i) => byId.set(row.id, { name: names[i], numbered: renamed[i] }))
+    return byId
+  }, [included])
+
+  const changedCount = included.filter((row) => finals.get(row.id)?.name !== row.file.name).length
+
+  function addFiles(list: FileList | File[]): void {
+    const incoming = Array.from(list).filter((file) => !isJunkFile(file.name))
+    if (incoming.length === 0) return
+    setRows((prev) => {
+      const room = MAX_FILES - prev.length
+      if (room <= 0) {
+        say('한 번에 ' + MAX_FILES + '개까지 정리할 수 있어요.', true)
+        return prev
+      }
+      if (incoming.length > room) say('한 번에 ' + MAX_FILES + '개까지만 넣었어요.', true)
+      const added = incoming
+        .slice(0, room)
+        .sort((a, b) => collator.compare(a.name, b.name))
+        .map((file): Row => {
+          const { stem, ext } = splitName(file.name.normalize('NFC'))
+          return {
+            id: String(nextId++),
+            file,
+            stem,
+            ext,
+            planned: null,
+            manual: null,
+            excluded: false,
+          }
+        })
+      return [...prev, ...added]
+    })
+    setError('')
+  }
+
+  function remember(): void {
+    setHistory((prev) => [...prev.slice(-19), rows.map((row) => row.planned)])
+  }
+
+  function undo(): void {
+    const last = history[history.length - 1]
+    if (!last) return
+    setHistory((prev) => prev.slice(0, -1))
+    setRows((prev) => prev.map((row, i) => ({ ...row, planned: i < last.length ? last[i] : null })))
+    setSummary('')
+  }
+
+  function resetAll(): void {
+    remember()
+    setRows((prev) => prev.map((row) => ({ ...row, planned: null, manual: null })))
+    setSummary('')
+  }
+
+  function clearAll(): void {
+    stopper.current?.abort()
+    setRows([])
+    setHistory([])
+    setSummary('')
+    setError('')
+  }
+
+  function update(id: string, patch: Partial<Row>): void {
+    setRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+  }
+
+  /** the names the AI sees: the current name of each included row, before any typed change */
+  function batches(): Array<Array<{ id: string; stem: string }>> {
+    const names = included.map((row) => ({ id: row.id, stem: row.planned ?? row.stem }))
+    const out: Array<Array<{ id: string; stem: string }>> = []
+    for (let i = 0; i < names.length; i += BATCH) out.push(names.slice(i, i + BATCH))
+    return out
+  }
+
+  const previewPayload = useMemo(() => {
+    if (!instruction.trim() || included.length === 0) return ''
+    const first = included
+      .slice(0, BATCH)
+      .map((row) => ({ id: row.id, stem: row.planned ?? row.stem }))
+    return JSON.stringify(aiPayload(instruction, first, newMaskTable()), null, 2)
+  }, [instruction, included])
+
+  async function runAi(): Promise<void> {
+    if (busy || !instruction.trim() || included.length === 0) return
+    const controller = new AbortController()
+    stopper.current = controller
+    setBusy('ai')
+    setError('')
+    setSummary('')
+    const table = newMaskTable()
+    const parts = batches()
+    const results = new Map<string, string>()
+    let firstPlan: AiPlan | null = null
+    try {
+      for (let i = 0; i < parts.length; i++) {
+        setProgress(parts.length > 1 ? i + 1 + ' / ' + parts.length + '묶음' : '')
+        const plan = await askRenameAi(aiPayload(instruction, parts[i], table), controller.signal)
+        firstPlan ??= plan
+        if (plan.mode === 'plan') {
+          // one rule for every name: no need to ask about the other batches
+          const all = parts.flat()
+          all.forEach((item, index) =>
+            results.set(item.id, applyOps(item.stem, plan.operations, index)),
+          )
+          break
+        }
+        for (const item of plan.items) {
+          if (parts[i].some((p) => p.id === item.id))
+            results.set(item.id, unmaskStem(item.stem, table))
+        }
+      }
+      if (controller.signal.aborted) return
+      remember()
+      setRows((prev) =>
+        prev.map((row) =>
+          results.has(row.id) ? { ...row, planned: results.get(row.id)!, manual: null } : row,
+        ),
+      )
+      const missing = included.length - results.size
+      setSummary(
+        (firstPlan?.summary || 'AI가 새 이름을 만들었어요.') +
+          (missing > 0 ? ' (' + missing + '개는 AI가 답하지 않아 그대로 두었어요)' : ''),
+      )
+    } catch (err) {
+      if (controller.signal.aborted) return
+      setError(err instanceof RenameAiError ? err.message : 'AI가 답하지 못했어요. 다시 해 주세요.')
+    } finally {
+      if (stopper.current === controller) stopper.current = null
+      setBusy(null)
+      setProgress('')
+    }
+  }
+
+  function stop(): void {
+    stopper.current?.abort()
+    stopper.current = null
+    setBusy(null)
+    setProgress('')
+  }
+
+  function saveItems() {
+    const items = included.map((row) => ({ file: row.file, name: finals.get(row.id)!.name }))
+    const list = included.map((row) => ({ from: row.file.name, to: finals.get(row.id)!.name }))
+    return { items, list }
+  }
+
+  async function saveFolder(): Promise<void> {
+    if (busy || included.length === 0) return
+    const controller = new AbortController()
+    stopper.current = controller
+    setBusy('save')
+    setError('')
+    const { items, list } = saveItems()
+    try {
+      const folder = await saveToFolder(
+        items,
+        list,
+        (done) => setProgress(done + ' / ' + items.length),
+        controller.signal,
+      )
+      if (folder) say('고른 폴더 안 「' + folder + '」에 ' + items.length + '개를 저장했어요.')
+    } catch (err) {
+      if (!controller.signal.aborted)
+        setError(
+          '폴더에 저장하지 못했어요. ' +
+            (err instanceof Error && err.name === 'NotAllowedError'
+              ? '폴더 쓰기를 허락해 주세요.'
+              : 'ZIP으로 받기를 써 보세요.'),
+        )
+    } finally {
+      if (stopper.current === controller) stopper.current = null
+      setBusy(null)
+      setProgress('')
+    }
+  }
+
+  async function saveZip(): Promise<void> {
+    if (busy || included.length === 0) return
+    const { items, list } = saveItems()
+    if (items.length === 1) {
+      downloadBlob(items[0].file, items[0].name)
+      return
+    }
+    const size = totalBytes(items)
+    if (size > ZIP_LIMIT_BYTES) {
+      setError(
+        '파일이 모두 ' +
+          sizeText(size) +
+          '라서 ZIP으로 묶기엔 커요. ' +
+          (canSaveToFolder()
+            ? '[폴더에 저장]을 써 주세요.'
+            : '500MB 아래로 나눠서 받거나, 크롬·엣지에서 [폴더에 저장]을 써 주세요.'),
+      )
+      return
+    }
+    setBusy('save')
+    setError('')
+    try {
+      const blob = await buildZip(items, list, (percent) => setProgress(percent + '%'))
+      downloadBlob(blob, resultName() + '.zip')
+      say(items.length + '개를 ZIP으로 받았어요.')
+    } catch {
+      setError('ZIP을 만들지 못했어요. 파일 수를 줄여 다시 해 주세요.')
+    } finally {
+      setBusy(null)
+      setProgress('')
+    }
+  }
+
+  const dropHandlers = {
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return
+      e.preventDefault()
+      setDropOver(true)
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.currentTarget === e.target) setDropOver(false)
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault()
+      setDropOver(false)
+      addFiles(e.dataTransfer.files)
+    },
+  }
+
+  return (
+    <div className={'sf-page tr-root' + (dropOver ? ' is-drop-over' : '')} {...dropHandlers}>
+      <div className="sf-page-bar">
+        <Back onClick={onBack} label={backLabel} />
+      </div>
+      <header className="sf-page-head">
+        <span className="sf-card-icon">
+          <RenameIcon />
+        </span>
+        <div className="sf-page-title">
+          <h1>똑딱파일명</h1>
+          <p>여러 사람에게 받은 파일의 이름을 한 가지 모양으로 한꺼번에 맞춰요.</p>
+        </div>
+      </header>
+
+      <p className="tr-safe">
+        파일과 파일 내용은 이 컴퓨터 안에서만 다뤄요. AI에는 파일 이름(전화번호·주민번호 같은 번호는
+        가림)과 요청 글만 보내요. 원래 파일은 바꾸지 않고, 새 이름으로 된 복사본을 저장해요.
+      </p>
+
+      <div className="sf-stack">
+        <section className="sf-box">
+          <div className="sf-box-head">
+            <div>
+              <h2>1. 파일 넣기</h2>
+              <p className="sf-box-sub">
+                {rows.length
+                  ? rows.length +
+                    '개 · ' +
+                    sizeText(totalBytes(rows.map((r) => ({ file: r.file, name: '' }))))
+                  : '여기에 파일이나 폴더를 끌어다 놓아도 돼요.'}
+              </p>
+            </div>
+            <div className="sf-btn-row">
+              <button
+                type="button"
+                className="sf-secondary sf-sm"
+                onClick={() => fileInput.current?.click()}
+              >
+                파일 고르기
+              </button>
+              <button
+                type="button"
+                className="sf-secondary sf-sm"
+                onClick={() => folderInput.current?.click()}
+              >
+                폴더 고르기
+              </button>
+              {rows.length > 0 && (
+                <button
+                  type="button"
+                  className="sf-text-btn"
+                  onClick={clearAll}
+                  disabled={busy !== null}
+                >
+                  모두 비우기
+                </button>
+              )}
+            </div>
+          </div>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files) addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <input
+            ref={folderInput}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files) addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          {rows.length === 0 && (
+            <button
+              type="button"
+              className={'tr-drop' + (dropOver ? ' is-over' : '')}
+              onClick={() => fileInput.current?.click()}
+            >
+              <RenameIcon size={34} />
+              <strong>정리할 파일을 끌어다 놓거나 눌러서 고르세요</strong>
+              <span>예: 학교마다 제각각 보내 온 연수 이수증, 계획서, 결과 보고서</span>
+            </button>
+          )}
+        </section>
+
+        {rows.length > 0 && (
+          <section className="sf-box">
+            <div className="sf-box-head">
+              <div>
+                <h2>2. 어떻게 바꿀지 말하기</h2>
+                <p className="sf-box-sub">원하는 이름 모양을 적으면 AI가 규칙을 만들어요.</p>
+              </div>
+            </div>
+            <textarea
+              className="tr-ask"
+              rows={3}
+              maxLength={1000}
+              value={instruction}
+              placeholder='예: 모두 "학교명_이름_연수이수증" 모양으로 맞춰 줘'
+              onChange={(e) => setInstruction(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void runAi()
+              }}
+            />
+            <div className="tr-chips">
+              {EXAMPLES.map((text) => (
+                <button
+                  key={text}
+                  type="button"
+                  className="tr-chip"
+                  onClick={() => setInstruction(text)}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+            <div className="tr-ask-row">
+              {busy === 'ai' ? (
+                <button type="button" className="sf-secondary" onClick={stop}>
+                  <span className="sf-spinner" />
+                  멈추기 {progress}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="sf-primary"
+                  disabled={!instruction.trim() || included.length === 0 || busy !== null}
+                  onClick={() => void runAi()}
+                >
+                  AI로 이름 바꾸기
+                </button>
+              )}
+              <button
+                type="button"
+                className="sf-secondary"
+                disabled={history.length === 0 || busy !== null}
+                onClick={undo}
+              >
+                되돌리기
+              </button>
+              <button
+                type="button"
+                className="sf-text-btn"
+                disabled={busy !== null}
+                onClick={resetAll}
+              >
+                처음 이름으로
+              </button>
+            </div>
+            {summary && <p className="tr-summary">{summary}</p>}
+            {previewPayload && (
+              <details className="tr-payload">
+                <summary>AI에 보내는 내용 보기</summary>
+                <pre>{previewPayload}</pre>
+              </details>
+            )}
+          </section>
+        )}
+
+        {rows.length > 0 && (
+          <section className="sf-box">
+            <div className="sf-box-head">
+              <div>
+                <h2>3. 확인하고 저장하기</h2>
+                <p className="sf-box-sub">
+                  바뀔 이름은 눌러서 직접 고칠 수 있어요. {changedCount}개가 바뀌어요
+                  {included.length !== rows.length
+                    ? ' · ' + (rows.length - included.length) + '개 뺌'
+                    : ''}
+                  .
+                </p>
+              </div>
+              <div className="sf-btn-row">
+                {canSaveToFolder() && (
+                  <button
+                    type="button"
+                    className="sf-primary sf-sm"
+                    disabled={busy !== null || included.length === 0}
+                    onClick={() => void saveFolder()}
+                  >
+                    폴더에 저장
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={(canSaveToFolder() ? 'sf-secondary' : 'sf-primary') + ' sf-sm'}
+                  disabled={busy !== null || included.length === 0}
+                  onClick={() => void saveZip()}
+                >
+                  {included.length === 1 ? '내려받기' : 'ZIP으로 받기'}
+                </button>
+              </div>
+            </div>
+            {busy === 'save' && (
+              <p className="tr-summary">
+                <span className="sf-spinner" /> 저장하는 중 {progress}
+              </p>
+            )}
+            <div className="sf-table-wrap tr-table-wrap">
+              <table className="sf-table tr-table">
+                <thead>
+                  <tr>
+                    <th className="tr-col-no">#</th>
+                    <th>원래 이름</th>
+                    <th>바뀔 이름</th>
+                    <th className="tr-col-act" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, i) => {
+                    const final = finals.get(row.id)
+                    const shown = row.manual ?? row.planned ?? row.stem
+                    const changed = final && final.name !== row.file.name
+                    return (
+                      <tr
+                        key={row.id}
+                        className={row.excluded ? 'is-excluded' : changed ? 'is-changed' : ''}
+                      >
+                        <td className="tr-col-no">{i + 1}</td>
+                        <td className="tr-old" title={row.file.name}>
+                          {row.file.name}
+                        </td>
+                        <td>
+                          {row.excluded ? (
+                            <span className="tr-muted">저장하지 않음</span>
+                          ) : (
+                            <div className="tr-new">
+                              <input
+                                value={shown}
+                                aria-label={row.file.name + '의 바뀔 이름'}
+                                onChange={(e) => update(row.id, { manual: e.target.value })}
+                              />
+                              <span className="tr-ext">{row.ext}</span>
+                            </div>
+                          )}
+                          {!row.excluded &&
+                            final &&
+                            final.name !== sanitizeStem(shown) + row.ext && (
+                              <span className="tr-note">→ {final.name}</span>
+                            )}
+                        </td>
+                        <td className="tr-col-act">
+                          <button
+                            type="button"
+                            className="sf-text-btn"
+                            onClick={() => update(row.id, { excluded: !row.excluded })}
+                          >
+                            {row.excluded ? '넣기' : '빼기'}
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+        {error && (
+          <p className="sf-error tr-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <ToastView toast={toast} />
+    </div>
+  )
+}

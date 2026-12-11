@@ -22,6 +22,7 @@ import {
   parsePumuiAiRequest,
   parseRecordAiRequest,
 } from './record-ai.mjs'
+import { parseRenameAiRequest } from './rename-ai.mjs'
 import { asariConfigFromEnv, createAsari } from './asari-ai.mjs'
 import zlib from 'node:zlib'
 
@@ -608,6 +609,8 @@ const RECORD_AI_TIMEOUT_MS = 90_000
 const RECORD_AI_BODY_LIMIT = 256 * 1024
 /** the light 품의서 page may also send one cart screenshot (≤ 5 MB raw ≈ 6.7 MB base64) */
 const PUMUI_AI_BODY_LIMIT = 8 * 1024 * 1024
+/** the light 똑딱파일명 page sends a request and at most 100 masked file names (rename-ai.mjs) */
+const RENAME_AI_BODY_LIMIT = 64 * 1024
 
 function ensureRecordCookieHeader(req) {
   const headers = {}
@@ -643,7 +646,8 @@ async function sendLightPage(res, file, title, headers, req) {
 }
 
 /**
- * POST /__web/record-ai (light 생기부) and POST /__web/pumui-ai (light 똑딱품의).
+ * POST /__web/record-ai (light 생기부), POST /__web/pumui-ai (light 똑딱품의) and
+ * POST /__web/rename-ai (light 똑딱파일명).
  * Only this site's own page in a person's browser may ask; the limits and the models are
  * record-ai.mjs's and vertex-auth.cjs's, whatever the request says.
  */
@@ -730,6 +734,16 @@ function answerPumuiAi(req, res) {
   })
 }
 
+function answerRenameAi(req, res) {
+  return answerLightAi(req, res, {
+    tag: 'rename-ai',
+    route: 'rename',
+    screenName: '똑딱파일명',
+    bodyLimit: RENAME_AI_BODY_LIMIT,
+    parse: parseRenameAiRequest,
+  })
+}
+
 async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://localhost')
   const p = url.pathname
@@ -813,6 +827,13 @@ async function handleHttp(req, res) {
   if (signLight && (p === '/ttoksign' || p === '/ttoksign/')) {
     return sendLightPage(res, 'sign-web.html', '똑딱서명', {})
   }
+  // /ttokrename is the light 똑딱파일명 page: the files are picked, renamed and saved in the
+  // browser; only their names (numbers masked) and the request come to /__web/rename-ai.
+  if (p === '/ttokrename' || p === '/ttokrename/') {
+    // the AI route tells browsers apart by this signed cookie (record-ai.mjs)
+    return sendLightPage(res, 'rename-web.html', '똑딱파일명', ensureRecordCookieHeader(req))
+  }
+  if (p === '/__web/rename-ai') return answerRenameAi(req, res)
   // / is the light home hub page: renders TrialHome, 똑딱업무 list and 똑딱수업 with no work
   // space behind them; only document editing/conversion/organization/quiz hand off to /app.
   // WEB_HOME_LIGHT=0 puts / back on the full work space.

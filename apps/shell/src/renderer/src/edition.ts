@@ -8,7 +8,8 @@ export function isWebEdition(): boolean {
   return typeof document !== 'undefined' && document.documentElement.dataset.edition === 'web'
 }
 
-export type WorkFeatureId = 'proposal' | 'quiz' | 'sign' | 'convert' | 'organize' | 'record'
+export type WorkFeatureId =
+  'proposal' | 'quiz' | 'sign' | 'convert' | 'organize' | 'record' | 'rename'
 
 const WORK_FEATURE_IDS = new Set<string>([
   'proposal',
@@ -17,6 +18,7 @@ const WORK_FEATURE_IDS = new Set<string>([
   'convert',
   'organize',
   'record',
+  'rename',
 ])
 
 const NEW_DOC_EXTS = new Set<string>(['hwp', 'docx', 'xlsx', 'pptx', 'pdf', 'md', 'html', 'xmind'])
@@ -31,7 +33,7 @@ function topLocation(): Location | null {
 
 /**
  * The web addresses that open a page straight away (links shared on Instagram, or handoffs from
- * the light home at /): /saenggibu, /ttokpumui, /ttoksign, or /app?open=<feature>.
+ * the light home at /): /saenggibu, /ttokpumui, /ttoksign, /ttokrename, or /app?open=<feature>.
  * The pages run in frames of the same origin, so the address is the top window's.
  */
 export function webAddressFeature(): WorkFeatureId | null {
@@ -41,6 +43,7 @@ export function webAddressFeature(): WorkFeatureId | null {
   if (/^\/saenggibu\/?$/.test(loc.pathname)) return 'record'
   if (/^\/ttokpumui\/?$/.test(loc.pathname)) return 'proposal'
   if (/^\/ttoksign\/?$/.test(loc.pathname)) return 'sign'
+  if (/^\/ttokrename\/?$/.test(loc.pathname)) return 'rename'
   const open = new URLSearchParams(loc.search).get('open')
   if (open && WORK_FEATURE_IDS.has(open)) return open as WorkFeatureId
   return null

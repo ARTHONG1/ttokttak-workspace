@@ -132,6 +132,8 @@ export default defineConfig({
           'pumui-web': resolve(__dirname, 'src/renderer/pumui-web.html'),
           // the web edition's light 똑딱서명 page at /ttoksign (web/runtime/gateway.mjs)
           'sign-web': resolve(__dirname, 'src/renderer/sign-web.html'),
+          // the web edition's light 똑딱파일명 page at /ttokrename (web/runtime/gateway.mjs)
+          'rename-web': resolve(__dirname, 'src/renderer/rename-web.html'),
         },
       },
     },

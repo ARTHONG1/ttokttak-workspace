@@ -7,7 +7,8 @@
  *   to a page; the gateway removes them from its env before any work space is started.
  * - ASARI_ENABLED=0 turns Asari off at once (every request goes to Vertex as before).
  * - ASARI_UNTIL (default 2027-01-01 00:00 KST): from then on Asari is not asked at all.
- * - ASARI_ROUTES (default "record"): which light pages use it ("record", "pumui").
+ * - ASARI_ROUTES (default "record,rename"): which light pages use it ("record", "pumui",
+ *   "rename").
  * - ASARI_EXTRA_TOKENS (default 8000) is added to the page's max_tokens for Asari only, up to
  *   ASARI_MAX_TOKENS_CAP (default 16000): the model's hidden thinking counts against max_tokens,
  *   and without room it can stop before writing the answer. 0 sends the page's value as it is.
@@ -32,7 +33,7 @@ export const ASARI_MODEL = 'deepseek-v4.1-flash-1017'
 /** the last moment Asari may be asked, unless ASARI_UNTIL says otherwise */
 export const ASARI_DEFAULT_UNTIL = '2027-01-01T00:00:00+09:00'
 
-const ROUTES = new Set(['record', 'pumui'])
+const ROUTES = new Set(['record', 'pumui', 'rename'])
 
 const positive = (value, fallback) => {
   const n = Number(value)
@@ -58,7 +59,7 @@ export function asariConfigFromEnv(env = process.env) {
   const untilText = env.ASARI_UNTIL ? String(env.ASARI_UNTIL) : ASARI_DEFAULT_UNTIL
   const until = Date.parse(untilText)
   const routes = new Set(
-    String(env.ASARI_ROUTES || 'record')
+    String(env.ASARI_ROUTES || 'record,rename')
       .split(',')
       .map((name) => name.trim())
       .filter((name) => ROUTES.has(name)),

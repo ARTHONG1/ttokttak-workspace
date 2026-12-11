@@ -26,6 +26,7 @@ import {
   useToast,
 } from './special-common'
 import { FeatureVideoPreview, RECORD_VIDEO, SignVideoPreview } from './sign/sign-video'
+import { RenameIcon } from './rename-web/RenameIcon'
 import { DirectTransferControls, useDirectTransferProgress } from './direct-transfer-controls'
 import './special-features.css'
 import './quiz-generator.css'
@@ -128,13 +129,15 @@ function OrganizeCardIcon(): ReactElement {
  * always the table's total.
  */
 
-type FeatureId = 'proposal' | 'quiz' | 'sign' | 'convert' | 'organize' | 'record'
+type FeatureId = 'proposal' | 'quiz' | 'sign' | 'convert' | 'organize' | 'record' | 'rename'
 
 interface Feature {
   id: FeatureId
   title: string
   summary: string
   tags: string[]
+  /** a light web page only (the desktop app does not list it) */
+  webOnly?: boolean
 }
 
 export const FEATURES: Feature[] = [
@@ -177,6 +180,14 @@ export const FEATURES: Feature[] = [
       '과제와 성취 수준, 관찰 기록을 넣으면 AI가 나이스에 넣을 교과 세특과 행발 초안을 써요.',
     tags: ['교과 세특', '행발', '나이스로 보내기', '유사도 검사'],
   },
+  {
+    id: 'rename',
+    title: '똑딱파일명',
+    summary:
+      '여러 사람에게 받은 파일의 제각각인 이름을, 원하는 모양으로 말하면 AI가 한꺼번에 맞춰 줘요.',
+    tags: ['이름 한꺼번에 정리', '파일은 내 컴퓨터에서만', '바뀜 이름 미리 보기'],
+    webOnly: true,
+  },
 ]
 
 /** the picture side of a card that has no video: a tilted paper with the tool's stamp */
@@ -188,6 +199,7 @@ const CARD_VISUAL: Record<
   quiz: { kicker: '학습 자료', stamp: 'Q & A', caption: '자료 하나로 다채로운 퀴즈' },
   convert: { kicker: '형식 바꾸기', stamp: 'HWP→PDF', caption: '올리고, 고르고, 내려받기' },
   organize: { kicker: '문서 정리', stamp: '합치기·나누기', caption: '쪽 지우기와 용량 줄이기까지' },
+  rename: { kicker: '파일 정리', stamp: '이름 맞춤', caption: '제각각 파일 이름을 한 모양으로' },
 }
 
 /** what 임시 저장 keeps, under the original's key and shape */
@@ -437,7 +449,7 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
         <p>필요한 도구를 골라 내용만 넣으면 양식에 맞춰 만들어 드려요. 도구는 계속 늘어나요.</p>
       </header>
       <div className="sf-grid sf-work-grid">
-        {FEATURES.map((f) => (
+        {FEATURES.filter((f) => !f.webOnly || isWebEdition()).map((f) => (
           <article key={f.id} className={'sf-work-card sf-work-card-' + f.id}>
             {f.id === 'sign' ? (
               <SignVideoPreview />
@@ -458,6 +470,8 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
                     <ConvertCardIcon />
                   ) : f.id === 'organize' ? (
                     <OrganizeCardIcon />
+                  ) : f.id === 'rename' ? (
+                    <RenameIcon size={26} />
                   ) : (
                     <ProposalIcon />
                   )}
@@ -1336,6 +1350,15 @@ export function ProposalGenerator({
   )
 }
 
+/** 똑딱파일명 is its own light page (/ttokrename); from the whole web app it opens there */
+function openRenamePage(): void {
+  try {
+    ;(window.top ?? window).location.assign('/ttokrename')
+  } catch {
+    window.location.assign('/ttokrename')
+  }
+}
+
 export function SpecialFeatures({
   variant,
   onExit,
@@ -1348,14 +1371,17 @@ export function SpecialFeatures({
   /** light web home: route feature cards to light pages (/saenggibu, /ttokpumui, /ttoksign) or /app */
   onSelectFeature?: (id: FeatureId) => void
 }): ReactElement {
-  const [open, setOpen] = useState<FeatureId | null>(() =>
-    onSelectFeature ? null : webAddressFeature(),
-  )
+  const [open, setOpen] = useState<FeatureId | null>(() => {
+    if (onSelectFeature) return null
+    const fromAddress = webAddressFeature()
+    return fromAddress === 'rename' ? null : fromAddress
+  })
   useEffect(() => {
     if (!onSelectFeature) clearWebAddressFeature()
   }, [onSelectFeature])
   const handleOpen = (id: FeatureId) => {
     if (onSelectFeature) onSelectFeature(id)
+    else if (id === 'rename') openRenamePage()
     else setOpen(id)
   }
   return (

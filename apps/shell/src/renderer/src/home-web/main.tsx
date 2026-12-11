@@ -20,6 +20,7 @@ const LIGHT_FEATURE_PATHS: Partial<Record<WorkFeatureId, string>> = {
   record: '/saenggibu',
   proposal: '/ttokpumui',
   sign: '/ttoksign',
+  rename: '/ttokrename',
 }
 
 function openWorkFeatureFromLightHome(id: WorkFeatureId): void {

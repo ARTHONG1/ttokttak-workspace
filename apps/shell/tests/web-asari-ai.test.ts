@@ -69,10 +69,10 @@ afterEach(() => {
 })
 
 describe('asariConfigFromEnv', () => {
-  it('reads the keys without blanks or repeats, and is for 생기부 only by default', () => {
+  it('reads the keys without blanks or repeats, and is for 생기부 and 똑딱파일명 by default', () => {
     const c = asariConfigFromEnv({ ASARI_API_KEYS: ' a , b,,a ,c ' })
     expect(c.keys).toEqual(['a', 'b', 'c'])
-    expect([...c.routes]).toEqual(['record'])
+    expect([...c.routes]).toEqual(['record', 'rename'])
     expect(c.enabled).toBe(true)
     expect(c.until).toBe(Date.parse('2027-01-01T00:00:00+09:00'))
   })
@@ -83,8 +83,8 @@ describe('asariConfigFromEnv', () => {
   })
 
   it('takes only the known pages', () => {
-    const c = asariConfigFromEnv({ ASARI_ROUTES: 'record, pumui, app' })
-    expect([...c.routes]).toEqual(['record', 'pumui'])
+    const c = asariConfigFromEnv({ ASARI_ROUTES: 'record, pumui, rename, app' })
+    expect([...c.routes]).toEqual(['record', 'pumui', 'rename'])
   })
 })
 
