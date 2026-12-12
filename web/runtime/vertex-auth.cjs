@@ -98,7 +98,6 @@ function recentlyRefused(name) {
 
 /** a model Vertex refused with 429: every work space skips it for FALLBACK_COOLDOWN_MS */
 function noteRefused(name) {
-  console.warn('[vertex] ' + name + ' refused (429), skipped for a while')
   try {
     fs.writeFileSync(refusedMarker(name), '')
   } catch {}
@@ -122,8 +121,10 @@ async function sendWithFallback(original, input, options, url, model) {
   for (const name of basicModelChain()) {
     res = await original(url.replace('models/' + model + ':', 'models/' + name + ':'), options)
     // 429: the model's shared capacity is full (skipped for a while); 503: briefly unavailable
-    if (res.status === 429) noteRefused(name)
-    else if (res.status !== 503) return res
+    if (res.status === 429) {
+      console.warn(name, 429)
+      noteRefused(name)
+    } else if (res.status !== 503) return res
   }
   return res
 }

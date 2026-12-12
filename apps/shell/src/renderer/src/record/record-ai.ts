@@ -4,6 +4,8 @@
  * request off. 똑딱생기부 keeps a file of the same name for its built-in AI
  * (apps/saenggibu/src/renderer/src/record/record-ai.ts); the pages use only these three.
  */
+import { isWebEdition } from '../edition'
+import { webWorkAi } from '../web-work-ai'
 import { askAi } from '../special-common'
 import {
   GENERATE_AT_ONCE,
@@ -76,7 +78,8 @@ export async function studentsAtOnce(): Promise<number> {
 /** call a running request off: its stream ends with what came so far, which the page drops */
 export function cancelRecordAi(id: string): void {
   calledOff.add(id)
-  void window.aiOffice?.aiStreamCancel?.(id)
+  const api = isWebEdition() ? webWorkAi : window.aiOffice
+  void api?.aiStreamCancel?.(id)
 }
 
 /**

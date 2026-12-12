@@ -20,29 +20,20 @@ import {
   createRecordCookie,
   generateRecordText,
   parsePumuiAiRequest,
+  parseQuizAiRequest,
   parseRecordAiRequest,
 } from './record-ai.mjs'
 import { parseRenameAiRequest } from './rename-ai.mjs'
-import { asariConfigFromEnv, createAsari } from './asari-ai.mjs'
+import { createWorkAi } from './bedrock-ai.mjs'
 import zlib from 'node:zlib'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const vertexTiers = createRequire(import.meta.url)('./vertex-auth.cjs')
-// December 2026 only (asari-ai.mjs): the light 생기부 asks Asari first, Vertex second. The keys
-// are read once and then dropped from this process's env, so no work space ever sees them.
-const asariConfig = asariConfigFromEnv()
+// Only the gateway may hold provider secrets, never a forked work space.
+const workAi = createWorkAi()
+delete process.env.AWS_BEDROCK_API_KEY
+delete process.env.AWS_BEDROCK_BASE_URL
 delete process.env.ASARI_API_KEYS
-const asari = createAsari(asariConfig)
-console.log(
-  asariConfig.enabled && asariConfig.keys.length > 0 && Date.now() < asariConfig.until
-    ? '[asari] on: ' +
-        asariConfig.keys.length +
-        ' keys, until ' +
-        new Date(asariConfig.until).toISOString() +
-        ', for ' +
-        [...asariConfig.routes].join(',')
-    : '[asari] off',
-)
 const APP_ROOT = path.resolve(process.env.WEB_APP_ROOT || path.join(HERE, '..', '..'))
 const CLIENT = path.join(HERE, 'client')
 // the light 생기부 page (/saenggibu): the shell's record-web.html entry, built with its renderer
@@ -176,11 +167,13 @@ class Session {
   }
   start() {
     this.stop()
-    const { ASARI_API_KEYS: _asariKeys, ...serverEnv } = process.env
+    const serverEnv = { ...process.env }
+    delete serverEnv.AWS_BEDROCK_API_KEY
+    delete serverEnv.AWS_BEDROCK_BASE_URL
+    delete serverEnv.ASARI_API_KEYS
     const child = fork(path.join(HERE, 'session-host.cjs'), [], {
       cwd: this.home,
       env: {
-        // never the Asari keys (asari-ai.mjs): they belong to the light pages only
         ...serverEnv,
         HOME: this.home,
         TMPDIR: path.join(this.dir, 'tmp'),
@@ -647,11 +640,11 @@ async function sendLightPage(res, file, title, headers, req) {
 
 /**
  * POST /__web/record-ai (light 생기부), POST /__web/pumui-ai (light 똑딱품의) and
- * POST /__web/rename-ai (light 똑딱파일명).
+ * POST /__web/rename-ai (light 똑딱파일명), plus /__web/quiz-ai inside the web work space.
  * Only this site's own page in a person's browser may ask; the limits and the models are
- * record-ai.mjs's and vertex-auth.cjs's, whatever the request says.
+ * chosen by the server, whatever the request says.
  */
-async function answerLightAi(req, res, { tag, route, screenName, bodyLimit, parse }) {
+async function answerLightAi(req, res, { route, screenName, bodyLimit, parse, browser }) {
   const json = (status, body, headers = {}) =>
     send(res, status, JSON.stringify(body), {
       'Content-Type': 'application/json; charset=utf-8',
@@ -670,7 +663,10 @@ async function answerLightAi(req, res, { tag, route, screenName, bodyLimit, pars
   }
   if (!parsed.ok) return json(400, { error: parsed.error })
   // one browser is its signed cookie (set with the page); a request without one counts by address
-  const turn = recordAiLimiter.take({ browser: recordBrowser(req), address: clientIp(req) })
+  const turn = recordAiLimiter.take({
+    browser: browser ?? recordBrowser(req),
+    address: clientIp(req),
+  })
   if (!turn.ok)
     return json(
       turn.busy ? 503 : 429,
@@ -684,18 +680,17 @@ async function answerLightAi(req, res, { tag, route, screenName, bodyLimit, pars
     if (!res.writableEnded) controller.abort()
   })
   try {
-    // Asari first while it may be asked; the Vertex path below is unchanged and answers whatever
-    // Asari cannot (asari-ai.mjs)
-    const text = await asari.answer(route, parsed.request, {
+    const text = await workAi.answer(route, parsed.request, {
       signal: controller.signal,
-      vertex: (signal) =>
-        generateRecordText(parsed.request, {
+      vertex: (signal, request) =>
+        generateRecordText(request, {
           fetch: globalThis.fetch,
           token: vertexTiers.accessToken,
           onUnauthorized: vertexTiers.clearAccessToken,
           baseUrl: vertexTiers.vertexBaseUrl(),
           chain: vertexTiers.basicModelChain,
           onRefused: vertexTiers.noteRefused,
+          onFailure: (model, status) => console.warn(model, status),
           signal,
         }),
     })
@@ -703,7 +698,6 @@ async function answerLightAi(req, res, { tag, route, screenName, bodyLimit, pars
   } catch (err) {
     if (res.destroyed) return
     if (controller.signal.aborted) return json(504, { error: 'timeout' })
-    console.warn('[' + tag + '] ' + (err && err.status ? 'AI HTTP ' + err.status : String(err)))
     // every model busy is the AI's capacity (503); anything else is an AI error (502)
     return err && err.status === 503
       ? json(503, { error: 'overloaded' }, { 'Retry-After': '10' })
@@ -716,7 +710,6 @@ async function answerLightAi(req, res, { tag, route, screenName, bodyLimit, pars
 
 function answerRecordAi(req, res) {
   return answerLightAi(req, res, {
-    tag: 'record-ai',
     route: 'record',
     screenName: '생기부',
     bodyLimit: RECORD_AI_BODY_LIMIT,
@@ -726,7 +719,6 @@ function answerRecordAi(req, res) {
 
 function answerPumuiAi(req, res) {
   return answerLightAi(req, res, {
-    tag: 'pumui-ai',
     route: 'pumui',
     screenName: '품의서 생성',
     bodyLimit: PUMUI_AI_BODY_LIMIT,
@@ -736,7 +728,6 @@ function answerPumuiAi(req, res) {
 
 function answerRenameAi(req, res) {
   return answerLightAi(req, res, {
-    tag: 'rename-ai',
     route: 'rename',
     screenName: '똑딱파일명',
     bodyLimit: RENAME_AI_BODY_LIMIT,
@@ -882,7 +873,7 @@ async function handleHttp(req, res) {
       ...headers,
     })
   }
-  if (p.startsWith('/__web/') && p !== '/__web/preload.js') {
+  if (p.startsWith('/__web/') && p !== '/__web/preload.js' && p !== '/__web/quiz-ai') {
     // the 알림·홍보 목록: the popups for the intro page and the web app, everything for the
     // session's home, and their uploaded pictures
     if (p === '/__web/announcements.json' || p === '/__web/notices.json') {
@@ -934,6 +925,16 @@ async function handleHttp(req, res) {
   const session = sid ? sessions.get(sid) : null
   if (!session || !session.child) return send(res, 409, 'no session')
 
+  // A quiz runs only in a live work space. Count by session, not the school's shared IP.
+  if (p === '/__web/quiz-ai') {
+    return answerLightAi(req, res, {
+      route: 'quiz',
+      screenName: '똑딱퀴즈',
+      bodyLimit: RECORD_AI_BODY_LIMIT,
+      parse: parseQuizAiRequest,
+      browser: 'quiz:' + sid,
+    })
+  }
   if (p === '/__web/preload.js') {
     const reply = await session.requestChild({
       t: 'preload-of',

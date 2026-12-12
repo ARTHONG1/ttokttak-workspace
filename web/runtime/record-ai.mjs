@@ -3,8 +3,8 @@
  * instruction and one text in, one answer out. The page runs in anyone's browser, so this
  * route holds the line itself:
  *
- * - the model is the server's (WEB_BASIC_MODEL, then WEB_FALLBACK_MODELS when one is refused
- *   for capacity); a model named in the request is ignored;
+ * - the server selects the models (Mantle, then the existing Vertex chain); a model named
+ *   in the request is ignored;
  * - an instruction or a text past MAX_TEXT characters is refused, and the answer is capped
  *   at MAX_TOKENS;
  * - only a pace no person keeps is stopped: one browser may have IN_FLIGHT requests
@@ -120,13 +120,22 @@ export function createRecordCookie(secret) {
 
 /** the page's JSON → { ok: true, request: { system, text, maxTokens } } or { ok: false, error } */
 export function parseRecordAiRequest(body) {
+  return parseTextRequest(body, MAX_TOKENS)
+}
+
+/** A quiz or its translation may contain a whole worksheet. */
+export function parseQuizAiRequest(body) {
+  return parseTextRequest(body, 12_000)
+}
+
+function parseTextRequest(body, limit) {
   if (!body || typeof body !== 'object') return { ok: false, error: '요청을 읽지 못했어요.' }
   const { system, text } = body
   if (typeof system !== 'string' || typeof text !== 'string' || !text.trim())
     return { ok: false, error: '요청을 읽지 못했어요.' }
   if (system.length > MAX_TEXT || text.length > MAX_TEXT)
     return { ok: false, error: '보낼 내용이 너무 길어요. 줄여서 다시 해 주세요.' }
-  const maxTokens = Math.min(MAX_TOKENS, Math.max(1, Math.floor(num(body.maxTokens, MAX_TOKENS))))
+  const maxTokens = Math.min(limit, Math.max(1, Math.floor(num(body.maxTokens, MAX_TOKENS))))
   return { ok: true, request: { system, text, maxTokens } }
 }
 
@@ -259,7 +268,14 @@ export async function generateRecordText(request, deps) {
   let retriedAuth = false
   for (let i = 0; i < models.length; i++) {
     const model = models[i]
-    const result = await askModelTwiceIfSlow(model, request, authorization, deps)
+    let result
+    try {
+      result = await askModelTwiceIfSlow(model, request, authorization, deps)
+    } catch (error) {
+      if (!deps.signal?.aborted) deps.onFailure?.(model, 0)
+      throw error
+    }
+    if (result.status !== 200) deps.onFailure?.(model, result.status)
     if (result.status === 401 && !retriedAuth && deps.onUnauthorized) {
       retriedAuth = true
       deps.onUnauthorized()

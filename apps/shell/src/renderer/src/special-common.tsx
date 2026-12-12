@@ -5,6 +5,8 @@ import { AiModelPicker, type AiModelPickerBridge } from '@genoffice/ui'
 import '@genoffice/ui/ai-model-picker.css'
 import { useI18n } from './locale'
 import { useSubscriptionConnection } from './subscription-client'
+import { isWebEdition } from './edition'
+import { webWorkAi } from './web-work-ai'
 import { friendlyAiErrorMessage } from './ai-error-text'
 
 /** What the 특화 기능 pages share: one AI turn, the clipboard, the back button and a toast. */
@@ -67,7 +69,7 @@ export function aiErrorText(chunk: AiStreamChunk): string {
 }
 
 /**
- * one model turn over the shell's shared ai:stream handler, as the AI 질문 panel uses it;
+ * One turn via the work gateway on the web, or the shell's shared ai:stream handler on desktop;
  * grammar only reaches the built-in model, feature names the tool asking (see AiStreamRequest)
  */
 export async function askAi(
@@ -89,9 +91,12 @@ export async function askAi(
     }
   } = {},
 ): Promise<string> {
-  const api = window.aiOffice
+  const web = isWebEdition()
+  const api = web ? webWorkAi : window.aiOffice
   if (typeof api?.aiStream !== 'function') throw new Error('이 화면에서는 AI를 쓸 수 없어요.')
-  const settings = await api.aiGetSettings()
+  const desktop = web
+    ? null
+    : { api: window.aiOffice, settings: await window.aiOffice.aiGetSettings() }
   // a caller that may call the request off (생기부's [멈추기]) names it
   const requestId = extra.requestId ?? crypto.randomUUID()
   return new Promise<string>((resolve, reject) => {
@@ -107,22 +112,23 @@ export async function askAi(
         reject(new Error(aiErrorText(chunk)))
       }
     })
-    api
-      .aiStream({
-        requestId,
-        settings,
-        system,
-        messages: [{ role: 'user', text, ...(images.length ? { images } : {}) }],
-        tools: [],
-        maxTokens,
-        ...(extra.grammar ? { grammar: extra.grammar } : {}),
-        ...(extra.feature ? { feature: extra.feature } : {}),
-        ...(extra.compact ? { compact: extra.compact } : {}),
-      })
-      .catch((error: unknown) => {
-        off()
-        reject(error instanceof Error ? error : new Error(String(error)))
-      })
+    const request = {
+      requestId,
+      system,
+      messages: [{ role: 'user' as const, text, ...(images.length ? { images } : {}) }],
+      tools: [],
+      maxTokens,
+      ...(extra.grammar ? { grammar: extra.grammar } : {}),
+      ...(extra.feature ? { feature: extra.feature } : {}),
+      ...(extra.compact ? { compact: extra.compact } : {}),
+    }
+    const result = desktop
+      ? desktop.api.aiStream({ ...request, settings: desktop.settings })
+      : webWorkAi.aiStream(request)
+    result.catch((error: unknown) => {
+      off()
+      reject(error instanceof Error ? error : new Error(String(error)))
+    })
   })
 }
 

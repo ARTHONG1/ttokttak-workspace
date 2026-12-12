@@ -1,6 +1,6 @@
 # ttokttak-workspace Privacy
 
-Last updated: November 15, 2026
+Last updated: December 12, 2026
 
 ttokttak-workspace (똑딱작업실) opens, edits and saves documents on your own PC. The project runs
 no server of its own: nothing is sent to this project or to its maintainer, and
@@ -12,7 +12,11 @@ because it runs on a server: it opens without a sign-in and asks for no
 account, keeps the documents you open only in a temporary folder of that session (deleted 15 minutes after
 the page is closed, or when the server restarts), never stores them anywhere
 else and never uses them for training, and sends what you ask the AI, with the
-document content it needs, to **Google Vertex AI** (Gemini).
+document content it needs, to **Google Vertex AI** (Gemini) or **Amazon Bedrock Mantle**.
+When Bedrock is enabled, the web work tools (school records, purchase requests, file
+renaming and quizzes) send text to Bedrock first (Sydney by default). Failed attempts
+may send the same text to up to four Bedrock models, then to Vertex AI. Cart screenshots
+go directly to Vertex AI. These routes do not log prompts, responses or API keys.
 
 Data leaves your PC only in the situations listed below, and each time it goes
 directly from your PC to the service named there. This page describes what the
