@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { it, vi, expect } from 'vitest'
+import { it, vi, expect, afterEach } from 'vitest'
 import { TtokRename } from '../src/renderer/src/rename-web/TtokRename'
 import { askRenameAi } from '../src/renderer/src/rename-web/rename-ai'
 vi.mock('../src/renderer/src/rename-web/rename-ai', async (importOriginal) => ({
@@ -9,7 +9,20 @@ vi.mock('../src/renderer/src/rename-web/rename-ai', async (importOriginal) => ({
   askRenameAi: vi.fn(),
 }))
 
-it('prevents saving incomplete results, keeps edits on retry and resets switched examples', async () => {
+import { buildZip } from '../src/renderer/src/rename-web/rename-save'
+vi.mock('../src/renderer/src/rename-web/rename-save', async (original) => ({
+  ...(await original<typeof import('../src/renderer/src/rename-web/rename-save')>()),
+  buildZip: vi.fn(),
+}))
+vi.mock('../src/renderer/src/special-common', async (original) => ({
+  ...(await original<typeof import('../src/renderer/src/special-common')>()),
+  downloadBlob: vi.fn(),
+}))
+afterEach(() => {
+  vi.resetAllMocks()
+  vi.unstubAllGlobals()
+})
+async function mount(count: number) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const host = document.createElement('div')
   document.body.append(host)
@@ -25,17 +38,30 @@ it('prevents saving incomplete results, keeps edits on retry and resets switched
       get(sel).click()
     })
   }
+  await act(async () => {
+    root.render(createElement(TtokRename, { backLabel: 'back', onBack: () => {} }))
+  })
+  const picker = get('input[type=file]')
+  Object.defineProperty(picker, 'files', {
+    value: Array.from({ length: count }, (_, i) => new File(['x'], `${i}.pdf`)),
+  })
+  await act(async () => {
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  return {
+    host,
+    get,
+    type,
+    click,
+    close: () => {
+      act(() => root.unmount())
+      host.remove()
+    },
+  }
+}
+it('prevents saving incomplete results, keeps edits on retry and resets switched examples', async () => {
+  const { host, get, type, click, close } = await mount(4)
   try {
-    await act(async () => {
-      root.render(createElement(TtokRename, { backLabel: 'back', onBack: () => {} }))
-    })
-    const picker = get('input[type=file]')
-    Object.defineProperty(picker, 'files', {
-      value: Array.from({ length: 4 }, (_, i) => new File(['x'], `${i}.pdf`)),
-    })
-    await act(async () => {
-      picker.dispatchEvent(new Event('change', { bubbles: true }))
-    })
     const first = get('.tr-answer input')
     type(first, 'first')
     type(get('.tr-answer:nth-child(2) input'), 'second')
@@ -57,15 +83,81 @@ it('prevents saving incomplete results, keeps edits on retry and resets switched
     expect(host.querySelectorAll('.is-before li')).toHaveLength(1)
     await click('.tr-keep')
     expect(save.disabled).toBe(false)
-    type(get('.is-after input'), 'manual')
+    type(get('.is-after li input'), 'manual')
     await click('.tr-ask-foot .tr-btn')
-    expect(get('.is-after input').value).toBe('manual')
+    expect(get('.is-after li input').value).toBe('manual')
     expect(save.disabled).toBe(false)
     type(first, 'changed')
     expect(save.disabled).toBe(true)
   } finally {
-    act(() => root.unmount())
-    host.remove()
-    vi.unstubAllGlobals()
+    close()
+  }
+})
+
+it('navigates matched pairs, cancels late retries and saves all 97 included rows despite search', async () => {
+  const { host, get, type, click, close } = await mount(100)
+  try {
+    for (const n of [98, 99, 100]) await click(`.is-before li:nth-child(${n}) .tr-row-x`)
+    type(get('.tr-answer input'), 'first')
+    type(get('.tr-answer:nth-child(2) input'), 'middle')
+    const ai = vi.mocked(askRenameAi)
+    const answer = (items: { id: string; stem: string }[]) => ({
+      mode: 'mapping' as const,
+      summary: '',
+      items,
+    })
+    ai.mockImplementation(async ({ names }) =>
+      answer(
+        names
+          .filter((n) => !['2', '52'].includes(n.stem))
+          .map((n) => ({ ...n, stem: 'ok' + n.stem })),
+      ),
+    )
+    await click('.tr-ask-foot .tr-btn')
+    expect(get('.tr-retry-many').textContent).toContain('2개')
+    expect(get('.tr-retry-preview pre').textContent).toContain('"52"')
+    await click('.tr-filter')
+    expect(get('.tr-warning-row').textContent).toContain('만들지 못했어요')
+    expect(get('.tr-location').textContent).toBe('1 / 2')
+    await click('.tr-next')
+    expect(get('.tr-location').textContent).toBe('2 / 2')
+    expect(get('.is-before .is-current .tr-name').textContent).toBe('52.pdf')
+    expect(get('.is-after .is-current .tr-source').textContent).toContain('52.pdf')
+    await click('.tr-prev')
+    expect(get('.tr-location').textContent).toBe('1 / 2')
+    type(get('.tr-search'), '52.pdf')
+    expect(host.querySelectorAll('.is-after li')).toHaveLength(1)
+    ai.mockRejectedValueOnce(new Error('failed'))
+    await click('.tr-retry-one')
+    expect(ai.mock.calls.at(-1)![0].names.map((n) => n.stem)).toEqual(['52'])
+    expect(get('.is-after .tr-btn').disabled).toBe(true)
+    let finish!: () => void
+    ai.mockImplementationOnce(
+      ({ names }) =>
+        new Promise((resolve) => {
+          finish = () => resolve(answer([{ id: names[0].id, stem: 'late' }]))
+        }),
+    )
+    await click('.tr-retry-one')
+    const signal = ai.mock.calls.at(-1)![1]
+    await click('.tr-ask-foot .is-busy')
+    expect(signal.aborted).toBe(true)
+    ai.mockImplementationOnce(async ({ names }) =>
+      answer(names.map((n) => ({ ...n, stem: 'ok' + n.stem }))),
+    )
+    await click('.tr-retry-many')
+    expect(ai.mock.calls.at(-1)![0].names.map((n) => n.stem)).toEqual(['2', '52'])
+    await act(async () => finish())
+    type(get('.tr-search'), 'OK52')
+    expect(get('.is-after li input').value).toBe('ok52')
+    expect(get('.is-after .tr-btn').disabled).toBe(false)
+    vi.mocked(buildZip).mockResolvedValue(new Blob())
+    await click('.is-after .tr-btn')
+    expect(vi.mocked(buildZip).mock.calls[0][0]).toHaveLength(97)
+    type(get('.tr-answer input'), 'other')
+    expect(get('.is-after .tr-btn').disabled).toBe(true)
+    expect(host.querySelector('.tr-retry-one:not(:disabled)')).toBeNull()
+  } finally {
+    close()
   }
 })

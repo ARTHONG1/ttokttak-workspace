@@ -11,7 +11,12 @@ import {
   type AiPlan,
 } from './rename-core'
 
+type Reason = 'missing' | 'school' | 'format' | 'unverified' | 'invalid'
+
 export interface Row {
+  position?: number
+  reason?: Reason
+  locked?: { name: string; numbered: boolean }
   id: string
   file: File
   stem: string
@@ -52,13 +57,82 @@ export function prepare(
   included: Row[],
   instruction: string,
   examples: Array<AiExample & { id: string }>,
+  retry?: ReadonlySet<string>,
 ) {
   const table = newMaskTable()
   const payloads = []
-  for (let i = 0; i < included.length; i += BATCH) {
-    payloads.push(aiPayload(instruction, included.slice(i, i + BATCH), table, examples))
+  const targets = retry ? included.filter((r) => retry.has(r.id) && r.manual === null) : included
+  const positions = new Map(included.map((r, i) => [r.id, retry ? (r.position ?? i) : i]))
+  for (let i = 0; i < targets.length; i += BATCH) {
+    payloads.push(aiPayload(instruction, targets.slice(i, i + BATCH), table, examples))
   }
-  return { table, payloads, examples, instruction }
+  return { table, payloads, examples, instruction, positions, retry: !!retry }
+}
+
+// Only infer a field order when the examples agree on where that field came from.
+function fields(text: string) {
+  return text.normalize('NFC').split(/([_\s.\-()[\]]+)/)
+}
+function schoolNames(text: string): string[] {
+  return (
+    text
+      .normalize('NFC')
+      .match(
+        /[가-힣0-9]+(?:초등학교|중학교|고등학교|대학교|초교|중교|고교|학교|초|중|고)(?=$|[^가-힣0-9])/g,
+      ) ?? []
+  )
+}
+function inferRules(examples: AiExample[], instruction: string) {
+  const samples = examples.map((e) => ({ source: fields(e.from), target: fields(e.to) }))
+  const first = samples[0]?.target ?? []
+  const consistent = samples.length >= 2 && samples.every((s) => s.target.length === first.length)
+  const requiresSchool =
+    (/학교\s*(명|이름)/.test(instruction) && !/제외|삭제|빼|제거/.test(instruction)) ||
+    (samples.length >= 2 &&
+      examples.every((e) =>
+        schoolNames(e.to).some((name) => e.from.normalize('NFC').includes(name)),
+      ))
+  const borrowed = new Set(
+    samples.flatMap((s) =>
+      s.target.filter(
+        (part, i) =>
+          /^[가-힣]{2,4}$/.test(part) &&
+          (s.source.includes(part) || samples.some((other) => other.target[i] !== part)) &&
+          !instruction.includes(part),
+      ),
+    ),
+  )
+  return (stem: string, value: string): Reason | undefined => {
+    const source = fields(stem)
+    const output = fields(value)
+    // Short endings are ambiguous in ordinary words unless a school field is requested.
+    const schools = schoolNames(value).filter((name) => requiresSchool || /학교$|교$/.test(name))
+    const commonSchool = schools.length > 0 && schools.every((name) => instruction.includes(name))
+    if (requiresSchool && !schoolNames(stem).length && !commonSchool) return 'school'
+    if (
+      schools.some(
+        (name) => !stem.normalize('NFC').includes(name) && !instruction.includes(name),
+      ) ||
+      output.some((part) => borrowed.has(part) && !stem.normalize('NFC').includes(part))
+    )
+      return 'unverified'
+    if (requiresSchool && !schools.length) return 'unverified'
+    if (!consistent || first.length < 3) return
+    if (output.length !== first.length) return 'format'
+    for (const [i, part] of first.entries()) {
+      if (samples.every((s) => s.target[i] === part)) {
+        if (output[i] !== part) return 'format'
+      } else if (i % 2 === 0) {
+        const pos = samples[0].source.indexOf(part)
+        if (
+          pos >= 0 &&
+          samples.every((s) => s.source[pos] === s.target[i]) &&
+          source[pos] !== output[i]
+        )
+          return 'format'
+      }
+    }
+  }
 }
 
 function usable(text: string) {
@@ -71,19 +145,23 @@ export function applyAnswers(
   work: ReturnType<typeof prepare>,
   answers: (AiPlan | null)[],
 ): Row[] {
-  const results = new Map<string, string>()
+  const results = new Map<string, { planned: string | null; reason?: Reason }>()
+  const check = inferRules(work.examples, work.instruction)
+  const previous = work.retry ? finalNames(rows.filter((r) => !r.excluded)) : undefined
   const byId = new Map(rows.map((r) => [r.id, r]))
   work.payloads.forEach(({ names }, batch) => {
     const answer = answers[batch]
+    for (const { id } of names)
+      results.set(id, { planned: null, reason: answer ? 'unverified' : 'missing' })
     if (!answer) return
-    const mapped = new Map<string, string>()
+    const mapped = new Map<string, string | null>()
     if (answer.mode === 'mapping') {
       for (const { id, stem } of answer.items) {
         if (!names.some((row) => row.id === id)) return
-        mapped.set(id, mapped.has(id) ? '' : stem)
+        mapped.set(id, mapped.has(id) ? null : stem)
       }
     }
-    names.forEach(({ id, stem }, index) => {
+    names.forEach(({ id, stem }) => {
       const row = byId.get(id)
       if (
         !row ||
@@ -94,8 +172,13 @@ export function applyAnswers(
       const raw =
         answer.mode === 'mapping'
           ? mapped.get(id)
-          : applyOps(stem, answer.operations, batch * BATCH + index)
-      if (!raw || !usable(raw)) return
+          : applyOps(stem, answer.operations, work.positions.get(id)!)
+      if (raw === null) return
+      if (!raw || !usable(raw)) {
+        results.set(id, { planned: null, reason: 'missing' })
+        return
+      }
+      if (maskStem(raw, newMaskTable()) !== raw) return
       const owned: string[] = stem.match(/<[^<>]+>/g) ?? []
       for (const token of raw.match(/<[^<>]+>/g) ?? []) {
         const pos = owned.indexOf(token)
@@ -112,16 +195,33 @@ export function applyAnswers(
         !row.stem.endsWith(suffix)
       )
         return
-      results.set(id, value)
+      const reason = check(row.stem, value)
+      results.set(id, { planned: !reason || reason === 'format' ? value : null, reason })
     })
   })
   for (const { id, to } of work.examples) {
-    if (!work.instruction.trim() || !results.has(id)) results.set(id, to)
+    const result = results.get(id)
+    if (result && (!work.instruction.trim() || !result.planned)) results.set(id, { planned: to })
   }
-  return rows.map((row) => ({
-    ...row,
-    planned: row.excluded ? null : (results.get(row.id) ?? null),
-  }))
+  return rows.map((row) => {
+    const answer = results.get(row.id)
+    const old = previous?.get(row.id)
+    // Reserve the exact previous name, including any suffix, before allocating retry results.
+    if (old && (!answer || (answer.reason && (!old.review || (!answer.planned && row.planned))))) {
+      return { ...row, locked: { name: old.name, numbered: old.numbered } }
+    }
+    if (!answer)
+      return work.retry
+        ? row
+        : { ...row, planned: null, reason: undefined, locked: undefined, position: undefined }
+    return {
+      ...row,
+      planned: answer.planned,
+      reason: answer.reason,
+      position: work.positions.get(row.id),
+      locked: undefined,
+    }
+  })
 }
 
 export function finalNames(included: Row[]) {
@@ -137,13 +237,23 @@ export function finalNames(included: Row[]) {
     return value
   })
   const wanted = stems.map((stem, i) => sanitizeStem(stem) + included[i].ext)
-  const { names, renamed } = resolveDuplicates(wanted)
+  const occupied = included.flatMap((row) => (row.locked ? [row.locked.name] : []))
+  const { names, renamed } = resolveDuplicates(
+    wanted.filter((_, i) => !included[i].locked),
+    occupied,
+  )
+  let next = 0
   return new Map(
     included.map((row, i) => {
-      const name = names[i]
-      const review = !usable(stems[i]) || !safeName(name) || splitName(name).ext !== row.ext
-      const adjusted = stems[i] + row.ext !== wanted[i] || (!renamed[i] && name !== wanted[i])
-      return [row.id, { name, review, adjusted, numbered: renamed[i] }]
+      const { name, numbered } = row.locked ?? { name: names[next], numbered: renamed[next] }
+      if (!row.locked) next++
+      const unsafe = !usable(stems[i]) || !safeName(name) || splitName(name).ext !== row.ext
+      const issue = row.manual === null ? row.reason : undefined
+      const reason =
+        issue ??
+        (unsafe ? (row.manual === null && !row.planned ? 'missing' : 'invalid') : undefined)
+      const adjusted = stems[i] + row.ext !== wanted[i] || (!numbered && name !== wanted[i])
+      return [row.id, { name, review: !!reason, reason, adjusted, numbered }]
     }),
   )
 }

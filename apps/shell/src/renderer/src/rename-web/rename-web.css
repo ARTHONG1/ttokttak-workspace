@@ -846,12 +846,51 @@ body {
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  height: 42px;
-  padding: 0 16px;
+  height: 88px;
+  padding: 8px 12px;
   font-size: 13px;
   color: var(--tr-ink-2);
   border-bottom: 1px solid var(--tr-line);
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+.tr-tools > div {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.tr-root .tr-search,
+.tr-retry-preview select {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  border: 1px solid var(--tr-line-2);
+  background: var(--tr-card);
+  border-radius: 8px;
+  padding: 0 10px;
+  color: var(--tr-ink);
+  font-size: 14px;
+}
+.tr-retry-many {
+  margin-top: 8px;
+}
+.tr-row.is-current {
+  background: var(--tr-blue-soft);
+}
+.tr-source {
+  display: none;
+}
+.tr-warning-row {
+  align-self: flex-start;
+  font-size: 12px;
+  line-height: 18px;
+}
+.tr-actual .tr-retry-one,
+.tr-tools .tr-filter {
+  color: var(--tr-blue-2);
 }
 .tr-warning {
   color: var(--tr-warn);
@@ -859,6 +898,9 @@ body {
 }
 .tr-board.is-review .tr-row {
   height: 70px;
+}
+.tr-board.is-review .tr-row.needs-review {
+  height: 106px;
 }
 .tr-board.is-review .tr-col-foot {
   min-height: 76px;
@@ -922,6 +964,22 @@ body {
   }
 }
 @media (max-width: 700px) {
+  .tr-source {
+    display: block;
+    width: 100%;
+    color: var(--tr-ink-2);
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: auto;
+    line-height: 24px;
+  }
+  .tr-board.is-review .tr-row {
+    height: 96px;
+  }
+  .tr-board.is-review .tr-row.needs-review {
+    height: 132px;
+  }
+
   .tr-root {
     padding: 4px 12px 16px;
   }

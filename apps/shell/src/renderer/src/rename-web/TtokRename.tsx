@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Back, ToastView, downloadBlob, useToast } from '../special-common'
 import { RenameIcon } from './RenameIcon'
-import { mappingCsv, splitName } from './rename-core'
+import { mappingCsv, nameKey, splitName } from './rename-core'
 import { RenameAiError, askRenameAi, type AiExample } from './rename-ai'
 import { ZIP_LIMIT_BYTES, buildZip, checkedItems, resultName, totalBytes } from './rename-save'
 import { ZipOpenError, filesFromDrop, collectFiles } from './rename-zip'
@@ -126,6 +126,9 @@ export function TtokRename({
   const [dirty, setDirty] = useState(false)
   const [reviewOnly, setReviewOnly] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState('')
+  const [previewId, setPreviewId] = useState('')
   /** counts the runs, so the new names on the right fade in again each time */
   const [runNo, setRunNo] = useState(0)
 
@@ -171,9 +174,33 @@ export function TtokRename({
     return f && !f.review && f.name !== row.file.name
   }).length
   const filtered = reviewOnly && (reviewCount > 0 || !!editing)
-  const visible = filtered
-    ? rows.filter((row) => finals.get(row.id)?.review || row.id === editing)
-    : rows
+  const search = nameKey(query.trim())
+  const visible = rows.filter((row) => {
+    if (row.id === editing) return true
+    const final = finals.get(row.id)
+    if (filtered && !final?.review) return false
+    return (
+      !search ||
+      nameKey(row.file.name).includes(search) ||
+      !!(final && (row.manual ?? row.planned) && nameKey(final.name).includes(search))
+    )
+  })
+  const pending = hasResult ? visible.filter((r) => finals.get(r.id)?.review) : []
+  const active = pending.find((row) => row.id === selected) ?? pending[0]
+  const index = pending.indexOf(active)
+  const activeIndex = visible.indexOf(active)
+  useEffect(() => {
+    if (!hasResult || editing) return
+    for (const list of [beforeList.current, afterList.current]) {
+      if (!list) continue
+      const item = list.children[Math.max(0, activeIndex)]
+      if (item)
+        list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top - 8
+    }
+  }, [activeIndex, active?.id, filtered, search, hasResult, editing])
+  function navigate(delta: number) {
+    setSelected(pending[(index + delta + pending.length) % pending.length].id)
+  }
   const canSave =
     hasResult &&
     !dirty &&
@@ -226,12 +253,21 @@ export function TtokRename({
     setDirty(false)
     setReviewOnly(false)
     setInstruction('')
+    setQuery('')
+    setSelected('')
+    setPreviewId('')
   }
 
   function update(id: string, patch: Partial<Row>): void {
+    if (patch.excluded && hasResult && exampleIds.has(id)) setDirty(true)
     if (patch.excluded)
       setSlots((prev) => prev.map((slot) => (slot.rowId === id ? { rowId: null, to: '' } : slot)))
-    setRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+    setRows((prev) =>
+      prev.map((row) => {
+        if (row.id !== id) return row
+        return { ...row, ...patch, locked: undefined }
+      }),
+    )
   }
 
   const work = useMemo(
@@ -240,13 +276,30 @@ export function TtokRename({
   )
   const previewPayload = useMemo(() => (work ? JSON.stringify(work.payloads, null, 2) : ''), [work])
 
-  async function runAi(): Promise<void> {
-    if (busy || !work) return
+  const retryRows = useMemo(
+    () =>
+      hasResult && !dirty && work
+        ? included.filter((row) => row.manual === null && finals.get(row.id)?.review)
+        : [],
+    [hasResult, dirty, work, included, finals],
+  )
+  const retryLabel = msg.retryMany.replace('{n}', String(retryRows.length))
+  const previewRow = retryRows.find((r) => r.id === previewId)
+  function retryWork(single?: Row) {
+    return prepare(
+      included,
+      instruction,
+      examples,
+      new Set((single ? [single] : retryRows).map((r) => r.id)),
+    )
+  }
+  async function runAi(request = work): Promise<void> {
+    if (busy || !request?.payloads.length || (request.retry && dirty)) return
     const controller = new AbortController()
     stopper.current = controller
     setBusy('ai')
     setError('')
-    const { payloads } = work
+    const { payloads } = request
     try {
       let done = 0
       let failure = ''
@@ -265,11 +318,16 @@ export function TtokRename({
         }
       })
       if (controller.signal.aborted) return
-      setRows(applyAnswers(rows, work, plans))
+      setRows(applyAnswers(rows, request, plans))
       setError(failure)
       setSummary(plans.length === 1 ? (plans[0]?.summary ?? '') : '')
       setDirty(false)
-      setReviewOnly(false)
+      if (!request.retry) {
+        setReviewOnly(false)
+        setQuery('')
+        setSelected('')
+      }
+      setPreviewId('')
       setRunNo((n) => n + 1)
       setStep('review')
     } catch (err) {
@@ -460,15 +518,13 @@ export function TtokRename({
                 <span>
                   {msg.target} {included.length} → {msg.result} {included.length - reviewCount}
                 </span>
-                <button
-                  type="button"
-                  className="tr-text-btn tr-filter"
-                  aria-pressed={filtered}
-                  disabled={!reviewCount && !filtered}
-                  onClick={() => setReviewOnly(!filtered)}
-                >
-                  {filtered ? msg.all : msg.filter}
-                </button>
+                <span>
+                  {msg.manual} {included.filter((r) => r.manual !== null).length} · {msg.adjusted}{' '}
+                  {
+                    [...finals.values()].filter((f) => !f.review && (f.numbered || f.adjusted))
+                      .length
+                  }
+                </span>
               </div>
             )}
             <ul
@@ -476,17 +532,19 @@ export function TtokRename({
               ref={beforeList}
               onScroll={() => syncScroll(beforeList.current, afterList.current)}
             >
-              {visible.map((row, i) => (
+              {visible.map((row) => (
                 <li
                   key={row.id}
                   {...rowHover(row.id)}
                   className={
                     'tr-row' +
+                    (hasResult && active === row ? ' is-current' : '') +
+                    (finals.get(row.id)?.review ? ' needs-review' : '') +
                     (row.excluded ? ' is-excluded' : '') +
                     (hover === row.id ? ' is-hover' : '')
                   }
                 >
-                  <span className="tr-no">{filtered ? rows.indexOf(row) + 1 : i + 1}</span>
+                  <span className="tr-no">{rows.indexOf(row) + 1}</span>
                   <span className="tr-name" title={row.file.name}>
                     {row.file.name}
                   </span>
@@ -655,7 +713,31 @@ export function TtokRename({
               {previewPayload && (
                 <details className="tr-payload">
                   <summary>AI에 실제로 보내는 내용 보기</summary>
+                  <p>
+                    {msg.context}: examples · {msg.targets}: names
+                  </p>
                   <pre>{previewPayload}</pre>
+                </details>
+              )}
+              {!!retryRows.length && (
+                <details className="tr-payload tr-retry-preview">
+                  <summary>{msg.retryPreview}</summary>
+                  <select
+                    aria-label={msg.targets}
+                    value={previewRow?.id ?? ''}
+                    onChange={(e) => setPreviewId(e.target.value)}
+                  >
+                    <option value="">{retryLabel}</option>
+                    {retryRows.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.file.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p>
+                    {msg.context}: examples · {msg.targets}: names
+                  </p>
+                  <pre>{JSON.stringify(retryWork(previewRow).payloads, null, 2)}</pre>
                 </details>
               )}
             </div>
@@ -691,7 +773,17 @@ export function TtokRename({
                   disabled={!canAsk || busy !== null}
                   onClick={() => void runAi()}
                 >
-                  {hasResult ? '다시 바꾸기' : 'AI로 이름 바꾸기'}
+                  {hasResult ? msg.retryAll : 'AI로 이름 바꾸기'}
+                </button>
+              )}
+              {!!retryRows.length && busy !== 'ai' && (
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  className="tr-btn tr-retry-many"
+                  onClick={() => void runAi(retryWork())}
+                >
+                  {retryLabel}
                 </button>
               )}
               <p className="tr-caption" data-testid="rename-privacy">
@@ -713,23 +805,60 @@ export function TtokRename({
               <span className="tr-tag is-blue">후</span>
               <strong>바뀔 이름</strong>
               <span className="tr-count">
-                {hasResult ? changedCount + '개 바뀜' : 'AI가 바꾸면 채워져요'}
+                {hasResult
+                  ? `${msg.changed} ${changedCount} · ${msg.unchanged} ${included.length - reviewCount - changedCount}`
+                  : 'AI가 바꾸면 채워져요'}
               </span>
             </div>
             {hasResult && (
-              <div className="tr-checks" role="status">
-                <strong className={reviewCount ? 'tr-warning' : ''}>
-                  {msg.review} {reviewCount}
-                </strong>
-                <span>
-                  {msg.adjusted}{' '}
-                  {
-                    [...finals.values()].filter((f) => !f.review && (f.numbered || f.adjusted))
-                      .length
-                  }
-                </span>
+              <div className="tr-checks tr-tools">
+                <input
+                  type="search"
+                  className="tr-search"
+                  aria-label={msg.search}
+                  placeholder={msg.search}
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value)
+                    setSelected('')
+                  }}
+                />
+                <div>
+                  <strong className={reviewCount ? 'tr-warning' : ''}>
+                    {msg.review} {reviewCount}
+                  </strong>
+                  <button
+                    type="button"
+                    className="tr-text-btn tr-filter"
+                    aria-pressed={filtered}
+                    disabled={!reviewCount && !filtered}
+                    onClick={() => setReviewOnly(!filtered)}
+                  >
+                    {filtered ? msg.all : msg.filter}
+                  </button>
+                  <button
+                    type="button"
+                    className="tr-text-btn tr-prev"
+                    disabled={pending.length < 2}
+                    onClick={() => navigate(-1)}
+                  >
+                    {msg.previous}
+                  </button>
+                  <span className="tr-location" role="status">
+                    {index + 1} / {pending.length}
+                  </span>
+                  <button
+                    type="button"
+                    className="tr-text-btn tr-next"
+                    disabled={pending.length < 2}
+                    onClick={() => navigate(1)}
+                  >
+                    {msg.next}
+                  </button>
+                </div>
               </div>
             )}
+            {!visible.length && <p className="tr-msg">{msg.noMatch}</p>}
             <ul
               className="tr-rows"
               ref={afterList}
@@ -770,10 +899,15 @@ export function TtokRename({
                     {...rowHover(row.id)}
                     className={
                       'tr-row is-filled' +
+                      (active === row ? ' is-current' : '') +
+                      (final.review ? ' needs-review' : '') +
                       (changed ? ' is-changed' : '') +
                       (hover === row.id ? ' is-hover' : '')
                     }
                   >
+                    <span className="tr-source" title={row.file.name}>
+                      {row.file.name}
+                    </span>
                     <div className="tr-edit">
                       <input
                         value={shown ?? ''}
@@ -785,16 +919,38 @@ export function TtokRename({
                         }}
                         aria-invalid={final.review}
                         aria-label={row.file.name + '의 바뀔 이름'}
-                        title={final.review ? msg.invalid : final.name}
+                        title={final.reason ? msg[final.reason] : final.name}
                         disabled={busy !== null}
                         onChange={(e) => update(row.id, { manual: e.target.value })}
                       />
                       <span className="tr-ext">{row.ext}</span>
                     </div>
+                    {final.reason && (
+                      <span className="tr-warning tr-warning-row">{msg[final.reason]}</span>
+                    )}
                     <div className="tr-actual">
                       {final.review ? (
                         <>
-                          <span className="tr-warning">{msg.review}</span>
+                          {row.manual === null && (
+                            <button
+                              className="tr-text-btn tr-retry-one"
+                              type="button"
+                              disabled={!!busy || dirty || !work}
+                              onClick={() => void runAi(retryWork(row))}
+                            >
+                              {msg.retryOne}
+                            </button>
+                          )}
+                          {final.reason === 'format' && row.planned && (
+                            <button
+                              className="tr-text-btn"
+                              type="button"
+                              disabled={!!busy}
+                              onClick={() => update(row.id, { manual: row.planned })}
+                            >
+                              {msg.accept}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="tr-text-btn tr-keep"

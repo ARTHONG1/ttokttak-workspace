@@ -108,3 +108,119 @@ it('uses one reviewed name for corrected and duplicate outputs and blocks empty 
   expect(finals.get('2')?.review).toBe(true)
   expect(finals.get('3')?.name).toBe('원본.pdf')
 })
+
+it('retries only seven of 300 without renumbering any of the other 293 results', () => {
+  const targets = new Set(['0', '4', '8', '50', '112', '206', '299'])
+  const input = rows(300).map((r) => ({
+    ...r,
+    planned: targets.has(r.id) ? null : 'same',
+    manual: r.id === '5' ? 'same' : null,
+  }))
+  const before = finalNames(input)
+  const work = prepare(input, 'retry', [], targets)
+  expect(work.payloads.flatMap((p) => p.names.map((n) => n.id))).toEqual([...targets])
+  const after = applyAnswers(input, work, [
+    mapping([...targets].reverse().map((id) => ({ id, stem: 'same' }))),
+  ])
+  const finals = finalNames(after)
+  expect(new Set([...finals.values()].map((f) => f.name)).size).toBe(300)
+  for (const [id, result] of before) if (!targets.has(id)) expect(finals.get(id)).toEqual(result)
+  expect(finals.get('0')?.name).toBe('same (294).pdf')
+  expect(after[5].manual).toBe('same')
+  expect(finalNames(applyAnswers(after, prepare(after, 'retry', [], targets), [null]))).toEqual(
+    finals,
+  )
+})
+it('uses the original sequence position even after excluding a preceding row', () => {
+  const input = rows(51)
+  const before = applyAnswers(input, prepare(input, 'seq', []), [null, null])
+  before[0].excluded = true
+  const work = prepare(before.slice(1), 'seq', [], new Set(['50']))
+  expect(work.payloads[0].names).toEqual([{ id: '50', stem: '문서50' }])
+  expect(
+    applyAnswers(before, work, [
+      {
+        mode: 'plan',
+        summary: '',
+        operations: [{ op: 'sequence', position: 'prefix', start: 1, pad: 0, separator: '_' }],
+      },
+    ])[50].planned,
+  ).toBe('51_문서50')
+})
+it('distinguishes missing evidence, borrowed names, missing answers and exemplar order or punctuation', () => {
+  const input = [
+    '김가람 해솔초등학교',
+    '최보람 은하중학교',
+    '김나래',
+    '김나래 달빛초등학교',
+    '김나래 달빛초등학교',
+    '김나래 달빛초등학교',
+    '김나래 달빛초등학교',
+    '김나래 달빛초등학교',
+  ].map((stem, i) => ({ ...rows(8)[i], stem }))
+  const examples = [
+    { id: '0', from: input[0].stem, to: '해솔초등학교_김가람' },
+    { id: '1', from: input[1].stem, to: '은하중학교_최보람' },
+  ]
+  const work = prepare(input, '학교명과 이름', examples)
+  const answer = mapping(
+    [
+      '해솔초등학교_김나래',
+      '달빛초등학교_김가람',
+      '김나래_달빛초등학교',
+      '달빛초등학교-김나래',
+      '달빛초등학교_김나래',
+    ].map((stem, i) => ({ id: String(i + 2), stem })),
+  )
+  const result = applyAnswers(input, work, [answer])
+  expect([...finalNames(result).values()].map((r) => r.reason)).toEqual([
+    undefined,
+    undefined,
+    'school',
+    'unverified',
+    'format',
+    'format',
+    undefined,
+    'missing',
+  ])
+  expect(result[3].planned).toBeNull()
+  expect(result[4].planned).toBe('김나래_달빛초등학교')
+  result[4].manual = '확정'
+  expect(finalNames(result).get('4')?.review).toBe(false)
+})
+it('accepts a common suffix and blocks unowned placeholders and invalid response IDs', () => {
+  const input = rows(3)
+  input[0].stem = '010-1111-2222'
+  const work = prepare(input, '모두 끝에 이수증 추가', [])
+  const results = applyAnswers(input, work, [
+    mapping([
+      { id: '1', stem: '문서1_이수증' },
+      { id: '2', stem: '<전화1>' },
+    ]),
+  ])
+  expect(finalNames(results).get('1')?.review).toBe(false)
+  expect(finalNames(results).get('2')?.reason).toBe('unverified')
+  expect(
+    finalNames(applyAnswers(input, work, [mapping([{ id: '404', stem: 'x' }])])).get('1')?.reason,
+  ).toBe('unverified')
+})
+
+it('does not infer a school from ordinary words or treat an example-only person as common text', () => {
+  const input = rows(3)
+  const examples = [
+    { id: '0', from: '김가람', to: '김가람_보고' },
+    { id: '1', from: '최보람', to: '최보람_보고' },
+  ]
+  const work = prepare(input, '모두 끝에 보고 추가', examples)
+  const result = applyAnswers(input, work, [mapping([{ id: '2', stem: '문서2_보고' }])])
+  expect(finalNames(result).get('2')?.review).toBe(false)
+  const wrong = applyAnswers(
+    input,
+    prepare(input, '', [
+      { id: '0', from: '대상자1', to: '김가람_이수증' },
+      { id: '1', from: '대상자2', to: '최보람_이수증' },
+    ]),
+    [mapping([{ id: '2', stem: '김가람_이수증' }])],
+  )
+  expect(finalNames(wrong).get('2')?.reason).toBe('unverified')
+})

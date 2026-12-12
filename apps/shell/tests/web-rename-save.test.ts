@@ -1,3 +1,4 @@
+import { applyAnswers, finalNames, prepare } from '../src/renderer/src/rename-web/rename-review'
 import JSZip from 'jszip'
 import { expect, it } from 'vitest'
 import {
@@ -82,3 +83,37 @@ it.each([2, 50, 51, 100, 101, 500, 1000])(
       expect(await zip.files[item.name].async('string')).toBe(String(i))
   },
 )
+
+it('saves 97 verified sources after three exclusions and a selective retry', async () => {
+  const all = Array.from({ length: 100 }, (_, i) => ({
+    id: String(i),
+    file: new File([String(i)], `doc${i}.pdf`),
+    stem: `doc${i}`,
+    ext: '.pdf',
+    manual: null,
+    planned: i % 11 === 0 ? null : 'same',
+    excluded: [3, 11, 53].includes(i),
+  }))
+  const included = all.filter((r) => !r.excluded)
+  const work = prepare(
+    included,
+    '',
+    [],
+    new Set(included.filter((r) => !r.planned).map((r) => r.id)),
+  )
+  const results = applyAnswers(
+    all,
+    work,
+    work.payloads.map(({ names }) => ({
+      mode: 'mapping',
+      summary: '',
+      items: names.map((n) => ({ ...n, stem: 'same' })),
+    })),
+  ).filter((r) => !r.excluded)
+  const items = checkedItems(results, finalNames(results))
+  const blob = await buildZip(items, () => {})
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer(), { checkCRC32: true })
+  expect(Object.keys(zip.files)).toHaveLength(97)
+  for (const [i, item] of items.entries())
+    expect(await zip.files[item.name].async('string')).toBe(included[i].id)
+})

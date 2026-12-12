@@ -282,8 +282,11 @@ export function sanitizeStem(stem: string): string {
 }
 
 /** full names with the same name (case-insensitive) numbered " (2)", " (3)" … in list order */
-export function resolveDuplicates(names: string[]): { names: string[]; renamed: boolean[] } {
-  const taken = new Set<string>()
+export function resolveDuplicates(
+  names: string[],
+  occupied: string[] = [],
+): { names: string[]; renamed: boolean[] } {
+  const taken = new Set(occupied.map(nameKey))
   const out: string[] = []
   const renamed: boolean[] = []
   const next = new Map<string, number>()
