@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Back, ToastView, downloadBlob, useToast } from '../special-common'
 import { RenameIcon } from './RenameIcon'
+import { mappingCsv, splitName } from './rename-core'
+import { RenameAiError, askRenameAi, type AiExample } from './rename-ai'
+import { ZIP_LIMIT_BYTES, buildZip, checkedItems, resultName, totalBytes } from './rename-save'
+import { ZipOpenError, filesFromDrop, collectFiles } from './rename-zip'
+import { messages as msg } from './rename-messages'
 import {
-  applyOps,
-  isJunkFile,
-  newMaskTable,
-  resolveDuplicates,
-  sanitizeStem,
-  splitName,
-  unmaskStem,
-  type AiPlan,
-} from './rename-core'
-import { BATCH, RenameAiError, aiPayload, askRenameAi, type AiExample } from './rename-ai'
-import { ZIP_LIMIT_BYTES, buildZip, resultName, totalBytes } from './rename-save'
-import { ZipOpenError, filesFromDrop, filesFromZip, isZipFile } from './rename-zip'
+  applyAnswers,
+  bindExamples,
+  finalNames,
+  prepare,
+  type ExampleSlot,
+  type Row,
+} from './rename-review'
 
 /** the most files one page takes in; past this the browser and the person both slow down */
 const MAX_FILES = 1000
@@ -41,37 +41,11 @@ async function inPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<
   return out
 }
 
-interface Row {
-  id: string
-  file: File
-  stem: string
-  ext: string
-  /** what the AI or a rule made, or null for the original */
-  planned: string | null
-  /** what the person typed in the list, which wins over planned */
-  manual: string | null
-  excluded: boolean
-}
-
 /** the most "this file → this name" examples the page takes (it starts with MIN_EXAMPLES) */
 const EXAMPLE_SLOTS = 3
 
 /** one screen at a time: teach the AI with examples, then look over the names and save */
 type Step = 'teach' | 'review'
-
-interface ExampleSlot {
-  /** the file this example is about; null = the page's pick */
-  rowId: string | null
-  /** the name the person wants for it, without the extension */
-  to: string
-}
-
-/** files spread over the list (first, middle, last), so the examples show some variety */
-function defaultPicks(ids: string[]): string[] {
-  const n = ids.length
-  const at = [0, Math.floor(n / 2), n - 1, 1, n - 2].filter((i) => i >= 0 && i < n)
-  return [...new Set(at.map((i) => ids[i]))].slice(0, EXAMPLE_SLOTS)
-}
 
 /** what the person typed, without the file's own extension if they typed it too */
 function exampleStem(typed: string, ext: string): string {
@@ -93,11 +67,6 @@ const MIN_EXAMPLES = 2
 
 function emptySlots(): ExampleSlot[] {
   return Array.from({ length: MIN_EXAMPLES }, () => ({ rowId: null, to: '' }))
-}
-
-/** with examples, the AI starts from the original names, the same ones the examples start from */
-function sendOriginals(exampleCount: number): boolean {
-  return exampleCount > 0
 }
 
 let nextId = 1
@@ -123,7 +92,7 @@ function PrivacyNote(): ReactElement {
       </svg>
       <div>
         <strong>AI는 문서 이름만 읽어요</strong>
-        <span>파일은 열지도, 서버로 보내지도 않아요. 오로지 문서 이름만 보내요.</span>
+        <span>{msg.privacy}</span>
       </div>
     </div>
   )
@@ -154,8 +123,9 @@ export function TtokRename({
   const syncing = useRef(false)
   /** the row under the pointer, lit on both sides */
   const [hover, setHover] = useState<string | null>(null)
-  /** what the last AI run was asked with, to tell when the request changed since */
-  const [askedKey, setAskedKey] = useState('')
+  const [dirty, setDirty] = useState(false)
+  const [reviewOnly, setReviewOnly] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
   /** counts the runs, so the new names on the right fade in again each time */
   const [runNo, setRunNo] = useState(0)
 
@@ -168,14 +138,7 @@ export function TtokRename({
   const included = useMemo(() => rows.filter((row) => !row.excluded), [rows])
 
   /** each example slot with its file (the page's pick until the person chooses one) */
-  const exampleRows = useMemo(() => {
-    const picks = defaultPicks(included.map((row) => row.id))
-    return slots.map((slot, i) => {
-      const chosen = slot.rowId ? included.find((row) => row.id === slot.rowId) : undefined
-      const row = chosen ?? included.find((r) => r.id === picks[i])
-      return { slot, row }
-    })
-  }, [slots, included])
+  const exampleRows = useMemo(() => bindExamples(slots, included), [slots, included])
 
   /** the filled examples, as the AI sees them: the current name → the name the person typed */
   const examples = useMemo(() => {
@@ -193,62 +156,43 @@ export function TtokRename({
   const needExamples = Math.min(MIN_EXAMPLES, included.length)
   const missingExamples = Math.max(0, needExamples - examples.length)
   const canAsk = included.length > 0 && missingExamples === 0
-  const askKey = JSON.stringify([examples, instruction, included.map((row) => row.id)])
 
   function setSlot(index: number, patch: Partial<ExampleSlot>): void {
+    setDirty(step === 'review')
     setSlots((prev) => prev.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)))
   }
 
   /** the final names of the included rows, made safe and told apart */
-  const finals = useMemo(() => {
-    const wanted = included.map(
-      (row) => sanitizeStem(row.manual ?? row.planned ?? row.stem) + row.ext,
-    )
-    const { names, renamed } = resolveDuplicates(wanted)
-    const byId = new Map<string, { name: string; numbered: boolean }>()
-    included.forEach((row, i) => byId.set(row.id, { name: names[i], numbered: renamed[i] }))
-    return byId
-  }, [included])
-
-  const changedCount = included.filter((row) => finals.get(row.id)?.name !== row.file.name).length
+  const finals = useMemo(() => finalNames(included), [included])
+  const hasResult = step === 'review'
+  const reviewCount = [...finals.values()].filter((f) => f.review).length
+  const changedCount = included.filter((row) => {
+    const f = finals.get(row.id)
+    return f && !f.review && f.name !== row.file.name
+  }).length
+  const filtered = reviewOnly && (reviewCount > 0 || !!editing)
+  const visible = filtered
+    ? rows.filter((row) => finals.get(row.id)?.review || row.id === editing)
+    : rows
+  const canSave =
+    hasResult &&
+    !dirty &&
+    !busy &&
+    included.length > 0 &&
+    !reviewCount &&
+    finals.size === included.length
 
   /** files, folders' files and what is inside ZIPs (opened here in the browser) */
-  async function addFiles(list: FileList | File[]): Promise<void> {
-    const picked = Array.from(list)
-    const plain = picked.filter((file) => !isZipFile(file))
-    const zips = picked.filter(isZipFile)
-    if (zips.length > 0) {
-      setBusy('load')
-      try {
-        for (const zip of zips) {
-          try {
-            plain.push(...(await filesFromZip(zip)))
-          } catch (err) {
-            say(err instanceof ZipOpenError ? err.message : zip.name + '을 풀지 못했어요.', true)
-          }
-        }
-      } finally {
-        setBusy(null)
-      }
-    }
-    addRows(plain)
-  }
-
-  function addRows(list: File[]): void {
-    const incoming = list.filter((file) => !isJunkFile(file.name))
-    if (incoming.length === 0) return
-    setRows((prev) => {
-      const room = MAX_FILES - prev.length
-      if (room <= 0) {
-        say('한 번에 ' + MAX_FILES + '개까지 정리할 수 있어요.', true)
-        return prev
-      }
-      if (incoming.length > room) say('한 번에 ' + MAX_FILES + '개까지만 넣었어요.', true)
-      const added = incoming
-        .slice(0, room)
+  async function addFiles(list: FileList | Promise<File[]>): Promise<void> {
+    if (busy) return
+    setBusy('load')
+    try {
+      const picked = list instanceof Promise ? await list : Array.from(list)
+      const { files, skipped } = await collectFiles(picked, MAX_FILES - rows.length)
+      const added = files
         .sort((a, b) => collator.compare(a.name, b.name))
         .map((file): Row => {
-          const { stem, ext } = splitName(file.name.normalize('NFC'))
+          const { stem, ext } = splitName(file.name)
           return {
             id: String(nextId++),
             file,
@@ -259,9 +203,17 @@ export function TtokRename({
             excluded: false,
           }
         })
-      return [...prev, ...added]
-    })
-    setError('')
+      setRows((prev) => [...prev, ...added])
+      setReviewOnly(false)
+      setError('')
+      if (skipped) say(msg.skipped + ': ' + skipped)
+    } catch (err) {
+      const message = (err instanceof ZipOpenError ? err.message + ' ' : '') + msg.importFailed
+      setError(message)
+      say(message, true)
+    } finally {
+      setBusy(null)
+    }
   }
 
   function clearAll(): void {
@@ -271,109 +223,64 @@ export function TtokRename({
     setStep('teach')
     setSummary('')
     setError('')
-    setAskedKey('')
+    setDirty(false)
+    setReviewOnly(false)
+    setInstruction('')
   }
 
   function update(id: string, patch: Partial<Row>): void {
+    if (patch.excluded)
+      setSlots((prev) => prev.map((slot) => (slot.rowId === id ? { rowId: null, to: '' } : slot)))
     setRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)))
   }
 
-  /** the names the AI sees: the current name of each included row, before any typed change.
-   *  With examples the AI starts from the original names, the same ones the examples start from. */
-  function sentStem(row: Row): string {
-    return sendOriginals(examples.length) ? row.stem : (row.planned ?? row.stem)
-  }
-
-  function batches(): Array<Array<{ id: string; stem: string }>> {
-    const names = included.map((row) => ({ id: row.id, stem: sentStem(row) }))
-    const out: Array<Array<{ id: string; stem: string }>> = []
-    for (let i = 0; i < names.length; i += BATCH) out.push(names.slice(i, i + BATCH))
-    return out
-  }
-
-  const previewPayload = useMemo(() => {
-    if (!canAsk) return ''
-    const first = included.slice(0, BATCH).map((row) => ({
-      id: row.id,
-      stem: sendOriginals(examples.length) ? row.stem : (row.planned ?? row.stem),
-    }))
-    return JSON.stringify(aiPayload(instruction, first, newMaskTable(), examples), null, 2)
-  }, [canAsk, instruction, included, examples])
+  const work = useMemo(
+    () => (canAsk ? prepare(included, instruction, examples) : null),
+    [canAsk, instruction, included, examples],
+  )
+  const previewPayload = useMemo(() => (work ? JSON.stringify(work.payloads, null, 2) : ''), [work])
 
   async function runAi(): Promise<void> {
-    if (busy || !canAsk) return
+    if (busy || !work) return
     const controller = new AbortController()
     stopper.current = controller
     setBusy('ai')
     setError('')
-    const asked = askKey
-    const table = newMaskTable()
-    const parts = batches()
-    const results = new Map<string, string>()
-    let firstPlan: AiPlan | null = null
+    const { payloads } = work
     try {
-      // the payloads are made (and masked) up front, in order; up to PARALLEL batches are asked
-      // at once, and the answers are used in batch order below, as before
-      const payloads = parts.map((part) => aiPayload(instruction, part, table, examples))
       let done = 0
-      if (parts.length > 1) setProgress('0 / ' + parts.length + '묶음')
+      let failure = ''
       const plans = await inPool(payloads, PARALLEL, async (payload) => {
-        const plan = await askRenameAi(payload, controller.signal)
-        done++
-        if (parts.length > 1) setProgress(done + ' / ' + parts.length + '묶음')
-        return plan
+        controller.signal.throwIfAborted()
+        try {
+          return await askRenameAi(payload, controller.signal)
+        } catch (err) {
+          if (controller.signal.aborted) throw err
+          failure = err instanceof RenameAiError ? err.message : msg.incomplete
+          return null
+        } finally {
+          done++
+          if (!controller.signal.aborted && payloads.length > 1)
+            setProgress(done + ' / ' + payloads.length + '묶음')
+        }
       })
-      for (let i = 0; i < parts.length; i++) {
-        const plan = plans[i]
-        firstPlan ??= plan
-        if (plan.mode === 'plan') {
-          // one rule for every name: no need to ask about the other batches
-          const all = parts.flat()
-          all.forEach((item, index) =>
-            results.set(item.id, applyOps(item.stem, plan.operations, index)),
-          )
-          break
-        }
-        for (const item of plan.items) {
-          if (parts[i].some((p) => p.id === item.id))
-            results.set(item.id, unmaskStem(item.stem, table))
-        }
-      }
       if (controller.signal.aborted) return
-      // without a request, the files the person wrote an example for get exactly that name; with
-      // one, the request comes first (the server's prompt says so), so the AI's name stands
-      const requestFirst = instruction.trim() !== ''
-      let offExample = 0
-      for (const example of examples) {
-        const made = results.get(example.id)
-        if (made !== undefined && sanitizeStem(made) !== sanitizeStem(example.to)) offExample++
-        if (!requestFirst || made === undefined) results.set(example.id, example.to)
-      }
-      setRows((prev) =>
-        prev.map((row) =>
-          results.has(row.id) ? { ...row, planned: results.get(row.id)!, manual: null } : row,
-        ),
-      )
-      const missing = included.length - results.size
-      setSummary(
-        (firstPlan?.summary || 'AI가 새 이름을 만들었어요.') +
-          (missing > 0 ? ' (' + missing + '개는 AI가 답하지 않아 그대로 두었어요)' : '') +
-          (offExample > 0
-            ? requestFirst
-              ? ' 요청을 먼저 따라서 예시 답안과 다른 이름도 있어요.'
-              : ' 예시와 다르게 나온 것이 있었어요. 한번 훑어 봐 주세요.'
-            : ''),
-      )
-      setAskedKey(asked)
+      setRows(applyAnswers(rows, work, plans))
+      setError(failure)
+      setSummary(plans.length === 1 ? (plans[0]?.summary ?? '') : '')
+      setDirty(false)
+      setReviewOnly(false)
       setRunNo((n) => n + 1)
       setStep('review')
     } catch (err) {
       if (controller.signal.aborted) return
       setError(err instanceof RenameAiError ? err.message : 'AI가 답하지 못했어요. 다시 해 주세요.')
     } finally {
-      if (stopper.current === controller) stopper.current = null
-      setBusy(null)
-      setProgress('')
+      if (stopper.current === controller) {
+        stopper.current = null
+        setBusy(null)
+        setProgress('')
+      }
     }
   }
 
@@ -384,36 +291,38 @@ export function TtokRename({
     setProgress('')
   }
 
-  function saveItems() {
-    const items = included.map((row) => ({ file: row.file, name: finals.get(row.id)!.name }))
-    const list = included.map((row) => ({ from: row.file.name, to: finals.get(row.id)!.name }))
-    return { items, list }
-  }
-
-  async function saveZip(): Promise<void> {
-    if (busy || included.length === 0) return
-    const { items, list } = saveItems()
-    if (items.length === 1) {
-      downloadBlob(items[0].file, items[0].name)
-      return
-    }
-    const size = totalBytes(items)
-    if (size > ZIP_LIMIT_BYTES) {
-      setError(
-        '파일이 모두 ' +
-          sizeText(size) +
-          '라서 한 ZIP으로 묶기엔 커요. [빼기]로 나눠서 500MB 아래씩 받아 주세요.',
-      )
-      return
-    }
-    setBusy('save')
+  async function save(csv = false): Promise<void> {
+    if (!canSave) return
     setError('')
     try {
-      const blob = await buildZip(items, list, (percent) => setProgress(percent + '%'))
+      const items = checkedItems(included, finals)
+      if (csv) {
+        const list = items.map(({ file, name }) => ({ from: file.name, to: name }))
+        downloadBlob(
+          new Blob([mappingCsv(list)], { type: 'text/csv;charset=utf-8' }),
+          resultName() + '_목록.csv',
+        )
+        return
+      }
+      if (items.length === 1) {
+        downloadBlob(items[0].file, items[0].name)
+        return
+      }
+      const size = totalBytes(items)
+      if (size > ZIP_LIMIT_BYTES) {
+        setError(
+          '파일이 모두 ' +
+            sizeText(size) +
+            '라서 한 ZIP으로 묶기엔 커요. [빼기]로 나눠서 500MB 아래씩 받아 주세요.',
+        )
+        return
+      }
+      setBusy('save')
+      const blob = await buildZip(items, (percent) => setProgress(percent + '%'))
       downloadBlob(blob, resultName() + '.zip')
       say(items.length + '개를 ZIP으로 받았어요.')
     } catch {
-      setError('ZIP을 만들지 못했어요. 파일 수를 줄여 다시 해 주세요.')
+      setError(msg.saveFailed)
     } finally {
       setBusy(null)
       setProgress('')
@@ -434,17 +343,14 @@ export function TtokRename({
       setDropOver(false)
       if (busy) return
       // the folder entries have to be taken while the drop event lasts (filesFromDrop does)
-      filesFromDrop(e.dataTransfer, MAX_FILES * 2)
-        .then((files) => addFiles(files))
-        .catch(() => say('끌어다 놓은 것을 읽지 못했어요. [파일 고르기]로 넣어 주세요.', true))
+      void addFiles(filesFromDrop(e.dataTransfer, MAX_FILES * 2))
     },
   }
 
   const exampleIds = new Set(examples.map((e) => e.id))
   const exampleTo = new Map(examples.map((e) => [e.id, e.to]))
   const shownSlots = exampleRows.map((entry, i) => ({ ...entry, i })).filter(({ row }) => row)
-  const hasResult = step === 'review'
-  const dirty = hasResult && askedKey !== askKey
+
   const pickers = (
     <>
       <input
@@ -539,25 +445,38 @@ export function TtokRename({
           <PrivacyNote />
         </main>
       ) : (
-        <div className="tr-board">
+        <div className={'tr-board' + (hasResult ? ' is-review' : '')}>
           {/* 전: the names as they came in */}
           <section className="tr-col is-before" data-testid="rename-files">
             <div className="tr-col-head">
               <span className="tr-tag">전</span>
               <strong>지금 이름</strong>
               <span className="tr-count">
-                {included.length}개
-                {included.length !== rows.length
-                  ? ' · ' + (rows.length - included.length) + '개 뺌'
-                  : ''}
+                {msg.original} {rows.length} · {msg.excluded} {rows.length - included.length}
               </span>
             </div>
+            {hasResult && (
+              <div className="tr-checks">
+                <span>
+                  {msg.target} {included.length} → {msg.result} {included.length - reviewCount}
+                </span>
+                <button
+                  type="button"
+                  className="tr-text-btn tr-filter"
+                  aria-pressed={filtered}
+                  disabled={!reviewCount && !filtered}
+                  onClick={() => setReviewOnly(!filtered)}
+                >
+                  {filtered ? msg.all : msg.filter}
+                </button>
+              </div>
+            )}
             <ul
               className="tr-rows"
               ref={beforeList}
               onScroll={() => syncScroll(beforeList.current, afterList.current)}
             >
-              {rows.map((row, i) => (
+              {visible.map((row, i) => (
                 <li
                   key={row.id}
                   {...rowHover(row.id)}
@@ -567,7 +486,7 @@ export function TtokRename({
                     (hover === row.id ? ' is-hover' : '')
                   }
                 >
-                  <span className="tr-no">{i + 1}</span>
+                  <span className="tr-no">{filtered ? rows.indexOf(row) + 1 : i + 1}</span>
                   <span className="tr-name" title={row.file.name}>
                     {row.file.name}
                   </span>
@@ -646,7 +565,10 @@ export function TtokRename({
                   }
                   aria-label="AI에게 요청"
                   disabled={busy !== null}
-                  onChange={(e) => setInstruction(e.target.value)}
+                  onChange={(e) => {
+                    setInstruction(e.target.value)
+                    setDirty(hasResult)
+                  }}
                 />
                 <span className="tr-hint">
                   비워 두면 AI가 예시 답안과 파일 이름을 보고 알맞은 규칙을 정해요.
@@ -679,10 +601,16 @@ export function TtokRename({
                             aria-label={'답안 ' + (i + 1) + '의 원래 파일'}
                             value={row?.id ?? ''}
                             disabled={busy !== null}
-                            onChange={(e) => setSlot(i, { rowId: e.target.value })}
+                            onChange={(e) => setSlot(i, { rowId: e.target.value, to: '' })}
                           >
                             {included.map((r) => (
-                              <option key={r.id} value={r.id}>
+                              <option
+                                key={r.id}
+                                value={r.id}
+                                disabled={exampleRows.some(
+                                  (other, j) => j !== i && other.row?.id === r.id,
+                                )}
+                              >
                                 {r.file.name}
                               </option>
                             ))}
@@ -692,6 +620,7 @@ export function TtokRename({
                           <span className="tr-answer-cap">바꿀 이름</span>
                           <input
                             value={slot.to}
+                            maxLength={200}
                             aria-label={'답안 ' + (i + 1) + '의 바꿀 이름'}
                             placeholder={
                               i === 0 ? '예: 가나초_홍길동_연수이수증' : '이렇게 바꿀래요'
@@ -725,14 +654,16 @@ export function TtokRename({
 
               {previewPayload && (
                 <details className="tr-payload">
-                  <summary>AI에 실제로 보내는 내용 보기 (문서 이름만)</summary>
+                  <summary>AI에 실제로 보내는 내용 보기</summary>
                   <pre>{previewPayload}</pre>
                 </details>
               )}
             </div>
 
             <div className="tr-ask-foot">
-              {error ? (
+              {dirty && !busy ? (
+                <p className="tr-msg is-blue">{msg.stale}</p>
+              ) : error ? (
                 <p className="tr-msg is-error" role="alert">
                   {error}
                 </p>
@@ -740,8 +671,8 @@ export function TtokRename({
                 <p className="tr-msg is-need" data-testid="rename-need-examples">
                   예시 답안을 {missingExamples}개 더 적어 주세요
                 </p>
-              ) : dirty && busy === null ? (
-                <p className="tr-msg is-blue">요청이 바뀌었어요. 다시 바꾸면 오른쪽이 바뀌어요.</p>
+              ) : hasResult && reviewCount > 0 && !busy ? (
+                <p className="tr-msg is-need">{msg.incomplete}</p>
               ) : hasResult && busy === null ? (
                 <div className="tr-result" data-testid="rename-summary">
                   <span>AI가 정한 규칙</span>
@@ -764,8 +695,7 @@ export function TtokRename({
                 </button>
               )}
               <p className="tr-caption" data-testid="rename-privacy">
-                <strong>파일 {included.length}개 · 문서 이름만 보내요.</strong> 파일은 열지도,
-                서버로 보내지도 않아요.
+                <strong>파일 {included.length}개</strong> · {msg.privacy}
               </p>
             </div>
           </section>
@@ -786,12 +716,26 @@ export function TtokRename({
                 {hasResult ? changedCount + '개 바뀜' : 'AI가 바꾸면 채워져요'}
               </span>
             </div>
+            {hasResult && (
+              <div className="tr-checks" role="status">
+                <strong className={reviewCount ? 'tr-warning' : ''}>
+                  {msg.review} {reviewCount}
+                </strong>
+                <span>
+                  {msg.adjusted}{' '}
+                  {
+                    [...finals.values()].filter((f) => !f.review && (f.numbered || f.adjusted))
+                      .length
+                  }
+                </span>
+              </div>
+            )}
             <ul
               className="tr-rows"
               ref={afterList}
               onScroll={() => syncScroll(afterList.current, beforeList.current)}
             >
-              {rows.map((row) => {
+              {visible.map((row) => {
                 const final = finals.get(row.id)
                 const shown = row.manual ?? row.planned
                 const typed = exampleTo.get(row.id)
@@ -801,7 +745,7 @@ export function TtokRename({
                       <span className="tr-name">빼 둔 파일이에요</span>
                     </li>
                   )
-                if (shown === null) {
+                if (!hasResult || !final) {
                   return (
                     <li
                       key={row.id}
@@ -830,29 +774,71 @@ export function TtokRename({
                       (hover === row.id ? ' is-hover' : '')
                     }
                   >
-                    <input
-                      value={shown}
-                      aria-label={row.file.name + '의 바뀔 이름'}
-                      title={final?.name}
-                      disabled={busy !== null}
-                      onChange={(e) => update(row.id, { manual: e.target.value })}
-                    />
-                    <span className="tr-ext">{row.ext}</span>
-                    {final && final.name !== sanitizeStem(shown) + row.ext && (
-                      <span className="tr-badge is-warn" title={'저장 이름: ' + final.name}>
-                        번호 붙음
-                      </span>
-                    )}
+                    <div className="tr-edit">
+                      <input
+                        value={shown ?? ''}
+                        placeholder={msg.review}
+                        onFocus={() => setEditing(row.id)}
+                        onBlur={() => {
+                          setEditing(null)
+                          if (!reviewCount) setReviewOnly(false)
+                        }}
+                        aria-invalid={final.review}
+                        aria-label={row.file.name + '의 바뀔 이름'}
+                        title={final.review ? msg.invalid : final.name}
+                        disabled={busy !== null}
+                        onChange={(e) => update(row.id, { manual: e.target.value })}
+                      />
+                      <span className="tr-ext">{row.ext}</span>
+                    </div>
+                    <div className="tr-actual">
+                      {final.review ? (
+                        <>
+                          <span className="tr-warning">{msg.review}</span>
+                          <button
+                            type="button"
+                            className="tr-text-btn tr-keep"
+                            disabled={!!busy}
+                            onClick={() => update(row.id, { manual: row.stem })}
+                          >
+                            {msg.keep}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {row.manual !== null && <span className="tr-badge">{msg.manual}</span>}
+                          {final.adjusted && (
+                            <span className="tr-badge is-warn">{msg.adjusted}</span>
+                          )}
+                          {final.numbered && (
+                            <span className="tr-badge is-warn">{msg.numbered}</span>
+                          )}
+                          <span className="tr-name" title={final.name}>
+                            {msg.savedAs}: {final.name}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </li>
                 )
               })}
             </ul>
             <div className="tr-col-foot">
+              {hasResult && (
+                <button
+                  type="button"
+                  className="tr-text-btn tr-csv"
+                  disabled={!canSave}
+                  onClick={() => void save(true)}
+                >
+                  {msg.csv}
+                </button>
+              )}
               <button
                 type="button"
                 className="tr-btn is-small"
-                disabled={!hasResult || busy !== null || included.length === 0}
-                onClick={() => void saveZip()}
+                disabled={!canSave}
+                onClick={() => void save()}
               >
                 {busy === 'save' ? (
                   <>

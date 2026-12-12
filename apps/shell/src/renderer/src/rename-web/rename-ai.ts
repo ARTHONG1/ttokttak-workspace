@@ -38,7 +38,7 @@ export function aiPayload(
   return {
     version: 1,
     ...(format.trim() ? { format: format.trim().slice(0, 200) } : {}),
-    instruction: instruction.trim(),
+    instruction: maskStem(instruction.trim(), table),
     ...(shown.length ? { examples: shown } : {}),
     names: stems.map(({ id, stem }) => ({ id, stem: maskStem(stem, table).slice(0, 200) })),
   }

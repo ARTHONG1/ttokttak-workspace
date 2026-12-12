@@ -842,6 +842,72 @@ body {
   font-size: 15px;
 }
 
+.tr-checks {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  padding: 0 16px;
+  font-size: 13px;
+  color: var(--tr-ink-2);
+  border-bottom: 1px solid var(--tr-line);
+}
+.tr-warning {
+  color: var(--tr-warn);
+  font-weight: 700;
+}
+.tr-board.is-review .tr-row {
+  height: 70px;
+}
+.tr-board.is-review .tr-col-foot {
+  min-height: 76px;
+}
+.tr-row.is-filled {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+}
+.tr-edit,
+.tr-actual {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.tr-actual {
+  height: 24px;
+  font-size: 12px;
+  color: var(--tr-ink-2);
+}
+.tr-actual .tr-name {
+  overflow-x: auto;
+  text-overflow: clip;
+  scrollbar-width: thin;
+}
+.tr-actual .tr-text-btn,
+.tr-checks .tr-text-btn,
+.tr-col-foot .tr-csv {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tr-col-foot .tr-btn {
+  min-width: 0;
+  flex: 1;
+  padding: 0 4px;
+}
+.tr-col-foot .tr-csv:disabled,
+.tr-checks .tr-filter:disabled {
+  color: var(--tr-ink-4);
+  cursor: default;
+}
+@media (hover: none) {
+  .tr-row-x {
+    opacity: 1;
+  }
+}
+
 @media (max-width: 1100px) {
   .tr-board {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

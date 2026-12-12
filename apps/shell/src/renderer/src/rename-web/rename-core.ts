@@ -12,12 +12,12 @@ export interface SplitName {
   ext: string
 }
 
-/** the extension is the part after the last dot, when it looks like one (no spaces, ≤ 10 chars) */
+/** the extension is the part after the last dot, when it looks like one (no spaces) */
 export function splitName(name: string): SplitName {
   const dot = name.lastIndexOf('.')
   if (dot <= 0 || dot === name.length - 1) return { stem: name, ext: '' }
   const ext = name.slice(dot)
-  if (ext.length > 11 || /\s/.test(ext)) return { stem: name, ext: '' }
+  if (/\s/.test(ext)) return { stem: name, ext: '' }
   return { stem: name.slice(0, dot), ext }
 }
 
@@ -44,7 +44,7 @@ const MASKS: Array<{ label: string; pattern: RegExp }> = [
   // "_" separates the parts of a file name, so it does not start an address here
   { label: '이메일', pattern: /[A-Za-z0-9.%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g },
   { label: '주민', pattern: /(?<!\d)\d{6}\s?-\s?[1-8]\d{6}(?!\d)/g },
-  { label: '전화', pattern: /(?<!\d)0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)/g },
+  { label: '전화', pattern: /(?<!\d)0\d{1,2}[-._\s]?\d{3,4}[-._\s]?\d{4}(?!\d)/g },
   // student numbers, account numbers and the like: 9 digits or more (dates such as 20261211 stay)
   { label: '번호', pattern: /(?<!\d)\d{9,}(?!\d)/g },
 ]
@@ -176,8 +176,9 @@ export function parseAiAnswer(text: string): AiPlan | null {
     for (const item of o.items) {
       if (!item || typeof item !== 'object') continue
       const { id, stem } = item as Record<string, unknown>
-      if (typeof id === 'string' && typeof stem === 'string' && stem.length <= 300)
-        items.push({ id, stem })
+      if (typeof id !== 'string') continue
+      if (typeof stem !== 'string' || stem.length > 300) return null
+      items.push({ id, stem })
     }
     return items.length ? { mode: 'mapping', summary, items } : null
   }
@@ -224,12 +225,45 @@ export function applyOp(stem: string, op: RenameOp, index: number): string {
 }
 
 export function applyOps(stem: string, ops: RenameOp[], index: number): string {
-  return ops.reduce((acc, op) => applyOp(acc, op, index), stem)
+  for (const op of ops) {
+    stem = applyOp(stem, op, index)
+    if (stem.length > 1024) return ''
+  }
+  return stem
 }
 
 // ---------------------------------------------------------------- safe names
 
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+const RESERVED = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?=\s*(?:\.|$))/i
+const encoder = new TextEncoder()
+
+export function nameKey(name: string): string {
+  return name.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC')
+}
+
+function fit(stem: string, tail: string): string {
+  let budget = 255 - encoder.encode(tail).length
+  if (encoder.encode(stem).length <= budget && stem.length <= MAX_STEM) return stem
+  let result = ''
+  for (const char of stem) {
+    budget -= encoder.encode(char).length
+    if (budget < 0 || result.length + char.length > MAX_STEM) break
+    result += char
+  }
+  return result.replace(/[.\s]+$/, '')
+}
+
+export function safeName(name: string): boolean {
+  return (
+    !!name &&
+    // eslint-disable-next-line no-control-regex -- prevent unsafe paths and misleading extensions
+    !/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]|[.\s]$|[\ud800-\udfff]/u.test(
+      name,
+    ) &&
+    !RESERVED.test(name) &&
+    encoder.encode(name).length <= 255
+  )
+}
 const MAX_STEM = 180
 
 /** a name every Windows, macOS and ZIP tool accepts; the extension is added after this */
@@ -243,10 +277,8 @@ export function sanitizeStem(stem: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/[.\s]+$/, '')
-  if (out.length > MAX_STEM) out = out.slice(0, MAX_STEM).trim()
-  if (!out) out = '이름없음'
-  if (RESERVED.test(out)) out += '_'
-  return out
+  out = fit(out, '') || '이름없음'
+  return fit(out.replace(RESERVED, '$1_'), '')
 }
 
 /** full names with the same name (case-insensitive) numbered " (2)", " (3)" … in list order */
@@ -254,15 +286,24 @@ export function resolveDuplicates(names: string[]): { names: string[]; renamed: 
   const taken = new Set<string>()
   const out: string[] = []
   const renamed: boolean[] = []
-  // names no one has to give up go first, so the first of each keeps its name
+  const next = new Map<string, number>()
+  const reserved = new Set(names.map(nameKey))
   for (const name of names) {
     const { stem, ext } = splitName(name)
-    let candidate = name
-    let n = 2
-    while (taken.has(candidate.toLowerCase())) candidate = stem + ' (' + n++ + ')' + ext
-    taken.add(candidate.toLowerCase())
+    let candidate = fit(stem, ext) + ext
+    const key = nameKey(candidate)
+    const duplicate = taken.has(key)
+    if (duplicate) {
+      let n = next.get(key) ?? 2
+      do {
+        const suffix = ' (' + n++ + ')' + ext
+        candidate = fit(stem, suffix) + suffix
+      } while (taken.has(nameKey(candidate)) || reserved.has(nameKey(candidate)))
+      next.set(key, n)
+    }
+    taken.add(nameKey(candidate))
     out.push(candidate)
-    renamed.push(candidate !== name)
+    renamed.push(duplicate)
   }
   return { names: out, renamed }
 }
