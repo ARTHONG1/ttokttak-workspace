@@ -7,6 +7,7 @@ import type {
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { WebMakerBanner } from '../WebMakerBanner'
 import { Back, ToastView, useToast } from '../special-common'
 import { useFileDrop } from '../use-file-drop'
 import { cleanSignature } from './sign-image'
@@ -756,6 +757,7 @@ export function TtokSign({
       data-testid="ts-root"
       {...dropHandlers}
     >
+      <WebMakerBanner />
       <div className="sf-page-bar">
         <Back onClick={onBack} label={backLabel} />
       </div>

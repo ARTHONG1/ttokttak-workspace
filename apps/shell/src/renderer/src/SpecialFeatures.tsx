@@ -3,6 +3,7 @@ import type { ReactElement } from 'react'
 import { PUMUI_FILE_EXTENSION } from '@genoffice/ttokttak-extension/package'
 import type { CartFileKind } from '../../shared/home-api'
 import { clearWebAddressFeature, isWebEdition, webAddressFeature } from './edition'
+import { WebMakerBanner } from './WebMakerBanner'
 import { ExtensionSendGuide } from './extension-send-guide'
 import { PARSE_SYSTEM, PUMUI_EXTRACT_SYSTEM } from './proposal-prompts'
 import { PUMUI, pumuiPackageFromWork, sendPumui, workProblem } from './pumui-send'
@@ -998,6 +999,7 @@ export function ProposalGenerator({
 
   return (
     <div className="sf-page">
+      <WebMakerBanner />
       <div className="sf-page-bar">
         <Back onClick={onBack} label={backLabel} />
         {showAiPicker && <SpecialAiPicker />}

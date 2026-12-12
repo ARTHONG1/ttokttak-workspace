@@ -1,0 +1,59 @@
+.web-maker {
+  --maker-start: #5b3df5;
+  --maker-end: #0f7fff;
+  --maker-ink: #4b2fd6;
+  --maker-glass: rgb(255 255 255 / 20%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding: 6px clamp(8px, 2vw, 16px);
+  border-radius: 14px;
+  background: linear-gradient(110deg, var(--maker-start), var(--maker-end));
+  color: var(--sf-paper);
+  font-size: clamp(13px, 3.5vw, 16px);
+  font-weight: 750;
+}
+.web-maker a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  min-height: 40px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+.web-maker-mark {
+  display: grid;
+  place-items: center;
+  width: 2em;
+  height: 2em;
+  background: var(--maker-glass);
+  border-radius: 10px;
+}
+.web-maker .web-maker-ace {
+  padding: 0 0.8em;
+  background: var(--sf-paper);
+  color: var(--maker-ink);
+  font-size: 0.95em;
+}
+.web-maker a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.web-maker a:focus-visible {
+  outline: 2px solid var(--sf-paper);
+  outline-offset: 2px;
+}
+@media (max-width: 380px) {
+  .web-maker-mark {
+    display: none;
+  }
+}
+@media print {
+  .web-maker {
+    display: none;
+  }
+}
