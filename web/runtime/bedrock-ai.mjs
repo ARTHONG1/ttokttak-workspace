@@ -3,6 +3,12 @@ import { createHoonifyPool } from './hoonify-pool.mjs'
 
 const HOONIFY_URL = 'https://api.hoonify.ai/v1/chat/completions'
 const GEMMA = 'google/gemma-4-31B-it'
+const HOONIFY_SAMPLING = {
+  temperature: 0.9,
+  top_p: 0.95,
+  presence_penalty: 0.6,
+  frequency_penalty: 0.4,
+}
 const DEFAULT_BASE = 'https://bedrock-mantle.ap-southeast-2.api.aws/v1'
 const MODELS = [
   'openai.gpt-oss-120b',
@@ -54,6 +60,7 @@ export function createWorkAi(env = process.env, deps = {}) {
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model,
+          ...(model === GEMMA ? HOONIFY_SAMPLING : {}),
           ...(model === MODELS[0] ? { reasoning_effort: 'low' } : {}),
           messages: [
             { role: 'system', content: request.system },

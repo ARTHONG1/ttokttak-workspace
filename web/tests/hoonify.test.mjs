@@ -80,6 +80,28 @@ test('20 separate requests fill five accounts evenly; overflow goes to AWS witho
   assert.doesNotMatch(JSON.stringify(successes), /private|synthetic|Bearer/)
 })
 
+test('all five Hoonify keys use Gemma sampling without changing Bedrock or Vertex', async () => {
+  const sampling = {
+    temperature: 0.9,
+    top_p: 0.95,
+    presence_penalty: 0.6,
+    frequency_penalty: 0.4,
+  }
+  for (const route of ['record', 'pumui', 'rename', 'quiz']) {
+    const { ask, calls, backups } = setup(() => fail(503), { HOONIFY_ROUTES: route })
+    assert.equal(await ask(route), 'backup')
+    assert.equal(calls.length, 9)
+    for (const { url, body } of calls.slice(0, 5)) {
+      assert.equal(url, endpoint)
+      assert.equal(body.model, gemma)
+      for (const [key, value] of Object.entries(sampling)) assert.equal(body[key], value)
+    }
+    for (const request of [...calls.slice(5).map((call) => call.body), ...backups]) {
+      for (const key of Object.keys(sampling)) assert.equal(Object.hasOwn(request, key), false)
+    }
+  }
+})
+
 test('no explicit route, missing or duplicate accounts, or invalid gateway count: original chain only', async () => {
   for (const config of [
     { HOONIFY_ROUTES: '' },
