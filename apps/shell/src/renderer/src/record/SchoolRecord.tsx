@@ -1,7 +1,6 @@
 import { DirectTransferControls, useDirectTransferProgress } from '../direct-transfer-controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { WebMakerBanner } from '../WebMakerBanner'
 import { isWebEdition } from '../edition'
 import { ExtensionSendGuide } from '../extension-send-guide'
 import { FeatureVideoButton, RECORD_VIDEO } from '../sign/sign-video'
@@ -1041,7 +1040,6 @@ export function SchoolRecord({
 
   return (
     <div className="sf-page sr-page">
-      <WebMakerBanner />
       <div className="sf-page-bar">
         <Back onClick={onBack} label={backLabel} />
         {showAiPicker && <SpecialAiPicker />}

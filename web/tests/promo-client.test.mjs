@@ -63,6 +63,14 @@ async function visit(t, path, item, options = {}) {
   return { window, requests, find: (selector) => window.document.querySelector(selector) }
 }
 
+test('both record entry points skip popup requests and dialogs', async (t) => {
+  for (const path of ['/saenggibu', '/saenggibu/?utm_source=test', '/app?open=record']) {
+    const { requests, find } = await visit(t, path, poster)
+    assert.deepEqual(requests, [], path)
+    assert.equal(find('dialog'), null, path)
+  }
+})
+
 test('prefers a poster over a notice and shows it on the next visit after closing', async (t) => {
   const { window, find } = await visit(t, '/', { ...poster, buttonUrl: 'https://example.net' })
   const promo = find('.pp-promo')
@@ -78,7 +86,7 @@ test('prefers a poster over a notice and shows it on the next visit after closin
   assert.equal(find('dialog'), null)
   assert.equal(window.sessionStorage.length, 0)
   assert.equal(window.localStorage.length, 0)
-  for (const path of ['/', '/saenggibu']) {
+  for (const path of ['/', '/ttokpumui']) {
     const next = await visit(t, path, poster, { legacySeen: true })
     assert.ok(next.find('.pp-promo'), path)
   }
@@ -93,20 +101,20 @@ test('hides only the selected promo across apps for the current Seoul day', asyn
   assert.equal(find('dialog'), null)
   const hidden = window.localStorage.getItem(`pp-hide:${id}`)
   assert.equal(hidden, '2026-12-31')
-  for (const path of ['/', '/saenggibu', '/app?open=quiz']) {
+  for (const path of ['/', '/ttokpumui', '/app?open=quiz']) {
     const next = await visit(t, path, poster, { hidden, now })
     assert.equal(next.find('.pp-title').textContent, notice.title)
   }
   const newer = await visit(t, '/app', { ...video, id: 'promo-' + 'b'.repeat(64) }, { hidden })
   assert.ok(newer.find('.pp-promo'))
-  const expired = await visit(t, '/saenggibu', poster, { hidden, now: now + 1 })
+  const expired = await visit(t, '/ttokpumui', poster, { hidden, now: now + 1 })
   assert.ok(expired.find('.pp-promo'))
 })
 
 test('week dismissal expires exactly seven days later and never hides a new post', async (t) => {
   const now = Date.parse('2026-12-31T14:59:59Z')
   const until = Date.parse('2027-01-07T14:59:59Z')
-  const { window, find } = await visit(t, '/saenggibu', poster, { now })
+  const { window, find } = await visit(t, '/ttoksign', poster, { now })
   const button = find('.pp-period:last-child')
   assert.equal(button.textContent, '일주일 동안 보지 않기')
   button.click()

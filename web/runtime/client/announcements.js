@@ -357,14 +357,9 @@ function waitForOpening() {
   })
 }
 
-function promoPage(params) {
+function promoPage(path, params) {
   if (params.has('new') || params.has('openPendingFile')) return false
-  const path = window.location.pathname.replace(/\/$/, '')
-  if (
-    !['', '/index.html', '/app', '/saenggibu', '/ttokpumui', '/ttoksign', '/ttokrename'].includes(
-      path,
-    )
-  )
+  if (!['', '/index.html', '/app', '/ttokpumui', '/ttoksign', '/ttokrename'].includes(path))
     return false
   return (
     !params.has('open') ||
@@ -425,9 +420,11 @@ async function init() {
   if (window.self !== window.top) return
   const params = new URLSearchParams(window.location.search)
   if (params.get('nopopup') === '1' || params.get('embed') === '1') return
+  const path = window.location.pathname.replace(/\/$/, '')
+  if (path === '/saenggibu' || (path === '/app' && params.get('open') === 'record')) return
   const placement = document.documentElement.dataset.popupPlacement
   if (!['home', 'app'].includes(placement)) return
-  const allowPromo = placement === 'app' && promoPage(params)
+  const allowPromo = placement === 'app' && promoPage(path, params)
   const preview = allowPromo && params.get('promoPreview') === '1'
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 8000)

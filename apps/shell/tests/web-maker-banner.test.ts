@@ -25,6 +25,16 @@ for (const Page of [SchoolRecord, TtokSign, ProposalGenerator]) {
     return host
   }
 
+  if (Page === SchoolRecord) {
+    it('keeps the school record toolbar first without a maker banner', () => {
+      document.documentElement.dataset.edition = 'web'
+      const host = render()
+      expect(host.querySelector('.web-maker')).toBeNull()
+      expect(host.querySelector('.sr-page > .sf-page-bar:first-child')).not.toBeNull()
+    })
+    continue
+  }
+
   it(`${Page.name}: 웹에서만 화면 맨 위에 두 링크를 한 번 표시한다`, () => {
     expect(render().querySelector('.web-maker')).toBeNull()
     document.documentElement.dataset.edition = 'web'
