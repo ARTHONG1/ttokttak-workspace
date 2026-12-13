@@ -76,9 +76,39 @@ function inDates(item) {
   return !(typeof item.endsAt === 'string' && item.endsAt && now > item.endsAt)
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+const hideLabels = {
+  ko: ['오늘 하루 보지 않기', '일주일 동안 보지 않기'],
+  en: ['Hide for today', 'Hide for a week'],
+  zh: ['今天不再显示', '一周内不再显示'],
+  'zh-TW': ['今天不再顯示', '一週內不再顯示'],
+  ja: ['今日は表示しない', '1週間表示しない'],
+  fr: ['Masquer pour aujourd’hui', 'Masquer pendant 7 jours'],
+  de: ['Heute ausblenden', 'Eine Woche ausblenden'],
+  es: ['Ocultar por hoy', 'Ocultar una semana'],
+  th: ['ซ่อนวันนี้', 'ซ่อน 7 วัน'],
+  id: ['Sembunyikan hari ini', 'Sembunyikan 7 hari'],
+  ru: ['Скрыть на сегодня', 'Скрыть на неделю'],
+  ar: ['إخفاء لبقية اليوم', 'إخفاء لمدة أسبوع'],
+  pt: ['Ocultar hoje', 'Ocultar por 7 dias'],
+  it: ['Nascondi per oggi', 'Nascondi per 7 giorni'],
+  pl: ['Ukryj na dziś', 'Ukryj na tydzień'],
+  cs: ['Skrýt pro dnešek', 'Skrýt na týden'],
+  nl: ['Vandaag verbergen', 'Een week verbergen'],
+  ms: ['Sembunyikan hari ini', 'Sembunyikan seminggu'],
+  he: ['הסתרה להיום', 'הסתרה לשבוע'],
+  hi: ['आज के लिए छिपाएँ', 'एक हफ़्ते के लिए छिपाएँ'],
+  vi: ['Ẩn hôm nay', 'Ẩn trong một tuần'],
+}
+
 function dismissed(id, promo = false) {
   try {
-    return localStorage.getItem(`pp-hide:${id}`) === today(promo)
+    const saved = localStorage.getItem(`pp-hide:${id}`)
+    if (promo && saved?.startsWith('until:')) {
+      const until = Number(saved.slice(6))
+      return Number.isSafeInteger(until) && Date.now() < until
+    }
+    return saved === today(promo)
   } catch {
     return false
   }
@@ -216,7 +246,10 @@ export function showPopup(item, { preview = false, onClose, promo = false } = {}
   const titleId = `pp-title-${++dialogNumber}`
   dialog.setAttribute('aria-labelledby', titleId)
   const header = element('header', 'pp-header')
-  header.append(element('span', 'pp-eyebrow', preview ? '미리보기' : '새로운 소식'))
+  const previewNote = '방문자의 숨김 설정에는 영향이 없습니다.'
+  const heading =
+    preview && promo ? `미리보기 · ${previewNote}` : preview ? '미리보기' : '새로운 소식'
+  header.append(element('span', 'pp-eyebrow', heading))
   const close = element('button', 'pp-icon-close', '×')
   close.type = 'button'
   close.setAttribute('aria-label', '팝업 닫기')
@@ -238,14 +271,39 @@ export function showPopup(item, { preview = false, onClose, promo = false } = {}
   if (linkUrl && (!promo || linkUrl.startsWith('https://')))
     content.append(externalLink('pp-link', item.linkLabel || '자세히 보기', linkUrl))
   const footer = element('footer', 'pp-footer')
-  const hide = element('input')
-  hide.type = 'checkbox'
-  if (!preview) {
+  let hide
+  function saveDismissal(value) {
+    if (preview || !item.id) return
+    try {
+      localStorage.setItem(`pp-hide:${item.id}`, value)
+    } catch {
+      // Storage may be unavailable in private or restricted browsing.
+    }
+  }
+  if (promo) {
+    const lang = document.documentElement.lang
+    const key = lang === 'zh-TW' ? lang : lang.split('-')[0]
+    const labels = Object.hasOwn(hideLabels, key) ? hideLabels[key] : hideLabels.ko
+    const choices = element('div', 'pp-periods')
+    const addChoice = (label, value) => {
+      const button = element('button', 'pp-period', label)
+      button.type = 'button'
+      button.addEventListener('click', () => {
+        saveDismissal(value())
+        dialog.close()
+      })
+      choices.append(button)
+    }
+    addChoice(labels[0], () => today(true))
+    addChoice(labels[1], () => `until:${Date.now() + WEEK_MS}`)
+    footer.append(choices)
+  } else if (!preview) {
+    hide = element('input')
+    hide.type = 'checkbox'
     const label = element('label', 'pp-hide')
     label.append(hide, document.createTextNode('오늘 하루 보지 않기'))
     footer.append(label)
-  } else
-    footer.append(element('span', 'pp-preview-note', '방문자의 숨김 설정에는 영향이 없습니다.'))
+  } else footer.append(element('span', 'pp-preview-note', previewNote))
   const done = element('button', 'pp-close', '닫기')
   done.type = 'button'
   done.addEventListener('click', () => dialog.close())
@@ -258,13 +316,7 @@ export function showPopup(item, { preview = false, onClose, promo = false } = {}
   dialog.addEventListener(
     'close',
     () => {
-      if (!preview && hide.checked && item.id) {
-        try {
-          localStorage.setItem(`pp-hide:${item.id}`, today(promo))
-        } catch {
-          // Storage may be unavailable in private or restricted browsing.
-        }
-      }
+      if (hide?.checked) saveDismissal(today())
       dialog.querySelectorAll('video').forEach((video) => video.pause())
       dialog.remove()
       if (previousFocus?.isConnected && typeof previousFocus.focus === 'function')

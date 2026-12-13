@@ -217,6 +217,36 @@
 .pp-promo .pp-footer {
   bottom: 0;
   gap: 4px;
+  flex-wrap: nowrap;
+}
+.pp-periods {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: stretch;
+}
+.pp-period {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px;
+  border: none;
+  border-radius: 8px;
+  background: var(--pp-clear);
+  color: var(--pp-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: keep-all;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pp-period:hover,
+.pp-period:focus-visible {
+  background: var(--pp-surface);
+  color: var(--pp-accent-hover);
 }
 .pp-promo .pp-content {
   display: flex;

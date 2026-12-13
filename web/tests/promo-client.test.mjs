@@ -44,6 +44,16 @@ async function visit(t, path, item, options = {}) {
     if (options.broken) throw new Error('decode failed')
     Object.defineProperties(this, { naturalWidth: { value: 1000 }, naturalHeight: { value: 4000 } })
   }
+  if (options.now) {
+    window.Date = class extends window.Date {
+      constructor(...args) {
+        super(...(args.length ? args : [options.now]))
+      }
+      static now() {
+        return options.now
+      }
+    }
+  }
   if (options.legacySeen) window.sessionStorage.setItem(`pp-seen:${id}`, '1')
   if (options.hidden) window.localStorage.setItem(`pp-hide:${id}`, options.hidden)
   if (options.dialog)
@@ -75,20 +85,50 @@ test('prefers a poster over a notice and shows it on the next visit after closin
 })
 
 test('hides only the selected promo across apps for the current Seoul day', async (t) => {
-  const { window, find } = await visit(t, '/', poster)
-  find('.pp-hide input').click()
-  find('.pp-promo').dispatchEvent(new window.Event('cancel'))
+  const now = Date.parse('2026-12-31T14:59:59.999Z')
+  const { window, find } = await visit(t, '/', poster, { now })
+  const button = find('.pp-period:first-child')
+  assert.equal(button.textContent, '오늘 하루 보지 않기')
+  button.click()
   assert.equal(find('dialog'), null)
   const hidden = window.localStorage.getItem(`pp-hide:${id}`)
-  assert.equal(hidden, new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }))
+  assert.equal(hidden, '2026-12-31')
   for (const path of ['/', '/saenggibu', '/app?open=quiz']) {
-    const next = await visit(t, path, poster, { hidden })
+    const next = await visit(t, path, poster, { hidden, now })
     assert.equal(next.find('.pp-title').textContent, notice.title)
   }
   const newer = await visit(t, '/app', { ...video, id: 'promo-' + 'b'.repeat(64) }, { hidden })
   assert.ok(newer.find('.pp-promo'))
-  const expired = await visit(t, '/saenggibu', poster, { hidden: '2000-01-01' })
+  const expired = await visit(t, '/saenggibu', poster, { hidden, now: now + 1 })
   assert.ok(expired.find('.pp-promo'))
+})
+
+test('week dismissal expires exactly seven days later and never hides a new post', async (t) => {
+  const now = Date.parse('2026-12-31T14:59:59Z')
+  const until = Date.parse('2027-01-07T14:59:59Z')
+  const { window, find } = await visit(t, '/saenggibu', poster, { now })
+  const button = find('.pp-period:last-child')
+  assert.equal(button.textContent, '일주일 동안 보지 않기')
+  button.click()
+  assert.equal(find('dialog'), null)
+  const hidden = window.localStorage.getItem(`pp-hide:${id}`)
+  assert.equal(hidden, `until:${until}`)
+  const before = { hidden, now: until - 1 }
+  assert.equal((await visit(t, '/', poster, before)).find('.pp-promo'), null)
+  const newer = await visit(t, '/app', { ...video, id: 'promo-' + 'b'.repeat(64) }, before)
+  assert.ok(newer.find('.pp-promo'))
+  assert.ok((await visit(t, '/', poster, { hidden, now: until })).find('.pp-promo'))
+})
+
+test('ordinary notices keep their checkbox and Escape does not hide promotions', async (t) => {
+  const promo = await visit(t, '/', poster)
+  promo.find('dialog').dispatchEvent(new promo.window.Event('cancel'))
+  assert.equal(promo.window.localStorage.length, 0)
+  const regular = await visit(t, '/', null)
+  assert.equal(regular.find('.pp-period'), null)
+  regular.find('.pp-hide input').click()
+  regular.find('.pp-close').click()
+  assert.ok(regular.window.localStorage.getItem('pp-hide:old'))
 })
 
 test('shows long and multiline copy before the poster, without requiring a click', async (t) => {
@@ -107,7 +147,8 @@ test('explicit preview ignores dismissals without changing normal visits', async
   const { window, find } = await visit(t, path, poster, { hidden, legacySeen: true })
   assert.ok(find('.pp-promo'))
   assert.equal(find('.pp-hide'), null)
-  find('.pp-close').click()
+  find('.pp-period:last-child').click()
+  assert.equal(find('dialog'), null)
   assert.equal(window.localStorage.getItem(`pp-hide:${id}`), hidden)
   const fresh = await visit(t, path, poster)
   assert.equal(fresh.window.sessionStorage.length, 0)
