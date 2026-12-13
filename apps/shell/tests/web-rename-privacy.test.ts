@@ -62,13 +62,11 @@ it('blocks pending decisions and restores only the correct school and student af
     '박민수(나래초)_학번20316_이수증',
     '김하늘(새봄초)_학번20317_이수증',
   )
-  const examples = input
-    .slice(0, 2)
-    .map(({ id, stem }, i) => ({
-      id,
-      from: stem,
-      to: ['가온초_20315_김하늘_이수증', '나래초_20316_박민수_이수증'][i],
-    }))
+  const examples = input.slice(0, 2).map(({ id, stem }, i) => ({
+    id,
+    from: stem,
+    to: ['가온초_20315_김하늘_이수증', '나래초_20316_박민수_이수증'][i],
+  }))
   const request = '김하늘을 가온초 20315 순서로 정리'
   const report = inspectPrivacy(input, request, examples, emptyPrivacy())
   expect(report.pending).toBeGreaterThan(0)
