@@ -286,6 +286,8 @@ export async function generateRecordText(request, deps) {
     if (result.status === 429) deps.onRefused?.(model)
     if (result.status === 429 || result.status === 503) continue
     if (result.status !== 200) throw new RecordAiError(result.status, 'AI HTTP ' + result.status)
+    deps.signal?.throwIfAborted()
+    if (result.text?.trim()) deps.onSuccess?.(model)
     return result.text
   }
   throw new RecordAiError(503, 'every model is busy')

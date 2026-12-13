@@ -35,6 +35,7 @@ const workAi = createWorkAi()
 delete process.env.AWS_BEDROCK_API_KEY
 delete process.env.AWS_BEDROCK_BASE_URL
 delete process.env.ASARI_API_KEYS
+delete process.env.HOONIFY_API_KEYS
 const APP_ROOT = path.resolve(process.env.WEB_APP_ROOT || path.join(HERE, '..', '..'))
 const CLIENT = path.join(HERE, 'client')
 // the light 생기부 page (/saenggibu): the shell's record-web.html entry, built with its renderer
@@ -173,6 +174,7 @@ class Session {
     delete serverEnv.AWS_BEDROCK_API_KEY
     delete serverEnv.AWS_BEDROCK_BASE_URL
     delete serverEnv.ASARI_API_KEYS
+    delete serverEnv.HOONIFY_API_KEYS
     delete serverEnv.WEB_PROMO_READER
     delete serverEnv.WEB_PROMO_SHEET_ID
     delete serverEnv.WEB_PROMO_FOLDER_ID
@@ -687,8 +689,9 @@ async function answerLightAi(req, res, { route, screenName, bodyLimit, parse, br
   try {
     const text = await workAi.answer(route, parsed.request, {
       signal: controller.signal,
-      vertex: (signal, request) =>
+      vertex: (signal, request, onSuccess) =>
         generateRecordText(request, {
+          onSuccess,
           fetch: globalThis.fetch,
           token: vertexTiers.accessToken,
           onUnauthorized: vertexTiers.clearAccessToken,

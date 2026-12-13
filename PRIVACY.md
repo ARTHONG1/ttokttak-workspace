@@ -12,11 +12,14 @@ because it runs on a server: it opens without a sign-in and asks for no
 account, keeps the documents you open only in a temporary folder of that session (deleted 15 minutes after
 the page is closed, or when the server restarts), never stores them anywhere
 else and never uses them for training, and sends what you ask the AI, with the
-document content it needs, to **Google Vertex AI** (Gemini) or **Amazon Bedrock Mantle**.
-When Bedrock is enabled, the web work tools (school records, purchase requests, file
-renaming and quizzes) send text to Bedrock first (Sydney by default). Failed attempts
-may send the same text to up to four Bedrock models, then to Vertex AI. Cart screenshots
-go directly to Vertex AI. These routes do not log prompts, responses or API keys.
+document content it needs, to **Google Vertex AI** (Gemini), **Amazon Bedrock Mantle**
+or, where explicitly enabled, **Hoonify Cloud**. For each web work tool (school records,
+purchase requests, file renaming and quizzes), Hoonify is off by default. When enabled,
+it receives text first (Gemma); failures may send the same text through up to five
+Hoonify accounts in sequence. If disabled, unavailable or unsuccessful, text goes to
+Bedrock when enabled (Sydney by default, up to four models), then to Vertex AI if needed.
+Cart screenshots go directly to Vertex AI. The gateway logs the successful provider,
+model and, for Hoonify, a numeric slot, not prompts, responses or API keys.
 
 Data leaves your PC only in the situations listed below, and each time it goes
 directly from your PC to the service named there. This page describes what the

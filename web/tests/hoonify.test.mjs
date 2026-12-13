@@ -1,0 +1,289 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createWorkAi } from '../runtime/bedrock-ai.mjs'
+import { createHoonifyPool } from '../runtime/hoonify-pool.mjs'
+import { generateRecordText } from '../runtime/record-ai.mjs'
+
+const env = {
+  HOONIFY_API_KEYS: 'one, two, three, four, five',
+  HOONIFY_ENABLED: '1',
+  HOONIFY_ROUTES: 'record,quiz,pumui',
+  AWS_BEDROCK_API_KEY: 'aws',
+}
+const gemma = 'google/gemma-4-31B-it'
+const endpoint = 'https://api.hoonify.ai/v1/chat/completions'
+const input = { system: 'private system', text: 'private text', maxTokens: 4000 }
+const complete = (content, finish_reason = 'stop') =>
+  Response.json({ choices: [{ message: { content }, finish_reason }] })
+const fail = (status, code, headers) =>
+  Response.json({ error: { code, message: 'private failure' } }, { status, headers })
+function setup(reply, config = {}, overrides = {}) {
+  const calls = [],
+    successes = [],
+    failures = [],
+    backups = []
+  const ai = createWorkAi(
+    { ...env, ...config },
+    {
+      fetch: (url, init) => {
+        const call = { url, ...init, body: JSON.parse(init.body) }
+        calls.push(call)
+        return reply(call, calls.length)
+      },
+      log: (...values) => failures.push(values),
+      onSuccess: (details) => successes.push(details),
+      ...overrides,
+    },
+  )
+  const ask = (route = 'record', turn = input, signal, vertex) =>
+    ai.answer(route, turn, {
+      signal,
+      vertex:
+        vertex ??
+        ((_, request) => {
+          backups.push(request)
+          return 'backup'
+        }),
+    })
+  return { ask, calls, successes, failures, backups }
+}
+
+test('20 separate requests fill five accounts evenly; overflow goes to AWS without racing', async () => {
+  const pending = []
+  const { ask, calls, successes } = setup(({ url, body }) =>
+    url === endpoint
+      ? new Promise((resolve) => pending.push(() => resolve(complete(body.messages[1].content))))
+      : complete('aws'),
+  )
+  const names = Array.from({ length: 20 }, (_, i) => `synthetic-${i}`)
+  const batch = names.map((text) => ask('record', { ...input, text }))
+  assert.equal(calls.length, 20)
+  assert.deepEqual(
+    calls.map((c) => c.headers.Authorization),
+    Array(4)
+      .fill(['one', 'two', 'three', 'four', 'five'])
+      .flat()
+      .map((s) => 'Bearer ' + s),
+  )
+  assert.equal(await ask(), 'aws')
+  assert.equal(calls.length, 21)
+  assert.equal(calls[20].body.reasoning_effort, 'low')
+  assert.equal(calls[0].redirect, 'error')
+  assert.equal(calls[0].body.model, gemma)
+  assert.equal(calls[0].body.reasoning_effort, undefined)
+  assert.match(calls[0].body.messages[0].content, /글자 수.*마크다운/)
+  pending.reverse().forEach((f) => f())
+  assert.deepEqual(await Promise.all(batch), names)
+  assert.equal(successes.length, 21)
+  assert.deepEqual(successes[0], { provider: 'bedrock', model: 'openai.gpt-oss-120b' })
+  assert.deepEqual(successes[1], { provider: 'hoonify', model: gemma, keyIndex: 5 })
+  assert.doesNotMatch(JSON.stringify(successes), /private|synthetic|Bearer/)
+})
+
+test('no explicit route, missing or duplicate accounts, or invalid gateway count: original chain only', async () => {
+  for (const config of [
+    { HOONIFY_ROUTES: '' },
+    { HOONIFY_ENABLED: '0' },
+    { HOONIFY_API_KEYS: 'one,two,three,four,one' },
+    { HOONIFY_API_KEYS: 'one,two' },
+    { HOONIFY_GATEWAYS: '0' },
+    { K_SERVICE: 'cloud' },
+  ]) {
+    const { ask, calls } = setup(() => complete('ok'), config)
+    await ask()
+    assert.deepEqual(
+      calls.map((c) => c.headers.Authorization),
+      ['Bearer aws'],
+    )
+  }
+  const { ask, calls } = setup(() => complete('ok'))
+  await ask('rename')
+  assert.equal(
+    await ask('pumui', { ...input, images: [{ base64: 'AQ==', mime: 'image/png' }] }),
+    'backup',
+  )
+  assert.deepEqual(
+    calls.map((c) => c.headers.Authorization),
+    ['Bearer aws'],
+  )
+})
+
+test('retry only distinct accounts; 402 and key-specific 403 cool down ten minutes and respect Retry-After', async () => {
+  let clock = 0
+  const { ask, calls, successes } = setup(
+    ({ url }, index) =>
+      url !== endpoint
+        ? complete('aws')
+        : index === 1
+          ? fail(403, 'insufficient_credits')
+          : index === 2
+            ? fail(429, 'rate_limit', { 'Retry-After': '700' })
+            : fail(402),
+    {},
+    { now: () => clock },
+  )
+  assert.equal(await ask(), 'aws')
+  assert.equal(calls.length, 6)
+  clock = 599999
+  await ask()
+  assert.equal(calls.length, 7)
+  clock = 600000
+  await ask()
+  assert.deepEqual(
+    calls.slice(7).map((c) => c.headers.Authorization),
+    ['Bearer one', 'Bearer three', 'Bearer four', 'Bearer five', 'Bearer aws'],
+  )
+  clock = 700000
+  await ask()
+  assert.equal(calls.at(-2).headers.Authorization, 'Bearer two')
+  assert.equal(successes.length, 4)
+})
+
+test('active saturated slots grow up to their slice, halve on 429 and recover after rest', () => {
+  let clock = 0
+  const pool = createHoonifyPool({ ...env, HOONIFY_GATEWAYS: '4' }, () => clock)
+  const onlyOne = () => pool.take(new Set([2, 3, 4, 5]))
+  for (let size = 1; size <= 4; size++) {
+    const slots = Array.from({ length: size }, onlyOne)
+    assert.equal(onlyOne(), null)
+    for (let i = 0; i < size; i++) {
+      pool.release(slots.pop(), { text: 'full' })
+      slots.push(onlyOne())
+    }
+    slots.forEach((slot) => pool.release(slot, null))
+  }
+  pool.release(onlyOne(), { status: 429, retryAfter: 0 })
+  assert.equal(onlyOne(), null)
+  clock = 10000
+  assert.ok(onlyOne())
+  assert.ok(onlyOne())
+  assert.equal(onlyOne(), null)
+})
+
+test('five quick failures, then all four Mantle models, then the actual winning Vertex model', async () => {
+  const { ask, calls, failures, successes } = setup((_, i) => {
+    if (i === 1) throw new Error('private text')
+    if (i === 2) return complete('cut', 'length')
+    if (i === 3) return complete(' ')
+    return fail(503)
+  })
+  const text = await ask('record', input, undefined, (signal, request, onSuccess) =>
+    generateRecordText(request, {
+      signal,
+      onSuccess,
+      token: async () => 'fake',
+      baseUrl: 'https://example.org',
+      chain: () => ['first', 'winner'],
+      fetch: async (url) =>
+        url.includes('/first:')
+          ? fail(429)
+          : Response.json({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }),
+    }),
+  )
+  assert.equal(text, 'ok')
+  assert.deepEqual(
+    calls.map((c) => c.body.model),
+    [
+      ...Array(5).fill(gemma),
+      'openai.gpt-oss-120b',
+      'nvidia.nemotron-super-3-120b',
+      'qwen.qwen3-235b-a22b-2507',
+      'qwen.qwen3-32b',
+    ],
+  )
+  assert.deepEqual(successes, [{ provider: 'vertex', model: 'winner' }])
+  assert.doesNotMatch(JSON.stringify(failures), /private|Bearer|one|two/)
+})
+
+test('15s and 40s phase budgets preserve time for Vertex', async () => {
+  let clock = 0
+  const { ask, calls } = setup(
+    (_, i) => {
+      clock += [12000, 3000, 15000, 15000, 10000][i - 1]
+      return fail(500)
+    },
+    {},
+    { now: () => clock },
+  )
+  assert.equal(await ask(), 'backup')
+  assert.equal(clock, 55000)
+  assert.deepEqual(
+    calls.map((c) => c.body.model),
+    [
+      gemma,
+      gemma,
+      'openai.gpt-oss-120b',
+      'nvidia.nemotron-super-3-120b',
+      'qwen.qwen3-235b-a22b-2507',
+    ],
+  )
+})
+
+const wait = (signal) =>
+  new Promise((_, reject) =>
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+  )
+test('response read timeout releases the slot and moves to another key', async () => {
+  const { ask, calls, successes } = setup(
+    ({ signal }, i) =>
+      i === 1 ? { ok: true, status: 200, json: () => wait(signal) } : complete('ok'),
+    {},
+    { hoonifyTimeoutMs: 10 },
+  )
+  assert.equal(await ask(), 'ok')
+  assert.ok(calls[0].signal.aborted)
+  assert.deepEqual(successes, [{ provider: 'hoonify', model: gemma, keyIndex: 2 }])
+})
+
+test('cancellation does not spill to another provider or strand capacity', async () => {
+  const controller = new AbortController()
+  const { ask, calls, backups } = setup(
+    ({ signal }, i) => (i <= 5 ? wait(signal) : complete('ok')),
+    { HOONIFY_MAX_IN_FLIGHT: '1' },
+  )
+  const batch = Array.from({ length: 5 }, () => ask('record', input, controller.signal))
+  controller.abort()
+  for (const item of batch) await assert.rejects(item, { name: 'AbortError' })
+  await Promise.all(Array.from({ length: 5 }, () => ask()))
+  assert.equal(calls.length, 10)
+  assert.ok(calls.every((c) => c.url === endpoint))
+  assert.equal(backups.length, 0)
+})
+
+test('policy denials never trigger another attempt; bad model skips other keys', async () => {
+  for (const response of [
+    fail(403, 'content_policy_violation'),
+    complete('blocked', 'content_filter'),
+  ]) {
+    const { ask, calls, backups } = setup(() => response)
+    await assert.rejects(ask(), /refused/)
+    assert.equal(calls.length, 1)
+    assert.equal(backups.length, 0)
+  }
+  const { ask, calls } = setup((_, i) => (i === 1 ? fail(404) : complete('aws')))
+  assert.equal(await ask(), 'aws')
+  assert.equal(calls.length, 2)
+})
+
+test('four gateways share an initial allocation of four requests per account', async () => {
+  const pending = []
+  const gateways = Array.from({ length: 4 }, () =>
+    setup(
+      ({ url }) =>
+        url === endpoint
+          ? new Promise((resolve) => pending.push(() => resolve(complete('ok'))))
+          : complete('overflow'),
+      { K_SERVICE: 'cloud', HOONIFY_GATEWAYS: '4' },
+    ),
+  )
+  const batch = gateways.flatMap(({ ask }) => Array.from({ length: 6 }, () => ask()))
+  const counts = new Map()
+  for (const call of gateways.flatMap(({ calls }) => calls)) {
+    const token = call.headers.Authorization
+    counts.set(token, (counts.get(token) ?? 0) + 1)
+  }
+  assert.equal(pending.length, 20)
+  assert.deepEqual([...counts.values()], [4, 4, 4, 4, 4, 4])
+  pending.forEach((finish) => finish())
+  assert.equal((await Promise.all(batch)).filter((text) => text === 'overflow').length, 4)
+})
