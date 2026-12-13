@@ -322,14 +322,6 @@ function promoPage(params) {
   )
 }
 
-function promoSeen(id) {
-  try {
-    return sessionStorage.getItem(`pp-seen:${id}`) === '1'
-  } catch {
-    return false
-  }
-}
-
 async function loadPromo(signal, preview) {
   const response = await fetch('/__web/promo.json', {
     signal,
@@ -345,7 +337,7 @@ async function loadPromo(signal, preview) {
     !item.title.trim() ||
     typeof item.body !== 'string' ||
     !!item.imageUrl === !!item.youtubeUrl ||
-    (!preview && (dismissed(item.id, true) || promoSeen(item.id)))
+    (!preview && dismissed(item.id, true))
   )
     return null
   const promo = {
@@ -418,10 +410,6 @@ async function init() {
       if (interacted || document.querySelector('dialog[open], .dlg-back, #ended:not([hidden])'))
         return
       showPopup(promo, { promo: true, preview })
-      if (preview) return
-      try {
-        sessionStorage.setItem(`pp-seen:${promo.id}`, '1')
-      } catch {}
       return
     }
     if (preview) return

@@ -44,7 +44,7 @@ async function visit(t, path, item, options = {}) {
     if (options.broken) throw new Error('decode failed')
     Object.defineProperties(this, { naturalWidth: { value: 1000 }, naturalHeight: { value: 4000 } })
   }
-  if (options.seen) window.sessionStorage.setItem(`pp-seen:${id}`, '1')
+  if (options.legacySeen) window.sessionStorage.setItem(`pp-seen:${id}`, '1')
   if (options.hidden) window.localStorage.setItem(`pp-hide:${id}`, options.hidden)
   if (options.dialog)
     window.document.body.appendChild(window.document.createElement('dialog')).open = true
@@ -53,7 +53,7 @@ async function visit(t, path, item, options = {}) {
   return { window, requests, find: (selector) => window.document.querySelector(selector) }
 }
 
-test('prefers a new poster over a notice, zooms, and records the two kinds of dismissal', async (t) => {
+test('prefers a poster over a notice and shows it on the next visit after closing', async (t) => {
   const { window, find } = await visit(t, '/', { ...poster, buttonUrl: 'https://example.net' })
   const promo = find('.pp-promo')
   assert.equal(find('.pp-title').textContent, poster.title)
@@ -64,19 +64,31 @@ test('prefers a new poster over a notice, zooms, and records the two kinds of di
   assert.ok(promo.classList.contains('pp-enlarged'))
   find('.pp-zoom').click()
   assert.ok(!promo.classList.contains('pp-enlarged'))
-  assert.equal(window.sessionStorage.getItem(`pp-seen:${id}`), '1')
+  find('.pp-close').click()
+  assert.equal(find('dialog'), null)
+  assert.equal(window.sessionStorage.length, 0)
   assert.equal(window.localStorage.length, 0)
+  for (const path of ['/', '/saenggibu']) {
+    const next = await visit(t, path, poster, { legacySeen: true })
+    assert.ok(next.find('.pp-promo'), path)
+  }
+})
+
+test('hides only the selected promo across apps for the current Seoul day', async (t) => {
+  const { window, find } = await visit(t, '/', poster)
   find('.pp-hide input').click()
-  promo.dispatchEvent(new window.Event('cancel'))
+  find('.pp-promo').dispatchEvent(new window.Event('cancel'))
   assert.equal(find('dialog'), null)
   const hidden = window.localStorage.getItem(`pp-hide:${id}`)
   assert.equal(hidden, new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }))
-  for (const state of [{ hidden }, { seen: true }]) {
-    const next = await visit(t, '/saenggibu', poster, state)
+  for (const path of ['/', '/saenggibu', '/app?open=quiz']) {
+    const next = await visit(t, path, poster, { hidden })
     assert.equal(next.find('.pp-title').textContent, notice.title)
-    const newer = await visit(t, '/app', { ...video, id: 'promo-' + 'b'.repeat(64) }, state)
-    assert.ok(newer.find('.pp-promo'))
   }
+  const newer = await visit(t, '/app', { ...video, id: 'promo-' + 'b'.repeat(64) }, { hidden })
+  assert.ok(newer.find('.pp-promo'))
+  const expired = await visit(t, '/saenggibu', poster, { hidden: '2000-01-01' })
+  assert.ok(expired.find('.pp-promo'))
 })
 
 test('shows long and multiline copy before the poster, without requiring a click', async (t) => {
@@ -92,7 +104,7 @@ test('shows long and multiline copy before the poster, without requiring a click
 test('explicit preview ignores dismissals without changing normal visits', async (t) => {
   const path = '/?promoPreview=1'
   const hidden = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
-  const { window, find } = await visit(t, path, poster, { hidden, seen: true })
+  const { window, find } = await visit(t, path, poster, { hidden, legacySeen: true })
   assert.ok(find('.pp-promo'))
   assert.equal(find('.pp-hide'), null)
   find('.pp-close').click()
