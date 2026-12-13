@@ -79,6 +79,30 @@ test('prefers a new poster over a notice, zooms, and records the two kinds of di
   }
 })
 
+test('shows long and multiline copy before the poster, without requiring a click', async (t) => {
+  const body = '본문 '.repeat(60) + '\n끝'
+  const { find } = await visit(t, '/', { ...poster, body })
+  const text = find('.pp-content > .pp-body')
+  assert.equal(text.textContent, body)
+  assert.equal(text.previousElementSibling, find('.pp-title'))
+  assert.equal(text.nextElementSibling, find('.pp-media'))
+  assert.equal(find('details'), null)
+})
+
+test('explicit preview ignores dismissals without changing normal visits', async (t) => {
+  const path = '/?promoPreview=1'
+  const hidden = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+  const { window, find } = await visit(t, path, poster, { hidden, seen: true })
+  assert.ok(find('.pp-promo'))
+  assert.equal(find('.pp-hide'), null)
+  find('.pp-close').click()
+  assert.equal(window.localStorage.getItem(`pp-hide:${id}`), hidden)
+  const fresh = await visit(t, path, poster)
+  assert.equal(fresh.window.sessionStorage.length, 0)
+  assert.equal((await visit(t, path, null)).find('dialog'), null)
+  assert.equal((await visit(t, path + '&nopopup=1', poster)).find('dialog'), null)
+})
+
 test('limits the feed to web entry pages and skips promotions during another dialog', async (t) => {
   for (const path of [
     '/app?open=quiz',

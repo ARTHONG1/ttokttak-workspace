@@ -151,7 +151,6 @@ function fitPromo(dialog, media, promo) {
   const { image, shorts } = promo
   const ratio = image ? image.naturalWidth / image.naturalHeight : shorts ? 9 / 16 : 16 / 9
   dialog.style.setProperty('--pp-ratio', String(ratio))
-  if (image) dialog.style.setProperty('--pp-natural', `${image.naturalWidth}px`)
   const fit = () => {
     if (!dialog.open) return
     const chrome = Array.from(dialog.children).reduce((sum, el) => sum + el.offsetHeight, 2)
@@ -162,7 +161,7 @@ function fitPromo(dialog, media, promo) {
       media.style.setProperty('--pp-space', `${Math.max(64, height)}px`)
       return
     }
-    const width = Math.floor(Math.min(media.clientWidth, height * ratio))
+    const width = Math.floor(Math.min(media.clientWidth, Math.min(height, 380) * ratio))
     const playable = Math.min(width, width / ratio) >= 200
     if (playable && !media.firstChild) appendMedia(media, promo)
     if (!playable) media.replaceChildren()
@@ -217,7 +216,7 @@ export function showPopup(item, { preview = false, onClose, promo = false } = {}
   const titleId = `pp-title-${++dialogNumber}`
   dialog.setAttribute('aria-labelledby', titleId)
   const header = element('header', 'pp-header')
-  header.append(element('span', 'pp-eyebrow', preview ? '저장 전 미리보기' : '새로운 소식'))
+  header.append(element('span', 'pp-eyebrow', preview ? '미리보기' : '새로운 소식'))
   const close = element('button', 'pp-icon-close', '×')
   close.type = 'button'
   close.setAttribute('aria-label', '팝업 닫기')
@@ -228,14 +227,7 @@ export function showPopup(item, { preview = false, onClose, promo = false } = {}
   const title = element('h2', 'pp-title', item.title || '안내')
   title.id = titleId
   content.append(title)
-  if (item.body) {
-    const body = element('p', 'pp-body', item.body)
-    if (promo && (item.body.length > 70 || item.body.includes('\n'))) {
-      const more = element('details')
-      more.append(element('summary', '', '더 보기'), body)
-      content.append(more)
-    } else content.append(body)
-  }
+  if (item.body) content.append(element('p', 'pp-body', item.body))
   const promoMedia = promo && appendPromo(content, dialog, item)
   if (!promo && item.mediaType && item.mediaType !== 'none') {
     const media = element('div', 'pp-media')
@@ -338,7 +330,7 @@ function promoSeen(id) {
   }
 }
 
-async function loadPromo(signal) {
+async function loadPromo(signal, preview) {
   const response = await fetch('/__web/promo.json', {
     signal,
     cache: 'no-store',
@@ -353,8 +345,7 @@ async function loadPromo(signal) {
     !item.title.trim() ||
     typeof item.body !== 'string' ||
     !!item.imageUrl === !!item.youtubeUrl ||
-    dismissed(item.id, true) ||
-    promoSeen(item.id)
+    (!preview && (dismissed(item.id, true) || promoSeen(item.id)))
   )
     return null
   const promo = {
@@ -393,6 +384,7 @@ async function init() {
   const placement = document.documentElement.dataset.popupPlacement
   if (!['home', 'app'].includes(placement)) return
   const allowPromo = placement === 'app' && promoPage(params)
+  const preview = allowPromo && params.get('promoPreview') === '1'
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 8000)
   let interacted = false
@@ -417,18 +409,22 @@ async function init() {
       controller.signal.addEventListener('abort', () => resolve(null), { once: true })
     })
     const [promo] = await Promise.all([
-      allowPromo ? Promise.race([loadPromo(controller.signal).catch(() => null), expired]) : null,
+      allowPromo
+        ? Promise.race([loadPromo(controller.signal, preview).catch(() => null), expired])
+        : null,
       waitForOpening(),
     ])
-    if (promo && !controller.signal.aborted && !dismissed(promo.id, true)) {
+    if (promo && !controller.signal.aborted && (preview || !dismissed(promo.id, true))) {
       if (interacted || document.querySelector('dialog[open], .dlg-back, #ended:not([hidden])'))
         return
-      showPopup(promo, { promo: true })
+      showPopup(promo, { promo: true, preview })
+      if (preview) return
       try {
         sessionStorage.setItem(`pp-seen:${promo.id}`, '1')
       } catch {}
       return
     }
+    if (preview) return
     const config = await notices
     if (config?.version !== 1 || !Array.isArray(config.items)) return
     for (const item of config.items.slice(0, 12)) {
