@@ -102,6 +102,46 @@ test('all five Hoonify keys use Gemma sampling without changing Bedrock or Verte
   }
 })
 
+const numbered = (order) => ({
+  ...input,
+  text: `- 글 번호: ${order} (같은 반 다른 학생의 글과 겹치지 않도록, 이 번호의 글만의 첫머리·문장 구성·어휘로 쓸 것. 번호 자체는 글에 쓰지 않음)`,
+})
+
+test('42 numbered drafts get distinct Gemma styles without sharing observations', async () => {
+  const { ask, calls } = setup(() => complete('ok'))
+  for (let n = 1; n <= 42; n++) await ask('record', numbered(n))
+  assert.equal(new Set(calls.map(({ body }) => body.messages[0].content)).size, 42)
+  for (const [i, { body }] of calls.entries()) {
+    assert.equal(body.messages[1].content, numbered(i + 1).text)
+    assert.match(body.messages[0].content, /글자 수.*마크다운.*\n.*근거 없는 내용/)
+    assert.doesNotMatch(body.messages[0].content, /글 번호/)
+  }
+})
+
+test('only numbered records use tuned sampling, stable on retries and isolated from fallback', async () => {
+  const { ask, calls, backups } = setup(() => fail(503))
+  const turn = Object.freeze(numbered(2))
+  await ask('record', turn)
+  assert.equal(calls.length, 9)
+  for (const { body } of calls.slice(0, 5)) {
+    assert.deepEqual(body, calls[0].body)
+    assert.equal(body.temperature, 1.08)
+    assert.equal(body.top_p, 0.98)
+    assert.equal(body.presence_penalty, 0.65)
+    assert.equal(body.frequency_penalty, 0.25)
+  }
+  assert.equal(backups.length, 1)
+  assert.deepEqual(Object.keys(backups[0]), Object.keys(input))
+  assert.doesNotMatch(backups[0].system, /근거 없는 내용/)
+  for (const { body } of calls.slice(5)) {
+    assert.equal(body.messages[0].content, backups[0].system)
+    assert.equal(body.temperature, undefined)
+  }
+  await ask('quiz', turn)
+  assert.equal(calls[9].body.messages[0].content, input.system)
+  assert.equal(calls[9].body.temperature, 0.9)
+})
+
 test('no explicit route, missing or duplicate accounts, or invalid gateway count: original chain only', async () => {
   for (const config of [
     { HOONIFY_ROUTES: '' },

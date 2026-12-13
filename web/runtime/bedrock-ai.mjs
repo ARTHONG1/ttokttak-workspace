@@ -9,6 +9,42 @@ const HOONIFY_SAMPLING = {
   presence_penalty: 0.6,
   frequency_penalty: 0.4,
 }
+const RECORD_SAMPLING = {
+  temperature: 1.08,
+  top_p: 0.98,
+  presence_penalty: 0.65,
+  frequency_penalty: 0.25,
+}
+
+// Independent calls cannot see other drafts. Vary form, never the evidence or attainment.
+const openings = [
+  '관찰된 행동의 대상을 첫머리에 두고',
+  '활동에서 사용한 방법을 앞세우고',
+  '과제의 핵심을 짧은 구로 풀어 시작하고',
+  '활동이 이루어진 맥락을 먼저 밝히고',
+  '수행 과정에서 주목한 부분으로 시작하고',
+  '활동의 목적을 먼저 드러내고',
+  '기록에서 가장 구체적인 낱말을 중심으로 첫 구절을 구성하고',
+]
+const structures = [
+  '수행한 일을 구체적인 동사로 맺으세요.',
+  '과정과 결과를 수단과 효과의 관계로 연결하세요.',
+  '행동을 짧은 관형절로 압축하고 그 의미를 서술하세요.',
+  '같은 비중의 내용을 병렬로 엮어 간결하게 쓰세요.',
+  '핵심 동작에 방법을 나타내는 부사어를 붙여 서술하세요.',
+  '관찰 근거를 제시한 뒤 그에 맞는 성취로 마무리하세요.',
+]
+function gemmaRecord(turn) {
+  const match = /^- 글 번호: ([1-9]\d{0,5}) \(같은 반 다른 학생의 글과/m.exec(turn.text)
+  if (!match) return turn
+  const index = Number(match[1]) - 1
+  const style = openings[index % openings.length] + ' ' + structures[index % structures.length]
+  return {
+    ...turn,
+    system: `${turn.system}\n제공된 사실·성취 수준·교사 지시·분량을 우선하고, 근거 없는 내용은 만들지 마세요. 가능한 범위에서 ${style} 개별 관찰이 있으면 그 표현을 중심에 두세요. 과제나 성취기준의 문구를 길게 옮기거나 상투적인 칭찬으로 끝내지 마세요.`,
+  }
+}
+
 const DEFAULT_BASE = 'https://bedrock-mantle.ap-southeast-2.api.aws/v1'
 const MODELS = [
   'openai.gpt-oss-120b',
@@ -45,7 +81,7 @@ export function createWorkAi(env = process.env, deps = {}) {
   const now = deps.now ?? (() => performance.now())
   const pool = createHoonifyPool(env, now)
 
-  async function attempt(target, token, model, request, signal, timeout) {
+  async function attempt(target, token, model, request, signal, timeout, sampling) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeout)
     const stop = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
@@ -60,7 +96,7 @@ export function createWorkAi(env = process.env, deps = {}) {
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model,
-          ...(model === GEMMA ? HOONIFY_SAMPLING : {}),
+          ...sampling,
           ...(model === MODELS[0] ? { reasoning_effort: 'low' } : {}),
           messages: [
             { role: 'system', content: request.system },
@@ -116,6 +152,8 @@ export function createWorkAi(env = process.env, deps = {}) {
     const active = textOnly && pool?.routes.has(route)
     const start = now()
     if (active) {
+      const gemmaTurn = route === 'record' ? gemmaRecord(turn) : turn
+      const sampling = gemmaTurn === turn ? HOONIFY_SAMPLING : RECORD_SAMPLING
       const tried = new Set()
       const deadline = start + 15_000
       while (now() < deadline) {
@@ -126,7 +164,7 @@ export function createWorkAi(env = process.env, deps = {}) {
         try {
           const timeout = Math.min(deps.hoonifyTimeoutMs ?? 12_000, deadline - now())
           if (timeout <= 0) break
-          result = await attempt(HOONIFY_URL, slot.key, GEMMA, turn, signal, timeout)
+          result = await attempt(HOONIFY_URL, slot.key, GEMMA, gemmaTurn, signal, timeout, sampling)
           signal?.throwIfAborted()
         } finally {
           pool.release(slot, result)
