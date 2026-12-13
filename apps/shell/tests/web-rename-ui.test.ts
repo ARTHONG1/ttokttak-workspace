@@ -22,7 +22,7 @@ afterEach(() => {
   vi.resetAllMocks()
   vi.unstubAllGlobals()
 })
-async function mount(count: number) {
+async function mount(count: number, stems?: string[]) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const host = document.createElement('div')
   document.body.append(host)
@@ -43,7 +43,7 @@ async function mount(count: number) {
   })
   const picker = get('input[type=file]')
   Object.defineProperty(picker, 'files', {
-    value: Array.from({ length: count }, (_, i) => new File(['x'], `${i}.pdf`)),
+    value: Array.from({ length: count }, (_, i) => new File(['x'], `${stems?.[i] ?? i}.pdf`)),
   })
   await act(async () => {
     picker.dispatchEvent(new Event('change', { bubbles: true }))
@@ -157,6 +157,63 @@ it('navigates matched pairs, cancels late retries and saves all 97 included rows
     type(get('.tr-answer input'), 'other')
     expect(get('.is-after .tr-btn').disabled).toBe(true)
     expect(host.querySelector('.tr-retry-one:not(:disabled)')).toBeNull()
+  } finally {
+    close()
+  }
+})
+
+it('requires a decision before sending, invalidates permissions and previews the exact batches', async () => {
+  const { get, type, click, close } = await mount(
+    51,
+    Array.from({ length: 51 }, (_, i) => `김하늘_학번${30000 + i}`),
+  )
+  try {
+    type(get('.tr-answer input'), '학번30000_김하늘')
+    type(get('.tr-answer:nth-child(2) input'), '학번30025_김하늘')
+    const send = get('.tr-ask-foot .tr-btn')
+    expect(send.disabled).toBe(true)
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
+    await click('.tr-choice-allow')
+    expect(send.disabled).toBe(true)
+    await click('.tr-choice-allow')
+    expect(send.disabled).toBe(false)
+    expect(get('.tr-send-preview pre').textContent).toContain('김하늘')
+    type(get('.tr-answer input'), '김하늘_학번30000')
+    expect(send.disabled).toBe(true)
+    await click('.tr-protect-all')
+    await click('.tr-send-preview summary')
+    expect(askRenameAi).not.toHaveBeenCalled()
+    const text = get('.tr-send-preview pre').textContent!
+    expect(text).not.toMatch(/김하늘|3\d{4}/)
+    const payloads = JSON.parse(text)
+    expect(payloads.map((b: { names: unknown[] }) => b.names.length)).toEqual([50, 1])
+    const ai = vi.mocked(askRenameAi)
+    ai.mockImplementation(async ({ names }) => ({ mode: 'mapping', summary: '', items: names }))
+    await click('.tr-ask-foot .tr-btn')
+    expect(ai.mock.calls.map((c) => c[0])).toEqual(payloads)
+  } finally {
+    close()
+  }
+})
+it('previews manual position matches, blocks unfinished edits and removes selections', async () => {
+  const { get, type, click, close } = await mount(3, [
+    'ALPHA_이수증',
+    'BETA_이수증',
+    'OMEGA-이수증',
+  ])
+  try {
+    type(get('.tr-answer input'), 'ALPHA_이수증')
+    type(get('.tr-answer:nth-child(2) input'), 'BETA_이수증')
+    await click('.tr-extra summary')
+    await click('.tr-pick button')
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(true)
+    await click('.tr-extra input[type=checkbox]')
+    await click('.tr-custom button')
+    expect(get('.tr-send-preview pre').textContent).not.toMatch(/ALPHA|BETA/)
+    expect(get('.tr-send-preview pre').textContent).toContain('OMEGA')
+    await click('.tr-extra > div:last-child button')
+    expect(get('.tr-send-preview pre').textContent).toContain('BETA')
+    expect(askRenameAi).not.toHaveBeenCalled()
   } finally {
     close()
   }

@@ -11,7 +11,7 @@ import {
   type AiPlan,
 } from './rename-core'
 
-type Reason = 'missing' | 'school' | 'format' | 'unverified' | 'invalid'
+type Reason = 'restore' | 'missing' | 'school' | 'format' | 'unverified' | 'invalid'
 
 export interface Row {
   position?: number
@@ -58,15 +58,52 @@ export function prepare(
   instruction: string,
   examples: Array<AiExample & { id: string }>,
   retry?: ReadonlySet<string>,
+  privacy?: { selected: ReadonlyMap<string, string>; pending: number },
 ) {
-  const table = newMaskTable()
+  const table = newMaskTable(privacy?.selected)
   const payloads = []
   const targets = retry ? included.filter((r) => retry.has(r.id) && r.manual === null) : included
   const positions = new Map(included.map((r, i) => [r.id, retry ? (r.position ?? i) : i]))
   for (let i = 0; i < targets.length; i += BATCH) {
     payloads.push(aiPayload(instruction, targets.slice(i, i + BATCH), table, examples))
   }
-  return { table, payloads, examples, instruction, positions, retry: !!retry }
+  const oversized = payloads.find((p) => {
+    const values = [
+      ...p.names.map((n) => n.stem),
+      ...(p.examples ?? []).flatMap((e) => [e.from, e.to]),
+      p.format ?? '',
+    ]
+    return (
+      values.some((v) => v.length > 200) ||
+      p.instruction.length > 1000 ||
+      values.reduce((n, v) => n + v.length, p.instruction.length) > 12000
+    )
+  })
+  const invalid = !!table.invalid || !!oversized
+  const longName = oversized?.names.find((n) => n.stem.length > 200)
+  const longExample =
+    oversized?.examples?.findIndex((e) => e.from.length > 200 || e.to.length > 200) ?? -1
+  const problem =
+    table.invalidSource ??
+    (longName
+      ? targets.find((r) => r.id === longName.id)?.stem
+      : longExample >= 0
+        ? examples[longExample].from
+        : oversized
+          ? instruction
+          : undefined)
+  const blocked = invalid || !!privacy?.pending
+  return {
+    table,
+    payloads: blocked ? [] : payloads,
+    invalid,
+    problem,
+    blocked,
+    examples,
+    instruction,
+    positions,
+    retry: !!retry,
+  }
 }
 
 // Only infer a field order when the examples agree on where that field came from.
@@ -146,6 +183,7 @@ export function applyAnswers(
   answers: (AiPlan | null)[],
 ): Row[] {
   const results = new Map<string, { planned: string | null; reason?: Reason }>()
+  const validation = newMaskTable(work.table.selected)
   const check = inferRules(work.examples, work.instruction)
   const previous = work.retry ? finalNames(rows.filter((r) => !r.excluded)) : undefined
   const byId = new Map(rows.map((r) => [r.id, r]))
@@ -178,15 +216,23 @@ export function applyAnswers(
         results.set(id, { planned: null, reason: 'missing' })
         return
       }
-      if (maskStem(raw, newMaskTable()) !== raw) return
+      // Compare token multisets before restoring. Literal labels such as 학번20315 are valid afterwards.
       const owned: string[] = stem.match(/<[^<>]+>/g) ?? []
+      const plain = raw.replace(/<[^<>]+>/g, ' ')
+      if (owned.length) results.set(id, { planned: null, reason: 'restore' })
       for (const token of raw.match(/<[^<>]+>/g) ?? []) {
         const pos = owned.indexOf(token)
         if (pos < 0 || !work.table.byToken.has(token)) return
         owned.splice(pos, 1)
       }
+      if (
+        owned.length ||
+        /[<>@]|(?:전화|주민|번호|이메일|이름|학번|학교|직접)\d+/.test(plain) ||
+        maskStem(plain, validation) !== plain.normalize('NFC')
+      )
+        return
       const value = unmaskStem(raw, work.table)
-      if (/[<>]/.test(value) || /(?:전화|주민|번호|이메일)\d+/.test(value)) return
+      if (raw.includes('<') && sanitizeStem(value) !== value.normalize('NFC')) return
       const suffix = splitName(value.trim()).ext.toLowerCase()
       if (
         suffix &&
@@ -201,7 +247,18 @@ export function applyAnswers(
   })
   for (const { id, to } of work.examples) {
     const result = results.get(id)
-    if (result && (!work.instruction.trim() || !result.planned)) results.set(id, { planned: to })
+    if (result && result.reason !== 'restore' && (!work.instruction.trim() || !result.planned)) {
+      const row = byId.get(id)
+      if (row) {
+        const tokens = (s: string) =>
+          (maskStem(s, work.table).match(/<[^<>]+>/g) ?? []).sort().join('')
+        if (tokens(row.stem) !== tokens(to)) {
+          results.set(id, { planned: null, reason: 'restore' })
+          continue
+        }
+      }
+      results.set(id, { planned: to })
+    }
   }
   return rows.map((row) => {
     const answer = results.get(row.id)

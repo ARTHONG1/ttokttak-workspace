@@ -1,3 +1,7 @@
+import { useI18n } from '../locale'
+import { privacyMessages } from './privacy-messages'
+import { emptyPrivacy, inspectPrivacy } from './rename-privacy'
+import { RenamePrivacy, PayloadPreview } from './RenamePrivacy'
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Back, ToastView, downloadBlob, useToast } from '../special-common'
 import { RenameIcon } from './RenameIcon'
@@ -91,7 +95,7 @@ function PrivacyNote(): ReactElement {
         />
       </svg>
       <div>
-        <strong>AI는 문서 이름만 읽어요</strong>
+        <strong>{privacyMessages(useI18n().lang).title}</strong>
         <span>{msg.privacy}</span>
       </div>
     </div>
@@ -105,6 +109,12 @@ export function TtokRename({
   onBack: () => void
   backLabel: string
 }): ReactElement {
+  const pm = privacyMessages(useI18n().lang)
+  const [privacy, setPrivacy] = useState(emptyPrivacy)
+  const [draft, setDraft] = useState('')
+  function resetDecisions() {
+    setPrivacy((prev) => ({ ...prev, decisions: new Map() }))
+  }
   const [rows, setRows] = useState<Row[]>([])
   const [instruction, setInstruction] = useState('')
   const [slots, setSlots] = useState<ExampleSlot[]>(() => emptySlots())
@@ -161,6 +171,7 @@ export function TtokRename({
   const canAsk = included.length > 0 && missingExamples === 0
 
   function setSlot(index: number, patch: Partial<ExampleSlot>): void {
+    resetDecisions()
     setDirty(step === 'review')
     setSlots((prev) => prev.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)))
   }
@@ -230,6 +241,7 @@ export function TtokRename({
             excluded: false,
           }
         })
+      resetDecisions()
       setRows((prev) => [...prev, ...added])
       setReviewOnly(false)
       setError('')
@@ -245,6 +257,8 @@ export function TtokRename({
 
   function clearAll(): void {
     stopper.current?.abort()
+    setPrivacy(emptyPrivacy())
+    setDraft('')
     setRows([])
     setSlots(emptySlots())
     setStep('teach')
@@ -259,6 +273,7 @@ export function TtokRename({
   }
 
   function update(id: string, patch: Partial<Row>): void {
+    if (patch.excluded !== undefined) resetDecisions()
     if (patch.excluded && hasResult && exampleIds.has(id)) setDirty(true)
     if (patch.excluded)
       setSlots((prev) => prev.map((slot) => (slot.rowId === id ? { rowId: null, to: '' } : slot)))
@@ -270,18 +285,21 @@ export function TtokRename({
     )
   }
 
-  const work = useMemo(
-    () => (canAsk ? prepare(included, instruction, examples) : null),
-    [canAsk, instruction, included, examples],
+  const protection = useMemo(
+    () => inspectPrivacy(included, instruction, examples, privacy),
+    [included, instruction, examples, privacy],
   )
-  const previewPayload = useMemo(() => (work ? JSON.stringify(work.payloads, null, 2) : ''), [work])
-
+  const work = useMemo(
+    () => (canAsk ? prepare(included, instruction, examples, undefined, protection) : null),
+    [canAsk, included, instruction, examples, protection],
+  )
+  const ready = !!work && !work.blocked && !draft.trim()
   const retryRows = useMemo(
     () =>
-      hasResult && !dirty && work
+      hasResult && !dirty && ready
         ? included.filter((row) => row.manual === null && finals.get(row.id)?.review)
         : [],
-    [hasResult, dirty, work, included, finals],
+    [hasResult, dirty, ready, included, finals],
   )
   const retryLabel = msg.retryMany.replace('{n}', String(retryRows.length))
   const previewRow = retryRows.find((r) => r.id === previewId)
@@ -291,10 +309,11 @@ export function TtokRename({
       instruction,
       examples,
       new Set((single ? [single] : retryRows).map((r) => r.id)),
+      protection,
     )
   }
   async function runAi(request = work): Promise<void> {
-    if (busy || !request?.payloads.length || (request.retry && dirty)) return
+    if (!ready || busy || !request?.payloads.length || (request.retry && dirty)) return
     const controller = new AbortController()
     stopper.current = controller
     setBusy('ai')
@@ -624,6 +643,7 @@ export function TtokRename({
                   aria-label="AI에게 요청"
                   disabled={busy !== null}
                   onChange={(e) => {
+                    resetDecisions()
                     setInstruction(e.target.value)
                     setDirty(hasResult)
                   }}
@@ -710,18 +730,33 @@ export function TtokRename({
                   )}
               </div>
 
-              {previewPayload && (
-                <details className="tr-payload">
-                  <summary>AI에 실제로 보내는 내용 보기</summary>
-                  <p>
-                    {msg.context}: examples · {msg.targets}: names
-                  </p>
-                  <pre>{previewPayload}</pre>
+              <RenamePrivacy
+                report={protection}
+                options={privacy}
+                change={setPrivacy}
+                rows={included}
+                examples={examples}
+                busy={!!busy}
+                invalid={!!work?.invalid}
+                problem={work?.problem}
+                draft={draft}
+                setDraft={setDraft}
+                instruction={instruction}
+              />
+              {ready && work && (
+                <details className="tr-payload tr-send-preview">
+                  <summary>
+                    {pm.preview} · {pm.files.replace('{n}', String(included.length))} ·{' '}
+                    {pm.batches.replace('{n}', String(work.payloads.length))} ·{' '}
+                    {pm.examples.replace('{n}', String(examples.length))}
+                  </summary>
+                  <PayloadPreview work={work} rows={included} />
                 </details>
               )}
               {!!retryRows.length && (
                 <details className="tr-payload tr-retry-preview">
                   <summary>{msg.retryPreview}</summary>
+                  <p className="tr-caption">{pm.retry}</p>
                   <select
                     aria-label={msg.targets}
                     value={previewRow?.id ?? ''}
@@ -734,10 +769,7 @@ export function TtokRename({
                       </option>
                     ))}
                   </select>
-                  <p>
-                    {msg.context}: examples · {msg.targets}: names
-                  </p>
-                  <pre>{JSON.stringify(retryWork(previewRow).payloads, null, 2)}</pre>
+                  <PayloadPreview work={retryWork(previewRow)} rows={included} />
                 </details>
               )}
             </div>
@@ -770,7 +802,7 @@ export function TtokRename({
                 <button
                   type="button"
                   className={'tr-btn' + (hasResult && !dirty ? ' is-soft' : '')}
-                  disabled={!canAsk || busy !== null}
+                  disabled={!ready || busy !== null}
                   onClick={() => void runAi()}
                 >
                   {hasResult ? msg.retryAll : 'AI로 이름 바꾸기'}
@@ -919,14 +951,22 @@ export function TtokRename({
                         }}
                         aria-invalid={final.review}
                         aria-label={row.file.name + '의 바뀔 이름'}
-                        title={final.reason ? msg[final.reason] : final.name}
+                        title={
+                          final.reason
+                            ? final.reason === 'restore'
+                              ? pm.restore
+                              : msg[final.reason]
+                            : final.name
+                        }
                         disabled={busy !== null}
                         onChange={(e) => update(row.id, { manual: e.target.value })}
                       />
                       <span className="tr-ext">{row.ext}</span>
                     </div>
                     {final.reason && (
-                      <span className="tr-warning tr-warning-row">{msg[final.reason]}</span>
+                      <span className="tr-warning tr-warning-row">
+                        {final.reason === 'restore' ? pm.restore : msg[final.reason]}
+                      </span>
                     )}
                     <div className="tr-actual">
                       {final.review ? (
@@ -935,7 +975,7 @@ export function TtokRename({
                             <button
                               className="tr-text-btn tr-retry-one"
                               type="button"
-                              disabled={!!busy || dirty || !work}
+                              disabled={!!busy || dirty || !ready}
                               onClick={() => void runAi(retryWork(row))}
                             >
                               {msg.retryOne}
@@ -979,6 +1019,7 @@ export function TtokRename({
                 )
               })}
             </ul>
+            {hasResult && <p className="tr-save-notice">{pm.save}</p>}
             <div className="tr-col-foot">
               {hasResult && (
                 <button

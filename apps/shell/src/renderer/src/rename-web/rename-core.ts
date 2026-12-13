@@ -29,6 +29,10 @@ export function isJunkFile(name: string): boolean {
 // ---------------------------------------------------------------- masking
 
 export interface MaskTable {
+  selected?: ReadonlyMap<string, string>
+  index?: Map<string, string[]>
+  invalid?: boolean
+  invalidSource?: string
   /** token → original */
   byToken: Map<string, string>
   /** original → token */
@@ -36,39 +40,92 @@ export interface MaskTable {
   counts: Record<string, number>
 }
 
-export function newMaskTable(): MaskTable {
-  return { byToken: new Map(), byValue: new Map(), counts: {} }
+export function newMaskTable(selected?: ReadonlyMap<string, string>): MaskTable {
+  const index = new Map<string, string[]>()
+  if (selected)
+    for (const value of selected.keys()) {
+      const list = index.get(value[0]) ?? []
+      list.push(value)
+      index.set(value[0], list)
+    }
+  return { selected, index, byToken: new Map(), byValue: new Map(), counts: {} }
 }
 
 const MASKS: Array<{ label: string; pattern: RegExp }> = [
-  // "_" separates the parts of a file name, so it does not start an address here
-  { label: '이메일', pattern: /[A-Za-z0-9.%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g },
-  { label: '주민', pattern: /(?<!\d)\d{6}\s?-\s?[1-8]\d{6}(?!\d)/g },
+  { label: '주민', pattern: /(?<!\d)\d{6}\s*[-._ ]\s*[1-8]\d{6}(?!\d)/g },
   { label: '전화', pattern: /(?<!\d)0\d{1,2}[-._\s]?\d{3,4}[-._\s]?\d{4}(?!\d)/g },
-  // student numbers, account numbers and the like: 9 digits or more (dates such as 20261211 stay)
   { label: '번호', pattern: /(?<!\d)\d{9,}(?!\d)/g },
+  { label: '이메일', pattern: /[A-Za-z0-9.%+_-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g },
 ]
 
-/** the name with person-identifying numbers swapped for tokens; the table remembers them */
-export function maskStem(stem: string, table: MaskTable): string {
-  let out = stem
+export const reserved = /<(?:이메일|주민|전화|번호|이름|학번|학교|직접)\d*/
+
+/** Match only original text. Never run another substitution inside a generated token. */
+export function maskStem(input: string, table: MaskTable): string {
+  const stem = input.normalize('NFC')
+  let invalid = reserved.test(stem)
+  const spans: { start: number; end: number; label: string }[] = []
   for (const { label, pattern } of MASKS) {
-    out = out.replace(pattern, (value) => {
-      const known = table.byValue.get(value)
-      if (known) return known
+    for (const m of stem.matchAll(pattern)) {
+      let start = m.index!
+      if (label === '이메일') {
+        // Keep an adjacent phone or ID separate from the local part of the address.
+        for (const span of spans)
+          if (
+            span.end >= start &&
+            span.end < m.index! + m[0].indexOf('@') &&
+            stem[span.end] === '_'
+          )
+            start = span.end + 1
+        while (stem[start] === '_') start++
+      }
+      spans.push({ start, end: m.index! + m[0].length, label })
+    }
+  }
+  if (table.selected?.size) {
+    for (let i = 0; i < stem.length; i++) {
+      const values = table.index?.get(stem[i])
+      if (!values) continue
+      for (const value of values)
+        if (stem.startsWith(value, i)) {
+          spans.push({ start: i, end: i + value.length, label: table.selected.get(value)! })
+        }
+    }
+  }
+  spans.sort((a, b) => a.start - b.start || b.end - a.end)
+  let out = '',
+    offset = 0
+  for (const { start, end, label } of spans) {
+    if (end <= offset) continue
+    if (start < offset) {
+      invalid = true
+      continue
+    }
+    const value = stem.slice(start, end)
+    let token = table.byValue.get(value)
+    if (!token) {
       const n = (table.counts[label] = (table.counts[label] ?? 0) + 1)
-      const token = '<' + label + n + '>'
+      token = '<' + label + n + '>'
       table.byToken.set(token, value)
       table.byValue.set(value, token)
-      return token
-    })
+    }
+    out += stem.slice(offset, start) + token
+    offset = end
+  }
+  out += stem.slice(offset)
+  if (invalid || out.includes('@')) {
+    table.invalid = true
+    table.invalidSource ??= stem
   }
   return out
 }
 
 /** the tokens back to what they hid; a token the table does not know is left out */
 export function unmaskStem(stem: string, table: MaskTable): string {
-  return stem.replace(/<(이메일|주민|전화|번호)\d+>/g, (token) => table.byToken.get(token) ?? '')
+  return stem.replace(
+    /<(이메일|주민|전화|번호|이름|학번|학교|직접)\d+>/g,
+    (token) => table.byToken.get(token) ?? '',
+  )
 }
 
 // ---------------------------------------------------------------- operations

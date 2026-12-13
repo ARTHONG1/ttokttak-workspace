@@ -32,15 +32,15 @@ export function aiPayload(
   names: AiName[]
 } {
   const shown = examples.slice(0, 5).map(({ from, to }) => ({
-    from: maskStem(from, table).slice(0, 200),
-    to: maskStem(to, table).slice(0, 200),
+    from: maskStem(from, table),
+    to: maskStem(to, table),
   }))
   return {
     version: 1,
-    ...(format.trim() ? { format: format.trim().slice(0, 200) } : {}),
+    ...(format.trim() ? { format: maskStem(format.trim(), table) } : {}),
     instruction: maskStem(instruction.trim(), table),
     ...(shown.length ? { examples: shown } : {}),
-    names: stems.map(({ id, stem }) => ({ id, stem: maskStem(stem, table).slice(0, 200) })),
+    names: stems.map(({ id, stem }) => ({ id, stem: maskStem(stem, table) })),
   }
 }
 
