@@ -107,6 +107,47 @@ const numbered = (order) => ({
   text: `- 글 번호: ${order} (같은 반 다른 학생의 글과 겹치지 않도록, 이 번호의 글만의 첫머리·문장 구성·어휘로 쓸 것. 번호 자체는 글에 쓰지 않음)`,
 })
 
+test('only medium subject and activity prompts use one 150-byte sentence on Hoonify', async () => {
+  for (const [role, guide, size] of [
+    ['교과 세부능력 및 특기사항(세특)', '   - 매우 짧게/짧게/보통: 1문장', ' (1문장, 120자 안팎)'],
+    ['교과 세부능력 및 특기사항(세특)', '   - 매우 짧게/짧게/보통: 1문장', ' (1문장, 150자 안팎)'],
+    ['「창의적 체험활동 상황」 특기사항', '- 보통: 3문장', ''],
+  ]) {
+    const { ask, calls, backups } = setup(() => fail(503))
+    const system = `${role}\n${guide}`
+    const text = `- 요청된 분량 수준: 보통${size}\n${numbered(1).text}`
+    await ask('record', { ...input, system, text })
+    for (const { body } of calls.slice(0, 5)) {
+      const [rules, request] = body.messages
+      assert.match(rules.content, /150바이트의 명료한 한 문장/)
+      assert.doesNotMatch(rules.content, /보통: 3문장/)
+      assert.match(request.content, /150바이트/)
+      assert.doesNotMatch(request.content, /1[25]0자 안팎/)
+      assert.equal(body.temperature, 1.08)
+    }
+    assert.equal(backups[0].text, text)
+    assert.ok(backups[0].system.startsWith(system))
+    for (const { body } of calls.slice(5)) {
+      assert.equal(body.messages[0].content, backups[0].system)
+      assert.equal(body.messages[1].content, text)
+    }
+  }
+})
+
+test('achievement level, other lengths and behavior never trigger the byte target', async () => {
+  for (const [system, length] of [
+    ['교과 세부능력 및 특기사항(세특)', '짧게'],
+    ['「창의적 체험활동 상황」 특기사항', '길게'],
+    ['행동특성 및 종합의견', '보통'],
+  ]) {
+    const { ask, calls } = setup(() => complete('ok'))
+    const text = `- 학생 성취도: 보통\n- 요청된 분량 수준: ${length}\n${numbered(1).text}`
+    await ask('record', { ...input, system, text })
+    assert.equal(calls[0].body.messages[1].content, text)
+    assert.doesNotMatch(calls[0].body.messages[0].content, /150바이트/)
+  }
+})
+
 test('42 numbered drafts get distinct Gemma styles without sharing observations', async () => {
   const { ask, calls } = setup(() => complete('ok'))
   for (let n = 1; n <= 42; n++) await ask('record', numbered(n))

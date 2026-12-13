@@ -16,6 +16,25 @@ const RECORD_SAMPLING = {
   frequency_penalty: 0.25,
 }
 
+// Only replace the renderer's length instructions, not a student's '보통' achievement level.
+function mediumRecord(turn) {
+  const subject = turn.system.includes('교과 세부능력 및 특기사항(세특)')
+  const activity = turn.system.includes('「창의적 체험활동 상황」 특기사항')
+  if (!subject && !activity) return turn
+  const length = /^- 요청된 분량 수준: 보통(?: \(1문장, \d+자 안팎\))?$/m
+  if (!length.test(turn.text)) return turn
+  const target = '나이스 기준 약 150바이트의 명료한 한 문장'
+  const guide = subject ? /^ {3}- 매우 짧게\/짧게\/보통: .*$/m : /^- 보통: .*$/m
+  return {
+    ...turn,
+    system: turn.system.replace(guide, `- 보통: ${target}`),
+    text: turn.text.replace(
+      length,
+      `- 요청된 분량 수준: 보통 (${target}, 한글 위주로 공백 포함 약 55~60자). 관찰된 핵심 행동 하나와 그 의미만 간결하게 연결하세요. 수식어나 나열을 줄이고 마침표는 끝에 한 번만 쓰세요. 분량 수치는 출력하지 마세요.`,
+    ),
+  }
+}
+
 // Independent calls cannot see other drafts. Vary form, never the evidence or attainment.
 const openings = [
   '관찰된 행동의 대상을 첫머리에 두고',
@@ -152,8 +171,9 @@ export function createWorkAi(env = process.env, deps = {}) {
     const active = textOnly && pool?.routes.has(route)
     const start = now()
     if (active) {
-      const gemmaTurn = route === 'record' ? gemmaRecord(turn) : turn
-      const sampling = gemmaTurn === turn ? HOONIFY_SAMPLING : RECORD_SAMPLING
+      const prompt = route === 'record' ? mediumRecord(turn) : turn
+      const gemmaTurn = route === 'record' ? gemmaRecord(prompt) : prompt
+      const sampling = gemmaTurn === prompt ? HOONIFY_SAMPLING : RECORD_SAMPLING
       const tried = new Set()
       const deadline = start + 15_000
       while (now() < deadline) {
