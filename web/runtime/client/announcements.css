@@ -196,6 +196,118 @@
   }
 }
 
+.pp-promo {
+  --pp-gutter: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --pp-edge: max(10px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  --pp-width: min(var(--pp-natural, 960px), 70dvh * var(--pp-ratio));
+  width: clamp(380px, var(--pp-width) + 34px, 994px);
+  max-width: calc(100vw - 2 * var(--pp-gutter));
+  max-height: calc(100dvh - 2 * var(--pp-edge));
+  border-radius: 18px;
+}
+.pp-promo .pp-header,
+.pp-promo .pp-footer {
+  position: sticky;
+  z-index: 1;
+  padding: 6px 16px;
+}
+.pp-promo .pp-header {
+  top: 0;
+  background: var(--pp-surface);
+}
+.pp-promo .pp-footer {
+  bottom: 0;
+  gap: 4px;
+}
+.pp-promo .pp-content {
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 10px;
+}
+.pp-promo .pp-title {
+  margin: 0;
+  font-size: clamp(18px, 4vw, 24px);
+  max-height: 20dvh;
+  overflow: auto;
+}
+.pp-promo .pp-body {
+  margin-top: 4px;
+  line-height: 1.55;
+  max-height: 14dvh;
+  overflow: auto;
+}
+.pp-promo summary {
+  cursor: pointer;
+  color: var(--pp-accent);
+}
+.pp-promo .pp-media {
+  margin-top: 10px;
+  border-radius: 0;
+  background: var(--pp-clear);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pp-promo .pp-media img {
+  margin: auto;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: var(--pp-space, 45vh);
+}
+.pp-promo.pp-enlarged {
+  width: 994px;
+}
+.pp-enlarged .pp-media {
+  max-height: var(--pp-space);
+}
+.pp-enlarged .pp-media img {
+  width: 100%;
+  max-height: none;
+}
+.pp-promo .pp-media iframe {
+  margin: auto;
+  height: auto;
+  aspect-ratio: var(--pp-ratio);
+}
+.pp-promo .pp-zoom,
+.pp-promo .pp-youtube {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  color: var(--pp-accent);
+  background: var(--pp-clear);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.pp-promo .pp-link {
+  margin-top: 0;
+  padding: 10px;
+}
+@media (max-height: 480px) {
+  .pp-promo .pp-header,
+  .pp-promo .pp-footer {
+    padding-block: 0;
+  }
+  .pp-promo .pp-content {
+    padding-bottom: 4px;
+  }
+  .pp-promo .pp-title {
+    font-size: 18px;
+  }
+}
+@media print {
+  .pp-promo[open],
+  .pp-promo::backdrop {
+    display: none;
+  }
+}
+
 .pp-dev-entry {
   --pp-entry-bg: #172b4d;
   --pp-entry-bg-hover: #245bd8;

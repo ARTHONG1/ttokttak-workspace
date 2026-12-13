@@ -57,8 +57,9 @@ function element(tag, className, text) {
   return node
 }
 
-function today() {
+function today(promo = false) {
   const date = new Date()
+  if (promo) return date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
 }
 
@@ -75,9 +76,9 @@ function inDates(item) {
   return !(typeof item.endsAt === 'string' && item.endsAt && now > item.endsAt)
 }
 
-function dismissed(id) {
+function dismissed(id, promo = false) {
   try {
-    return localStorage.getItem(`pp-hide:${id}`) === today()
+    return localStorage.getItem(`pp-hide:${id}`) === today(promo)
   } catch {
     return false
   }
@@ -135,11 +136,84 @@ function appendMedia(container, item) {
   container.append(media)
 }
 
+function externalLink(className, label, url) {
+  const link = element('a', className, label)
+  link.href = url
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.setAttribute('aria-label', `${label} (새 창)`)
+  return link
+}
+
+// Size the media after wrapping the actual title, description and controls. Keep
+// a separate scroll area for zoomed posters so closing never requires scrolling.
+function fitPromo(dialog, media, promo) {
+  const { image, shorts } = promo
+  const ratio = image ? image.naturalWidth / image.naturalHeight : shorts ? 9 / 16 : 16 / 9
+  dialog.style.setProperty('--pp-ratio', String(ratio))
+  if (image) dialog.style.setProperty('--pp-natural', `${image.naturalWidth}px`)
+  const fit = () => {
+    if (!dialog.open) return
+    const chrome = Array.from(dialog.children).reduce((sum, el) => sum + el.offsetHeight, 2)
+    const height = Math.floor(
+      parseFloat(getComputedStyle(dialog).maxHeight) - chrome + media.offsetHeight,
+    )
+    if (image) {
+      media.style.setProperty('--pp-space', `${Math.max(64, height)}px`)
+      return
+    }
+    const width = Math.floor(Math.min(media.clientWidth, height * ratio))
+    const playable = Math.min(width, width / ratio) >= 200
+    if (playable && !media.firstChild) appendMedia(media, promo)
+    if (!playable) media.replaceChildren()
+    else media.firstChild.style.width = `${width}px`
+  }
+  fit()
+  let frame
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(fit)
+  })
+  for (const child of dialog.children) observer.observe(child)
+  window.addEventListener('resize', fit)
+  dialog.addEventListener(
+    'close',
+    () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener('resize', fit)
+    },
+    { once: true },
+  )
+}
+
+function appendPromo(content, dialog, promo) {
+  const media = element('div', 'pp-media')
+  content.append(media)
+  if (promo.image) {
+    const zoom = element('button', 'pp-zoom', '크게 보기')
+    zoom.type = 'button'
+    zoom.setAttribute('aria-pressed', 'false')
+    zoom.addEventListener('click', () => {
+      const large = dialog.classList.toggle('pp-enlarged')
+      zoom.textContent = large ? '전체 보기' : '크게 보기'
+      zoom.setAttribute('aria-pressed', String(large))
+      media.scrollTop = 0
+    })
+    media.append(promo.image)
+    content.append(zoom)
+  } else {
+    if (promo.shorts) media.classList.add('pp-shorts')
+    content.append(externalLink('pp-youtube', '유튜브에서 보기', promo.mediaUrl))
+  }
+  return media
+}
+
 // Returns the dialog so callers may close it programmatically.
-export function showPopup(item, { preview = false, onClose } = {}) {
+export function showPopup(item, { preview = false, onClose, promo = false } = {}) {
   ensureStyles()
   const previousFocus = document.activeElement
-  const dialog = element('dialog', 'pp-dialog')
+  const dialog = element('dialog', promo ? 'pp-dialog pp-promo' : 'pp-dialog')
   const titleId = `pp-title-${++dialogNumber}`
   dialog.setAttribute('aria-labelledby', titleId)
   const header = element('header', 'pp-header')
@@ -154,21 +228,23 @@ export function showPopup(item, { preview = false, onClose } = {}) {
   const title = element('h2', 'pp-title', item.title || '안내')
   title.id = titleId
   content.append(title)
-  if (item.body) content.append(element('p', 'pp-body', item.body))
-  if (item.mediaType && item.mediaType !== 'none') {
+  if (item.body) {
+    const body = element('p', 'pp-body', item.body)
+    if (promo && (item.body.length > 70 || item.body.includes('\n'))) {
+      const more = element('details')
+      more.append(element('summary', '', '더 보기'), body)
+      content.append(more)
+    } else content.append(body)
+  }
+  const promoMedia = promo && appendPromo(content, dialog, item)
+  if (!promo && item.mediaType && item.mediaType !== 'none') {
     const media = element('div', 'pp-media')
     appendMedia(media, item)
     content.append(media)
   }
   const linkUrl = safeUrl(item.linkUrl)
-  if (linkUrl) {
-    const link = element('a', 'pp-link', item.linkLabel || '자세히 보기')
-    link.href = linkUrl
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.setAttribute('aria-label', `${item.linkLabel || '자세히 보기'} (새 창)`)
-    content.append(link)
-  }
+  if (linkUrl && (!promo || linkUrl.startsWith('https://')))
+    content.append(externalLink('pp-link', item.linkLabel || '자세히 보기', linkUrl))
   const footer = element('footer', 'pp-footer')
   const hide = element('input')
   hide.type = 'checkbox'
@@ -192,7 +268,7 @@ export function showPopup(item, { preview = false, onClose } = {}) {
     () => {
       if (!preview && hide.checked && item.id) {
         try {
-          localStorage.setItem(`pp-hide:${item.id}`, today())
+          localStorage.setItem(`pp-hide:${item.id}`, today(promo))
         } catch {
           // Storage may be unavailable in private or restricted browsing.
         }
@@ -208,6 +284,7 @@ export function showPopup(item, { preview = false, onClose } = {}) {
   document.body.append(dialog)
   try {
     dialog.showModal()
+    if (promo) fitPromo(dialog, promoMedia, item)
     close.focus({ preventScroll: true })
   } catch (error) {
     dialog.remove()
@@ -236,28 +313,124 @@ function waitForOpening() {
   })
 }
 
+function promoPage(params) {
+  if (params.has('new') || params.has('openPendingFile')) return false
+  const path = window.location.pathname.replace(/\/$/, '')
+  if (
+    !['', '/index.html', '/app', '/saenggibu', '/ttokpumui', '/ttoksign', '/ttokrename'].includes(
+      path,
+    )
+  )
+    return false
+  return (
+    !params.has('open') ||
+    ['record', 'proposal', 'sign', 'rename', 'quiz', 'convert', 'organize'].includes(
+      params.get('open'),
+    )
+  )
+}
+
+function promoSeen(id) {
+  try {
+    return sessionStorage.getItem(`pp-seen:${id}`) === '1'
+  } catch {
+    return false
+  }
+}
+
+async function loadPromo(signal) {
+  const response = await fetch('/__web/promo.json', {
+    signal,
+    cache: 'no-store',
+    credentials: 'same-origin',
+  })
+  if (!response.ok) return null
+  const { item } = await response.json()
+  if (
+    typeof item?.id !== 'string' ||
+    !/^promo-[a-f0-9]{64}$/.test(item.id) ||
+    typeof item.title !== 'string' ||
+    !item.title.trim() ||
+    typeof item.body !== 'string' ||
+    !!item.imageUrl === !!item.youtubeUrl ||
+    dismissed(item.id, true) ||
+    promoSeen(item.id)
+  )
+    return null
+  const promo = {
+    id: item.id,
+    title: item.title,
+    body: item.body,
+    linkLabel: typeof item.buttonLabel === 'string' ? item.buttonLabel : '',
+    linkUrl: item.buttonUrl,
+  }
+  if (item.imageUrl) {
+    if (item.imageUrl !== `/__web/promo-media/${item.id}`) return null
+    const image = element('img')
+    image.alt = item.title
+    image.referrerPolicy = 'no-referrer'
+    image.src = item.imageUrl
+    await image.decode()
+    if (!image.naturalWidth || !image.naturalHeight) return null
+    return { ...promo, image }
+  }
+  const embed = youtubeUrl(item.youtubeUrl)
+  if (!embed) return null
+  const shorts = new URL(item.youtubeUrl).pathname.startsWith('/shorts/')
+  const id = new URL(embed).pathname.split('/').pop()
+  return {
+    ...promo,
+    shorts,
+    mediaType: 'youtube',
+    mediaUrl: `https://www.youtube.com/watch?v=${id}`,
+  }
+}
+
 async function init() {
   if (window.self !== window.top) return
-  try {
-    const params = new URLSearchParams(window.location.search)
-    if (params.get('nopopup') === '1' || params.get('embed') === '1') return
-  } catch {}
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('nopopup') === '1' || params.get('embed') === '1') return
   const placement = document.documentElement.dataset.popupPlacement
   if (!['home', 'app'].includes(placement)) return
+  const allowPromo = placement === 'app' && promoPage(params)
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 8000)
+  let interacted = false
+  const onInput = (event) => {
+    if (event.isTrusted) interacted = true
+  }
+  if (allowPromo) {
+    window.addEventListener('pointerdown', onInput, true)
+    window.addEventListener('keydown', onInput, true)
+  }
   try {
-    const [response] = await Promise.all([
-      fetch('/__web/announcements.json', {
-        signal: controller.signal,
-        cache: 'no-cache',
-        credentials: 'same-origin',
-      }),
+    // Fetch independently: an unavailable notice feed must not block a new promo,
+    // and a slow or undecodable poster must not suppress regular notices.
+    const notices = fetch('/__web/announcements.json', {
+      signal: controller.signal,
+      cache: 'no-cache',
+      credentials: 'same-origin',
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null)
+    const expired = new Promise((resolve) => {
+      controller.signal.addEventListener('abort', () => resolve(null), { once: true })
+    })
+    const [promo] = await Promise.all([
+      allowPromo ? Promise.race([loadPromo(controller.signal).catch(() => null), expired]) : null,
       waitForOpening(),
     ])
-    if (!response.ok) return
-    const config = await response.json()
-    if (config.version !== 1 || !Array.isArray(config.items)) return
+    if (promo && !controller.signal.aborted && !dismissed(promo.id, true)) {
+      if (interacted || document.querySelector('dialog[open], .dlg-back, #ended:not([hidden])'))
+        return
+      showPopup(promo, { promo: true })
+      try {
+        sessionStorage.setItem(`pp-seen:${promo.id}`, '1')
+      } catch {}
+      return
+    }
+    const config = await notices
+    if (config?.version !== 1 || !Array.isArray(config.items)) return
     for (const item of config.items.slice(0, 12)) {
       if (
         !item ||
@@ -274,6 +447,8 @@ async function init() {
   } catch {
     // Announcements must never prevent the host application from opening.
   } finally {
+    window.removeEventListener('pointerdown', onInput, true)
+    window.removeEventListener('keydown', onInput, true)
     clearTimeout(timeout)
   }
 }

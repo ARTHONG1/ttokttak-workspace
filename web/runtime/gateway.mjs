@@ -15,6 +15,7 @@ import { WebSocketServer } from 'ws'
 import { REFUSALS, clientIp, createSessionGuard, isAutomated } from './abuse-guard.mjs'
 import { createPopupRoutes, popupDevEnabled, popupLocalRequest } from './popup-routes.mjs'
 import { createNoticeFeed } from './notice-feed.mjs'
+import { createPromoFeed } from './promo-feed.mjs'
 import {
   createRecordAiLimiter,
   createRecordCookie,
@@ -48,6 +49,7 @@ const popupRoutes = createPopupRoutes({
   repoDir: process.env.WEB_NOTICE_REPO,
   devDir: path.join(HERE, '..', 'dev', 'popups'),
 })
+const promoFeed = createPromoFeed()
 // the 알림·홍보 목록: the public repository on Cloud Run, the checked-out drafts in the local preview
 const noticeFeed = createNoticeFeed({
   repoDir: popupDevEnabled() ? process.env.WEB_NOTICE_REPO : undefined,
@@ -171,6 +173,9 @@ class Session {
     delete serverEnv.AWS_BEDROCK_API_KEY
     delete serverEnv.AWS_BEDROCK_BASE_URL
     delete serverEnv.ASARI_API_KEYS
+    delete serverEnv.WEB_PROMO_READER
+    delete serverEnv.WEB_PROMO_SHEET_ID
+    delete serverEnv.WEB_PROMO_FOLDER_ID
     const child = fork(path.join(HERE, 'session-host.cjs'), [], {
       cwd: this.home,
       env: {
@@ -874,6 +879,24 @@ async function handleHttp(req, res) {
     })
   }
   if (p.startsWith('/__web/') && p !== '/__web/preload.js' && p !== '/__web/quiz-ai') {
+    // Only expose the current item. A media request can never select a Drive file.
+    const promoMedia = /^\/__web\/promo-media\/(promo-[a-f0-9]{64})$/.exec(p)
+    if (p === '/__web/promo.json' || promoMedia) {
+      if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, '', { Allow: 'GET, HEAD' })
+      const current = await promoFeed.current().catch(() => null)
+      if (!promoMedia) {
+        return send(res, 200, JSON.stringify({ item: current?.item ?? null }), {
+          'Content-Type': 'application/json; charset=utf-8',
+        })
+      }
+      if (!current?.picture || current.item.id !== promoMedia[1]) return send(res, 404, 'not found')
+      return send(res, 200, current.picture.bytes, {
+        'Content-Type': current.picture.type,
+        'Cache-Control': 'private, max-age=300',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+        'X-Content-Type-Options': 'nosniff',
+      })
+    }
     // the 알림·홍보 목록: the popups for the intro page and the web app, everything for the
     // session's home, and their uploaded pictures
     if (p === '/__web/announcements.json' || p === '/__web/notices.json') {
