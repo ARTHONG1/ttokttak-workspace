@@ -1,4 +1,6 @@
 /** Server-only text chain. With Hoonify active, reserve at least 30s of 90s for Vertex. */
+import { createEco, ECO_MODEL } from './opengateway.mjs'
+import { behaviorTurn, checkedDraft } from './behavior.mjs'
 import { createHoonifyPool } from './hoonify-pool.mjs'
 
 const HOONIFY_URL = 'https://api.hoonify.ai/v1/chat/completions'
@@ -99,6 +101,7 @@ export function createWorkAi(env = process.env, deps = {}) {
   const success = deps.onSuccess ?? ((fields) => console.info(JSON.stringify(fields)))
   const now = deps.now ?? (() => performance.now())
   const pool = createHoonifyPool(env, now)
+  const eco = createEco(env, { balance: deps.ecoBalance, send, log })
 
   async function attempt(target, token, model, request, signal, timeout, sampling) {
     const controller = new AbortController()
@@ -164,8 +167,13 @@ export function createWorkAi(env = process.env, deps = {}) {
   }
 
   async function answer(route, request, { signal, vertex }) {
+    const { behavior, ...base } = request
+    const length = route === 'record' ? behavior?.length : undefined
+    const promptBase = length ? behaviorTurn(base, length) : base
     const turn =
-      route === 'record' ? { ...request, system: request.system + '\n' + RECORD_RULE } : request
+      route === 'record'
+        ? { ...promptBase, system: promptBase.system + '\n' + RECORD_RULE }
+        : promptBase
     signal?.throwIfAborted()
     const textOnly = !turn.images?.length
     const active = textOnly && pool?.routes.has(route)
@@ -182,13 +190,17 @@ export function createWorkAi(env = process.env, deps = {}) {
         if (!slot) break
         let result
         try {
-          const timeout = Math.min(deps.hoonifyTimeoutMs ?? 12_000, deadline - now())
-          if (timeout <= 0) break
-          result = await attempt(HOONIFY_URL, slot.key, GEMMA, gemmaTurn, signal, timeout, sampling)
+          result = await checkedDraft(length, gemmaTurn, (draft) => {
+            signal?.throwIfAborted()
+            const timeout = Math.min(deps.hoonifyTimeoutMs ?? 12_000, deadline - now())
+            if (timeout <= 0) return { invalid: true }
+            return attempt(HOONIFY_URL, slot.key, GEMMA, draft, signal, timeout, sampling)
+          })
           signal?.throwIfAborted()
         } finally {
-          pool.release(slot, result)
+          pool.release(slot, result?.invalid ? undefined : result)
         }
+        if (result.invalid) break
         if (result.refused) throw new Error('Request refused')
         if (result.text) {
           success({ provider: 'hoonify', model: GEMMA, keyIndex: slot.index })
@@ -197,14 +209,27 @@ export function createWorkAi(env = process.env, deps = {}) {
         if (result.status < 500 && ![0, 200, 401, 402, 403, 429].includes(result.status)) break
       }
     }
+    if (eco && length && textOnly) {
+      signal?.throwIfAborted()
+      const text = await eco(behavior, signal)
+      signal?.throwIfAborted()
+      if (text) {
+        success({ provider: 'opengateway', model: ECO_MODEL })
+        return text
+      }
+    }
     if (key && url && textOnly) {
-      const deadline = active ? Math.min(start + 55_000, now() + 40_000) : Infinity
+      const deadline = active || length ? Math.min(start + 55_000, now() + 40_000) : Infinity
       for (const model of MODELS) {
         signal?.throwIfAborted()
-        const timeout = Math.min(deps.timeoutMs ?? 15_000, deadline - now())
-        if (timeout <= 0) break
-        const result = await attempt(url, key, model, turn, signal, timeout)
+        const result = await checkedDraft(length, turn, (draft) => {
+          signal?.throwIfAborted()
+          const timeout = Math.min(deps.timeoutMs ?? 15_000, deadline - now())
+          if (timeout <= 0) return { invalid: true }
+          return attempt(url, key, model, draft, signal, timeout)
+        })
         signal?.throwIfAborted()
+        if (result.invalid) break
         if (result.refused) throw new Error('Request refused')
         if (result.text) {
           success({ provider: 'bedrock', model })
@@ -213,7 +238,19 @@ export function createWorkAi(env = process.env, deps = {}) {
       }
     }
     signal?.throwIfAborted()
-    return vertex(signal, turn, (model) => success({ provider: 'vertex', model }))
+    if (!length) return vertex(signal, turn, (model) => success({ provider: 'vertex', model }))
+    const result = await checkedDraft(length, turn, async (draft) => {
+      signal?.throwIfAborted()
+      let model
+      const text = await vertex(signal, draft, (id) => {
+        model = id
+      })
+      signal?.throwIfAborted()
+      return { text, model }
+    })
+    if (!result.text) throw new Error('Invalid behavior draft')
+    success({ provider: 'vertex', model: result.model })
+    return result.text
   }
   return { answer }
 }

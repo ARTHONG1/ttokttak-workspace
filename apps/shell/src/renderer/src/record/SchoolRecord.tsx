@@ -2,6 +2,9 @@ import { DirectTransferControls, useDirectTransferProgress } from '../direct-tra
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { isWebEdition } from '../edition'
+import { behaviorText } from '../i18n/strings-record-behavior'
+import { useI18n } from '../locale'
+import type { WebBehavior } from '../web-work-ai'
 import { ExtensionSendGuide } from '../extension-send-guide'
 import { FeatureVideoButton, RECORD_VIDEO } from '../sign/sign-video'
 import {
@@ -107,6 +110,24 @@ const emptyWork = (): Work => ({
 })
 
 type Works = Record<RecordMode, Work>
+
+const elementaryGrades = [1, 2, 3, 4, 5, 6]
+
+function webBehaviorLength(mode: RecordMode, work: Work): WebBehavior['length'] | undefined {
+  if (!isWebEdition() || mode !== 'behavior') return undefined
+  return work.length === 'medium' || work.length === 'long' ? work.length : undefined
+}
+
+// The web gateway counts all non-ASCII characters as three bytes, not just Hangul.
+function fitsWebBehavior(text: string, length: WebBehavior['length']): boolean {
+  if (length === 'long') {
+    const chars = Array.from(text).length
+    return chars >= 250 && chars <= 350
+  }
+  let bytes = 0
+  for (const ch of text) bytes += ch.charCodeAt(0) <= 127 ? 1 : 3
+  return bytes >= 150 && bytes <= 200
+}
 
 /** the settings of the last visit; the students start empty */
 function initialWorks(): Works {
@@ -255,6 +276,7 @@ export function SchoolRecord({
   /** students a whole-class run writes at once, in place of the chosen AI's (studentsAtOnce) */
   studentsAtOnceOverride?: number
 }): ReactElement {
+  const { lang } = useI18n()
   const [mode, setMode] = useState<RecordMode>('subject')
   const [works, setWorks] = useState<Works>(initialWorks)
   const worksRef = useRef(works)
@@ -363,6 +385,7 @@ export function SchoolRecord({
   } | null>(null)
 
   const work = works[mode]
+  const behaviorLength = webBehaviorLength(mode, work)
   const resultName = RESULT_NAME[mode]
   const modeBusy = busy[mode]
   const anyBusy = modeBusy.length > 0
@@ -522,6 +545,15 @@ export function SchoolRecord({
   const writeOne = async (m: RecordMode, student: Student, id: string): Promise<string> => {
     const w = worksRef.current[m]
     const order = w.students.findIndex((s) => s.id === student.id) + 1 || undefined
+    const length = webBehaviorLength(m, w)
+    const behavior = length
+      ? {
+          length,
+          grade: elementaryGrades.find((n) => String(n) === w.info.grade) ?? null,
+          notes: student.notes.trim(),
+          custom: Boolean(w.instructions.trim()),
+        }
+      : undefined
     // 똑딱AI's own request: the notes sorted, with model answers ahead of it
     const compact = {
       system: COMPACT_SYSTEM,
@@ -548,9 +580,11 @@ export function SchoolRecord({
               behaviorRequest(w.length, w.instructions, student, order),
               id,
               compact,
+              behavior,
             )
     const out = cleanReply(reply)
     if (!out) throw new Error('AI가 빈 답을 보냈어요. 다시 해 주세요.')
+    if (length && !fitsWebBehavior(out, length)) throw new Error(behaviorText(lang, 'invalid'))
     return out
   }
 
@@ -584,7 +618,10 @@ export function SchoolRecord({
     let streak = 0
     let firstError = ''
     try {
-      const parallel = studentsAtOnceOverride ?? (await studentsAtOnce())
+      const fullClass =
+        webBehaviorLength(m, worksRef.current[m]) &&
+        document.querySelector('meta[name="web-behavior-parallel"][content="24"]')
+      const parallel = fullClass ? 24 : (studentsAtOnceOverride ?? (await studentsAtOnce()))
       if (currentRevision !== revision.current[m] || stop.current[m]) return
       await runPool(
         targets,
@@ -1094,7 +1131,13 @@ export function SchoolRecord({
       <>
         <p className="sr-note">
           AI가 쓴 글은 초안이에요. 나이스에 넣기 전에 꼭 읽고 고쳐 주세요. 학생 이름은 AI에 보내지
-          않고, 관찰 기록과 {mode === 'behavior' ? '지시사항' : '공통 정보'}만 보내요.
+          않고, 관찰 기록과{' '}
+          {behaviorLength
+            ? behaviorText(lang, 'shared')
+            : mode === 'behavior'
+              ? '지시사항'
+              : '공통 정보'}
+          만 보내요.
         </p>
 
         <div className="sf-stack">
@@ -1114,7 +1157,29 @@ export function SchoolRecord({
                 onPick={(length) => patch(mode, (w) => ({ ...w, length }))}
                 testId="record-length"
               />
+              {behaviorLength && (
+                <p className="sf-box-sub" aria-live="polite">
+                  {behaviorText(lang, behaviorLength)}
+                </p>
+              )}
             </div>
+            {behaviorLength && (
+              <label className="sf-field">
+                <span>{behaviorText(lang, 'grade')}</span>
+                <select
+                  data-testid="record-behavior-grade"
+                  value={work.info.grade}
+                  onChange={(e) => patchInfo({ grade: e.target.value })}
+                >
+                  <option value="">{behaviorText(lang, 'none')}</option>
+                  {elementaryGrades.map((n) => (
+                    <option key={n} value={n}>
+                      {behaviorText(lang, 'year', { n })}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="sf-field">
               <span>AI에게 더 일러 둘 말 (선택)</span>
               <textarea

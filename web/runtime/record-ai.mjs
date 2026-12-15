@@ -120,7 +120,20 @@ export function createRecordCookie(secret) {
 
 /** the page's JSON → { ok: true, request: { system, text, maxTokens } } or { ok: false, error } */
 export function parseRecordAiRequest(body) {
-  return parseTextRequest(body, MAX_TOKENS)
+  const result = parseTextRequest(body, MAX_TOKENS)
+  if (!result.ok || body.behavior === undefined) return result
+  const { length, grade, notes, custom } = body.behavior ?? {}
+  if (
+    !['medium', 'long'].includes(length) ||
+    !(grade === null || (Number.isInteger(grade) && grade >= 1 && grade <= 6)) ||
+    typeof custom !== 'boolean' ||
+    typeof notes !== 'string' ||
+    !notes.trim() ||
+    notes.length > MAX_TEXT
+  )
+    return { ok: false, error: '행발 학년과 관찰 기록을 확인해 주세요.' }
+  result.request.behavior = { length, grade, notes: notes.trim(), custom }
+  return result
 }
 
 /** A quiz or its translation may contain a whole worksheet. */
@@ -144,7 +157,7 @@ function parseTextRequest(body, limit) {
  * anything else is refused before reaching Vertex
  */
 export function parsePumuiAiRequest(body) {
-  const base = parseRecordAiRequest(body)
+  const base = parseTextRequest(body, MAX_TOKENS)
   if (!base.ok) return base
   if (body.images === undefined) return base
   if (!Array.isArray(body.images) || body.images.length > 1)

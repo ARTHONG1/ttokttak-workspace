@@ -16,7 +16,11 @@ document content it needs, to **Google Vertex AI** (Gemini), **Amazon Bedrock Ma
 or, where explicitly enabled, **Hoonify Cloud**. For each web work tool (school records,
 purchase requests, file renaming and quizzes), Hoonify is off by default. When enabled,
 it receives text first (Gemma); failures may send the same text through up to five
-Hoonify accounts in sequence. If disabled, unavailable or unsuccessful, text goes to
+Hoonify accounts in sequence. For new medium and long elementary behavior drafts with
+an explicit grade and no custom instruction, a separately enabled **OpenGateway** route
+may next send that grade and the observation notes to DeepSeek Flash Eco via Sionic AI.
+The shared Firestore balance check stores a cooldown timestamp, not student content.
+If the preceding routes are disabled, unavailable or unsuccessful, text goes to
 Bedrock when enabled (Sydney by default, up to four models), then to Vertex AI if needed.
 Cart screenshots go directly to Vertex AI. The gateway logs the successful provider,
 model and, for Hoonify, a numeric slot, not prompts, responses or API keys.

@@ -5,7 +5,7 @@
  * (apps/saenggibu/src/renderer/src/record/record-ai.ts); the pages use only these three.
  */
 import { isWebEdition } from '../edition'
-import { webWorkAi } from '../web-work-ai'
+import { webWorkAi, type WebBehavior } from '../web-work-ai'
 import { askAi } from '../special-common'
 import {
   GENERATE_AT_ONCE,
@@ -43,11 +43,13 @@ export async function askRecordAi(
   text: string,
   id: string,
   compact?: RecordTurn,
+  behavior?: WebBehavior,
 ): Promise<string> {
   const ask = (turn?: RecordTurn): Promise<string> =>
     askAi(system, text, [], 4000, {
       feature: 'school_record',
       requestId: id,
+      behavior,
       ...(turn ? { compact: turn } : {}),
     })
   if (!compact || !(await onBuiltInAi())) return ask(compact)

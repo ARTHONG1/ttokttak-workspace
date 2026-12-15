@@ -18,6 +18,7 @@ import { createNoticeFeed } from './notice-feed.mjs'
 import { createPromoFeed } from './promo-feed.mjs'
 import {
   createRecordAiLimiter,
+  recordAiLimitsFromEnv,
   createRecordCookie,
   generateRecordText,
   parsePumuiAiRequest,
@@ -25,13 +26,20 @@ import {
   parseRecordAiRequest,
 } from './record-ai.mjs'
 import { parseRenameAiRequest } from './rename-ai.mjs'
+import { createEcoBalance } from './eco-balance.mjs'
 import { createWorkAi } from './bedrock-ai.mjs'
 import zlib from 'node:zlib'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const vertexTiers = createRequire(import.meta.url)('./vertex-auth.cjs')
 // Only the gateway may hold provider secrets, never a forked work space.
-const workAi = createWorkAi()
+const workAi = createWorkAi(process.env, {
+  ecoBalance: createEcoBalance({
+    project: process.env.OPENGATEWAY_STATE_PROJECT,
+    token: vertexTiers.accessToken,
+  }),
+})
+delete process.env.OPENGATEWAY_API_KEY
 delete process.env.AWS_BEDROCK_API_KEY
 delete process.env.AWS_BEDROCK_BASE_URL
 delete process.env.ASARI_API_KEYS
@@ -411,8 +419,19 @@ const MIME = {
   '.otf': 'font/otf',
   '.pdf': 'application/pdf',
 }
+// Only advertise a full class when the operator has verified the provider quota
+// and both gateway limits can admit it. The browser cannot raise those limits.
+const recordLimits = recordAiLimitsFromEnv()
+const behaviorMeta =
+  process.env.WEB_BEHAVIOR_PARALLEL === '24' &&
+  Math.min(recordLimits.inFlight, recordLimits.totalInFlight) >= 24
+    ? '<meta name="web-behavior-parallel" content="24">'
+    : ''
 const FRAME_SCRIPT =
-  '<script src="/__web/frame.js' + (vertexTiers.ADVANCED_ENABLED ? '?adv=1' : '') + '"></script>'
+  behaviorMeta +
+  '<script src="/__web/frame.js' +
+  (vertexTiers.ADVANCED_ENABLED ? '?adv=1' : '') +
+  '"></script>'
 
 /** App schemes become same-origin paths on the web, so CSP that names a scheme also allows 'self'. */
 const WEB_SCHEMES = /^(https?|data|blob|wss?|mediastream|filesystem):$/i
@@ -583,7 +602,7 @@ function allowedAppFile(file) {
   )
 }
 
-const recordAiLimiter = createRecordAiLimiter()
+const recordAiLimiter = createRecordAiLimiter(recordLimits)
 /**
  * the light 생기부 page's signed browser cookie (record-ai.mjs createRecordCookie). Its secret
  * is the same on every server and after a restart (WEB_RECORD_COOKIE_SECRET); without it a
@@ -634,6 +653,7 @@ async function sendLightPage(res, file, title, headers, req) {
   const page = await fsp.readFile(path.join(RECORD_PAGE_DIR, file), 'utf8').catch(() => null)
   if (!page) return send(res, 503, title + ' 화면을 준비하고 있어요. 잠시 뒤 다시 열어 주세요.')
   const head =
+    (file === 'record-web.html' ? behaviorMeta : '') +
     '<base href="/__file' +
     encodeURI(RECORD_PAGE_DIR) +
     '/"><link rel="icon" href="/__web/icon.png"><link rel="stylesheet" href="/__web/announcements.css">'

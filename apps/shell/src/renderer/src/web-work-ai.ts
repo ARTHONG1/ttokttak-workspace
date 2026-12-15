@@ -1,12 +1,20 @@
 /** Shared by the light pages and work tools inside /app. No provider settings cross the wire. */
 import type { AiStreamChunk } from '@genoffice/ai-provider'
 
+export type WebBehavior = {
+  length: 'medium' | 'long'
+  grade: number | null
+  notes: string
+  custom: boolean
+}
+
 type StreamRequest = {
   requestId: string
   system: string
   messages: { text: string; images?: { base64: string; mime: string }[] }[]
   maxTokens?: number
   feature?: string
+  behavior?: WebBehavior
 }
 
 const listeners = new Set<(chunk: AiStreamChunk) => void>()
@@ -49,6 +57,7 @@ async function aiStream(request: StreamRequest): Promise<void> {
         system: request.system,
         text: request.messages.map((message) => message.text).join('\n\n'),
         maxTokens: request.maxTokens,
+        ...(route === 'record' && request.behavior ? { behavior: request.behavior } : {}),
         ...(images.length > 0 ? { images } : {}),
       }),
     })
