@@ -1,11 +1,21 @@
 /** Shared by the light pages and work tools inside /app. No provider settings cross the wire. */
 import type { AiStreamChunk } from '@genoffice/ai-provider'
+import type { DraftKey } from '../../../../../web/runtime/record-policy.mjs'
+import type { SchoolLevel } from './record/record-core'
 
-export type WebBehavior = {
-  length: 'medium' | 'long'
+export type WebRecordDraft = DraftKey & {
+  school: SchoolLevel | ''
   grade: number | null
   notes: string
   custom: boolean
+  subject?: string
+  unit?: string
+  task?: string
+  standard?: string
+  level?: string
+  area?: string
+  activity?: string
+  content?: string
 }
 
 type StreamRequest = {
@@ -14,7 +24,7 @@ type StreamRequest = {
   messages: { text: string; images?: { base64: string; mime: string }[] }[]
   maxTokens?: number
   feature?: string
-  behavior?: WebBehavior
+  draft?: WebRecordDraft
 }
 
 const listeners = new Set<(chunk: AiStreamChunk) => void>()
@@ -57,7 +67,7 @@ async function aiStream(request: StreamRequest): Promise<void> {
         system: request.system,
         text: request.messages.map((message) => message.text).join('\n\n'),
         maxTokens: request.maxTokens,
-        ...(route === 'record' && request.behavior ? { behavior: request.behavior } : {}),
+        ...(route === 'record' && request.draft ? { draft: request.draft } : {}),
         ...(images.length > 0 ? { images } : {}),
       }),
     })

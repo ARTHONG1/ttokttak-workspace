@@ -6,7 +6,7 @@ import '@genoffice/ui/ai-model-picker.css'
 import { useI18n } from './locale'
 import { useSubscriptionConnection } from './subscription-client'
 import { isWebEdition } from './edition'
-import { webWorkAi, type WebBehavior } from './web-work-ai'
+import { webWorkAi, type WebRecordDraft } from './web-work-ai'
 import { friendlyAiErrorMessage } from './ai-error-text'
 
 /** What the 특화 기능 pages share: one AI turn, the clipboard, the back button and a toast. */
@@ -81,7 +81,7 @@ export async function askAi(
     grammar?: string
     feature?: string
     requestId?: string
-    behavior?: WebBehavior
+    draft?: WebRecordDraft
     /** 생기부: the same request in 똑딱AI's short format (only the built-in model gets it) */
     compact?: {
       system: string
@@ -125,7 +125,7 @@ export async function askAi(
     }
     const result = desktop
       ? desktop.api.aiStream({ ...request, settings: desktop.settings })
-      : webWorkAi.aiStream({ ...request, behavior: extra.behavior })
+      : webWorkAi.aiStream({ ...request, draft: extra.draft })
     result.catch((error: unknown) => {
       off()
       reject(error instanceof Error ? error : new Error(String(error)))

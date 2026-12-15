@@ -19,6 +19,12 @@ it receives text first (Gemma); failures may send the same text through up to fi
 Hoonify accounts in sequence. For new medium and long elementary behavior drafts with
 an explicit grade and no custom instruction, a separately enabled **OpenGateway** route
 may next send that grade and the observation notes to DeepSeek Flash Eco via Sionic AI.
+The additional, default-off `OPENGATEWAY_ALL_RECORDS=1` setting extends this route to
+all lengths and to subject, elementary evaluation and activity drafts. These also
+require an explicit grade and no custom instruction. Only school level, grade,
+notes and the relevant subject, unit, assignment, standard and achievement level
+or activity area, title and description are used. The separate name field,
+other students, revisions and other providers’ drafts are not sent to OpenGateway.
 The shared Firestore balance check stores a cooldown timestamp, not student content.
 If the preceding routes are disabled, unavailable or unsuccessful, text goes to
 Bedrock when enabled (Sydney by default, up to four models), then to Vertex AI if needed.

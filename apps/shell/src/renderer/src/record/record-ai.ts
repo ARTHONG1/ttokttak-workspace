@@ -5,7 +5,7 @@
  * (apps/saenggibu/src/renderer/src/record/record-ai.ts); the pages use only these three.
  */
 import { isWebEdition } from '../edition'
-import { webWorkAi, type WebBehavior } from '../web-work-ai'
+import { webWorkAi, type WebRecordDraft } from '../web-work-ai'
 import { askAi } from '../special-common'
 import {
   GENERATE_AT_ONCE,
@@ -24,6 +24,7 @@ const calledOff = new Set<string>()
 
 /** whether the AI chosen in settings is the built-in 똑딱AI (so it is, when that cannot be read) */
 async function onBuiltInAi(): Promise<boolean> {
+  if (isWebEdition()) return false
   try {
     return (await window.aiOffice?.getAiSettings?.())?.provider === 'local'
   } catch {
@@ -43,15 +44,16 @@ export async function askRecordAi(
   text: string,
   id: string,
   compact?: RecordTurn,
-  behavior?: WebBehavior,
+  draft?: WebRecordDraft,
 ): Promise<string> {
   const ask = (turn?: RecordTurn): Promise<string> =>
     askAi(system, text, [], 4000, {
       feature: 'school_record',
       requestId: id,
-      behavior,
+      draft,
       ...(turn ? { compact: turn } : {}),
     })
+  if (isWebEdition()) return ask()
   if (!compact || !(await onBuiltInAi())) return ask(compact)
   const request = { ...compact, grammar: entryGrammar(compact.text) }
   const replies: string[] = []

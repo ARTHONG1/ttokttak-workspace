@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { validEcoDraft } from '../runtime/opengateway.mjs'
-import { cleanDraft, fits, neisBytes } from '../runtime/behavior.mjs'
+import { cleanDraft, fits, neisBytes, target } from '../runtime/record-policy.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseRecordAiRequest } from '../runtime/record-ai.mjs'
@@ -13,8 +13,24 @@ const turn = {
   maxTokens: 4000,
   behavior,
 }
-const flower =
+const single =
   '교실 화분 물 주기를 맡아 아침마다 흙의 마른 정도를 살피고, 시든 잎을 따 준 뒤 물을 나누어 주며 이름표를 다시 붙이고 자란 모습을 적어 둠.'
+const flower = [
+  single,
+  '화분을 돌보는 순서를 모둠 친구들과 정할 때 각자 맡고 싶은 일을 먼저 물어보고 차례가 겹친 날에는 서로 맡은 일을 조정함.',
+  '관찰한 잎의 색깔과 크기를 날짜에 맞춰 기록하고 지난주 그림과 나란히 놓아 새잎이 자란 부분을 친구들에게 설명함.',
+  '친구가 물을 준 시각을 알기 어렵다고 이야기하자 화분 옆에 함께 쓰는 기록표를 놓고 물을 준 뒤에는 바로 시각을 적어 다음 순서의 친구가 확인할 수 있게 함.',
+].join(' ')
+const medium = { kind: 'behavior', length: 'medium' }
+const long = { kind: 'behavior', length: 'long' }
+function sized(n, count) {
+  const left = n - (count * 6 - 1)
+  return Array.from(
+    { length: count },
+    (_, i) =>
+      `${i}${'가'.repeat(Math.floor(left / (count * 3)))}${i === 0 ? 'x'.repeat(left % (count * 3)) : ''}함.`,
+  ).join(' ')
+}
 const complete = (content) =>
   Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] })
 const env = {
@@ -58,7 +74,7 @@ test('a failed Hoonify correction goes to AWS without forwarding conversation; l
   )
   assert.equal(calls.length, 3)
   for (const body of calls) {
-    assert.match(body.messages[0].content, /170~195/)
+    assert.match(body.messages[0].content, /700~800/)
     assert.doesNotMatch(body.messages[0].content, /300~400/)
   }
   assert.doesNotMatch(JSON.stringify(calls[2]), /짧음/)
@@ -66,7 +82,7 @@ test('a failed Hoonify correction goes to AWS without forwarding conversation; l
 })
 
 test('Vertex corrects once on either side of long limits; reject final mismatch instead of logging it', async () => {
-  for (const n of [249, 250, 350, 351]) {
+  for (const n of [899, 900, 1150, 1151]) {
     let count = 0,
       accepted = 0
     const ai = createWorkAi({}, { onSuccess: () => accepted++ })
@@ -77,17 +93,17 @@ test('Vertex corrects once on either side of long limits; reject final mismatch 
         vertex: async (_, req, ok) => {
           count++
           ok('test')
-          assert.match(req.system, /250~350/)
-          return '가'.repeat(n - 2) + '함.'
+          assert.match(req.system, /900~1150/)
+          return sized(n, 5)
         },
       },
     )
-    if (n === 249 || n === 351) {
+    if (n === 899 || n === 1151) {
       await assert.rejects(ask)
       assert.equal(count, 2)
       assert.equal(accepted, 0)
     } else {
-      assert.equal((await ask).length, n)
+      assert.equal(neisBytes(await ask), n)
       assert.equal(count, 1)
       assert.equal(accepted, 1)
     }
@@ -162,7 +178,7 @@ test('recheck before a repair without sending key or notes to the model catalog'
   )
 })
 
-test('Eco corrects a short answer once with an assistant turn and accepts the supplied example', async () => {
+test('Eco corrects a short answer once with an assistant turn and accepts a four-sentence paragraph', async () => {
   const { ask, calls, successes } = setup([complete('짧음.'), complete(flower)])
   assert.equal(await ask(), flower)
   assert.equal(successes[0].provider, 'opengateway')
@@ -179,17 +195,15 @@ test('Eco corrects a short answer once with an assistant turn and accepts the su
     temperature: 0.75,
     max_tokens: 1200,
   })
-  assert.match(first.body.messages[1].content, /^초등학교 3학년 생특.*'화분 돌보기'/)
-  assert.match(first.body.messages[0].content, /길이 기준 예시/)
+  assert.match(first.body.messages[1].content, /^초등학교 3학년 행동특성.*'화분 돌보기'/)
+  assert.match(first.body.messages[0].content, /3~4문장, 전체 나이스 700~800바이트/)
   assert.equal(repair.body.max_tokens, 600)
-  assert.deepEqual(repair.body.messages.slice(2), [
-    { role: 'assistant', content: '짧음.' },
-    {
-      role: 'user',
-      content:
-        '위 문장은 나이스 7바이트로 150바이트에 143바이트 모자랍니다. 기존 내용을 살리면서 구체적인 행동·결과 어구를 조금 보태 150~200바이트가 되도록 늘려 다시 한 문장으로 작성하세요. 마침표는 마지막 한 번만 쓰세요.',
-    },
-  ])
+  assert.deepEqual(repair.body.messages[2], { role: 'assistant', content: '짧음.' })
+  assert.equal(repair.body.messages[3].role, 'user')
+  assert.match(
+    repair.body.messages[3].content,
+    /1문장, 나이스 7바이트.*693바이트 이상 늘리고 3~4문장/,
+  )
 })
 
 test('Eco never sends another provider its rejected draft; correction and regeneration budgets are per student', async () => {
@@ -207,10 +221,10 @@ test('Eco never sends another provider its rejected draft; correction and regene
 
 test('submitted system/user pair stays byte-exact for both lengths', async () => {
   for (const [length, digest] of Object.entries({
-    medium: '97037cfbe5809ea9fc61f71fbeb056f3cf5359d37c247cb308d0c1d8e6e77cd2',
-    long: 'f84fcaa431d5dbec71802e595738ac4378e1de913fa491ac4b6361f29bdf4d3e',
+    medium: '01db5f3f5255102562665b419c8b66eeb0d02d6a7d376df256cdf20b0b2b709e',
+    long: '465fbcf1550a0442a1756f8bd04523e47abf91b488ce9fbfce2bc45db44d1d01',
   })) {
-    const reply = length === 'medium' ? flower : ('가'.repeat(50) + '함.').repeat(5)
+    const reply = length === 'medium' ? flower : sized(1000, 5)
     const { calls, ask } = setup([complete(reply)])
     assert.equal(await ask({ ...turn, behavior: { ...behavior, length } }), reply)
     const content = calls[0].body.messages.map((m) => m.content).join('\n')
@@ -222,8 +236,16 @@ test('normal limits, dedicated fatal filters, 80% threshold and Markdown cleanup
   assert.equal(neisBytes('·🙂A'), 7)
   assert.equal(cleanDraft('## 학생은 **관찰**\n기록함.'), '관찰 기록함.')
   assert.equal(cleanDraft('OO는 화분을 살핌.'), '화분을 살핌.')
-  for (const n of [149, 150, 200, 201])
-    assert.equal(fits('medium', 'a'.repeat(n - 4) + '함.'), n >= 150 && n <= 200)
+  assert.equal(fits(medium, single), false)
+  assert.equal(fits(medium, flower), true)
+  assert.equal(fits(medium, Array(4).fill(single).join(' ')), false)
+  for (const n of [699, 700, 800, 801]) {
+    for (const count of [2, 3, 4, 5]) {
+      const text = sized(n, count)
+      assert.equal(neisBytes(text), n)
+      assert.equal(fits(medium, text), n >= 700 && n <= 800 && count >= 3 && count <= 4)
+    }
+  }
   for (const term of [
     '日',
     'キ',
@@ -240,21 +262,18 @@ test('normal limits, dedicated fatal filters, 80% threshold and Markdown cleanup
     '함, ',
     '임. ',
   ])
-    assert.equal(validEcoDraft('medium', term + flower.slice(3)), false, term)
-  const base = '가'.repeat(50)
-  assert.equal(validEcoDraft('long', (base + '함.').repeat(4) + base + '기타.'), true)
-  assert.equal(validEcoDraft('long', (base + '함.').repeat(4) + base + '한다.'), false)
-  assert.equal(validEcoDraft('long', (base + '함.').repeat(3) + (base + '기타.').repeat(2)), false)
-  assert.equal(validEcoDraft('long', '가'.repeat(349) + '함.'), false)
+    assert.equal(validEcoDraft(medium, term + flower.slice(3)), false, term)
+  const base = sized(1000, 5)
+  assert.equal(validEcoDraft(long, base.replace('함.', '기타.')), true)
+  assert.equal(validEcoDraft(long, base.replace('함.', '한다.')), false)
+  assert.equal(validEcoDraft(long, base.replace('함.', '기타.').replace('함.', '기타.')), false)
+  assert.equal(validEcoDraft(long, sized(1151, 5)), false)
 })
 
 test('oversized answer receives only one shrink request using the exact difference', async () => {
-  const { calls, ask } = setup([complete('가'.repeat(67) + '.'), complete(flower)])
+  const { calls, ask } = setup([complete(sized(802, 4)), complete(flower)])
   assert.equal(await ask(), flower)
-  assert.equal(
-    calls[1].body.messages[3].content,
-    '위 문장은 나이스 202바이트로 200바이트를 2바이트 넘습니다. 덜 중요한 어구를 덜어 150~200바이트가 되도록 줄여 다시 한 문장으로 작성하세요. 마침표는 마지막 한 번만 쓰세요.',
-  )
+  assert.match(calls[1].body.messages[3].content, /802바이트.*2바이트 이상 줄이고 3~4문장/)
 })
 
 test('only enabled elementary new drafts without custom instructions use Eco', async () => {
@@ -342,4 +361,150 @@ test('24 concurrent students retain isolated prompts, independent results and on
   assert.equal(winners.length, 24)
   assert.ok(winners.includes('hoonify'))
   assert.ok(winners.includes('opengateway'))
+})
+
+const lesson = {
+  subject: '과학',
+  unit: '환경',
+  task: '화분 관찰',
+  standard: '변화 비교',
+  level: '보통',
+}
+const fields = {
+  subject: { school: 'high', ...lesson },
+  elementary: { school: 'elementary', ...lesson },
+  activity: { school: 'middle', area: '동아리활동', activity: '식물부', content: '관찰 그림' },
+  behavior: { school: 'elementary' },
+}
+const labels = {
+  'very-short': '매우 짧게',
+  short: '짧게',
+  medium: '보통',
+  long: '길게',
+  'very-long': '매우 길게',
+}
+const expanded = { ...ecoEnv, OPENGATEWAY_ALL_RECORDS: '1' }
+function request(kind, length) {
+  const draft = { ...behavior, kind, length, ...fields[kind] }
+  const system = '기본 원칙\n   - 매우 짧게/짧게/보통: 1문장\n- 보통: 3문장\n- 길게: 5문장'
+  const text = `추가자료\n- 학생 성취도: 보통\n- 요청된 분량 수준: ${labels[length]} (1문장, 120자 안팎)\n- 개별 관찰 기록: 화분 돌보기`
+  return { system, text, draft }
+}
+
+test('only the fields appropriate to the requested draft are retained', () => {
+  const body = request('subject', 'medium')
+  const parse = (extra) => parseRecordAiRequest({ ...body, draft: { ...body.draft, ...extra } })
+  assert.deepEqual(parse({ model: 'x', name: 'x', area: 'x' }).request.draft, body.draft)
+  for (const bad of [
+    { kind: '__proto__' },
+    { length: 'constructor' },
+    { kind: ['subject'] },
+    { length: [] },
+    { school: 'elementary' },
+    { grade: 4 },
+    { grade: '1' },
+    { custom: 1 },
+    { notes: 'x'.repeat(40000) },
+    { level: '1' },
+    { task: null },
+    { standard: '' },
+  ])
+    assert.equal(parse(bad).ok, false)
+  assert.equal(parseRecordAiRequest({ ...body, behavior }).ok, false)
+  assert.equal(parseRecordAiRequest({ ...body, draft: null }).ok, false)
+  assert.equal(parse({ notes: '', grade: null }).ok, true)
+})
+
+test('wider routing needs explicit enablement, grade and no custom instructions', async () => {
+  for (const [config, extra] of [
+    [ecoEnv, {}],
+    [expanded, { grade: null }],
+    [expanded, { custom: true }],
+  ]) {
+    const input = request('activity', 'medium')
+    Object.assign(input.draft, extra)
+    const { ask, calls } = setup([complete(sized(150, 1))], config, () =>
+      assert.fail('unexpected catalog access'),
+    )
+    await ask(input)
+    assert.equal(calls[0].headers.Authorization, 'Bearer aws')
+  }
+})
+
+for (const kind of Object.keys(fields)) {
+  for (const length of Object.keys(labels)) {
+    test(`${kind} ${length}: all four providers repair to one shared target with independent instructions`, async () => {
+      const input = parseRecordAiRequest(request(kind, length)).request
+      const { min, max, from, to } = target(input.draft)
+      const reply =
+        length === 'medium' && kind === 'behavior'
+          ? flower
+          : sized(length === 'medium' ? 150 : Math.floor((min + max) / 2), from)
+      const rejected = kind === 'behavior' && length === 'medium' ? single : sized(min - 1, from)
+      const prompts = new Set()
+      for (const [provider, config] of Object.entries({
+        hoonify: env,
+        opengateway: expanded,
+        bedrock: { AWS_BEDROCK_API_KEY: 'aws' },
+        vertex: {},
+      })) {
+        const calls = [],
+          winners = []
+        const answer = (system, text) => {
+          calls.push({ system, text })
+          return calls.length === 1 ? rejected : reply
+        }
+        const ai = createWorkAi(config, {
+          ecoBalance: { take: async () => ({ finish: async () => {} }) },
+          onSuccess: ({ provider }) => winners.push(provider),
+          fetch: async (url, opts) => {
+            if (url.endsWith('/models')) return catalog()
+            const { messages } = JSON.parse(opts.body)
+            return complete(answer(messages[0].content, messages.at(-1).content))
+          },
+        })
+        const output = await ai.answer('record', input, {
+          vertex: async (_, turn, ok) => {
+            assert.equal('draft' in turn, false)
+            ok('mock')
+            return answer(turn.system, turn.text)
+          },
+        })
+        assert.equal(output, reply)
+        assert.deepEqual(winners, [provider])
+        assert.equal(calls.length, 2)
+        const { system, text } = calls[0]
+        prompts.add(system)
+        assert.ok(
+          system.includes(
+            `${from === to ? from : from + '~' + to}문장, 전체 나이스 ${min}~${max}바이트`,
+          ),
+        )
+        assert.doesNotMatch(system, /보통: 3문장|짧게\/짧게\/보통|길게: 5문장/)
+        assert.doesNotMatch(text, /120자 안팎/)
+        assert.match(text, /화분 돌보기/)
+        assert.ok(calls[1].text.includes(`${neisBytes(rejected)}바이트`))
+        if (provider === 'opengateway') {
+          assert.doesNotMatch(system + text, /추가자료|기본 원칙/)
+          if (kind === 'activity') assert.match(text, /동아리활동.*식물부.*관찰 그림/)
+          if (input.draft.subject) assert.match(text, /과학.*환경.*화분 관찰.*변화 비교.*보통/)
+        } else {
+          assert.match(text, /- 학생 성취도: 보통/)
+          assert.match(system, /기본 원칙/)
+        }
+      }
+      assert.equal(prompts.size, 4)
+    })
+  }
+}
+
+test('single-sentence medium targets reject multiple sentences, stock praise and indicative endings', () => {
+  for (const kind of ['subject', 'elementary', 'activity']) {
+    const key = { kind, length: 'medium' }
+    assert.equal(fits(key, sized(150, 1)), true)
+    assert.equal(fits(key, sized(150, 2)), false)
+    assert.equal(fits(key, sized(150, 1).replace('함.', '한다.')), false)
+    assert.equal(fits(key, sized(150, 1).replace('함.', '돋보임.')), false)
+    assert.equal(fits(key, cleanDraft('1.5배 ' + sized(145, 1))), true)
+  }
 })

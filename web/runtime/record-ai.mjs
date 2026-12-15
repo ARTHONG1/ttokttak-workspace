@@ -21,6 +21,7 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { target } from './record-policy.mjs'
 
 export const MAX_TEXT = 40_000
 export const MAX_TOKENS = 4000
@@ -118,10 +119,67 @@ export function createRecordCookie(secret) {
   }
 }
 
+// Whitelist each kind separately. Do not forward whole form objects to providers.
+function readDraft(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const { kind, length, grade, school, custom } = raw
+  try {
+    target({ kind, length })
+  } catch {
+    return null
+  }
+  if (
+    typeof custom !== 'boolean' ||
+    !(
+      grade === null ||
+      (Number.isInteger(grade) && grade >= 1 && grade <= (school === 'elementary' ? 6 : 3))
+    )
+  )
+    return null
+  if (kind === 'behavior') {
+    if (school !== (grade ? 'elementary' : '')) return null
+  } else {
+    if (!['elementary', 'middle', 'high'].includes(school)) return null
+    if (kind !== 'activity' && (school === 'elementary') !== (kind === 'elementary')) return null
+  }
+  const draft = { kind, length, grade, school, custom }
+  const fields =
+    kind === 'behavior'
+      ? []
+      : kind === 'activity'
+        ? ['area', 'activity', 'content']
+        : ['subject', 'unit', 'task', 'standard', 'level']
+  let total = 0
+  for (const name of ['notes', ...fields]) {
+    const value = raw[name]
+    if (typeof value !== 'string') return null
+    total += value.length
+    if (total > MAX_TEXT) return null
+    draft[name] = value.trim()
+    if (
+      !draft[name] &&
+      !['unit', 'activity'].includes(name) &&
+      !(name === 'notes' && kind !== 'behavior')
+    )
+      return null
+  }
+  if (draft.level && !['최상', '상', '보통', '하', '최하'].includes(draft.level)) return null
+  return draft
+}
+
 /** the page's JSON → { ok: true, request: { system, text, maxTokens } } or { ok: false, error } */
 export function parseRecordAiRequest(body) {
   const result = parseTextRequest(body, MAX_TOKENS)
-  if (!result.ok || body.behavior === undefined) return result
+  if (!result.ok) return result
+  if (body.draft !== undefined) {
+    const draft = readDraft(body.draft)
+    if (!draft || body.behavior !== undefined)
+      return { ok: false, error: '항목과 생성 정보를 확인해 주세요.' }
+    result.request.draft = draft
+    return result
+  }
+  // Older behavior clients already send an explicit target, unlike legacy revisions.
+  if (body.behavior === undefined) return result
   const { length, grade, notes, custom } = body.behavior ?? {}
   if (
     !['medium', 'long'].includes(length) ||

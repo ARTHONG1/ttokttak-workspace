@@ -4,7 +4,14 @@ import type { ReactElement } from 'react'
 import { isWebEdition } from '../edition'
 import { behaviorText } from '../i18n/strings-record-behavior'
 import { useI18n } from '../locale'
-import type { WebBehavior } from '../web-work-ai'
+import type { WebRecordDraft } from '../web-work-ai'
+import {
+  cleanDraft,
+  fits,
+  neisBytes as draftBytes,
+  target,
+  type DraftKey,
+} from '../../../../../../web/runtime/record-policy.mjs'
 import { ExtensionSendGuide } from '../extension-send-guide'
 import { FeatureVideoButton, RECORD_VIDEO } from '../sign/sign-video'
 import {
@@ -52,6 +59,7 @@ import {
   sessionsFrom,
   studentsFromCsv,
   studentsToCsv,
+  subjectOf,
   subjectRequest,
   templateCsv,
   workFrom,
@@ -113,20 +121,45 @@ type Works = Record<RecordMode, Work>
 
 const elementaryGrades = [1, 2, 3, 4, 5, 6]
 
-function webBehaviorLength(mode: RecordMode, work: Work): WebBehavior['length'] | undefined {
-  if (!isWebEdition() || mode !== 'behavior') return undefined
-  return work.length === 'medium' || work.length === 'long' ? work.length : undefined
+function draftKey(mode: RecordMode, work: Work): DraftKey {
+  const kind = mode === 'subject' && work.info.schoolLevel === 'elementary' ? 'elementary' : mode
+  return { kind, length: work.length }
 }
 
-// The web gateway counts all non-ASCII characters as three bytes, not just Hangul.
-function fitsWebBehavior(text: string, length: WebBehavior['length']): boolean {
-  if (length === 'long') {
-    const chars = Array.from(text).length
-    return chars >= 250 && chars <= 350
+function webDraft(mode: RecordMode, work: Work, student: Student): WebRecordDraft {
+  const { info } = work
+  const common = {
+    ...draftKey(mode, work),
+    notes: student.notes.trim(),
+    custom: Boolean(work.instructions.trim()),
   }
-  let bytes = 0
-  for (const ch of text) bytes += ch.charCodeAt(0) <= 127 ? 1 : 3
-  return bytes >= 150 && bytes <= 200
+  if (mode === 'behavior') {
+    const grade = elementaryGrades.find((n) => String(n) === info.grade) ?? null
+    return { ...common, grade, school: grade ? 'elementary' : '' }
+  }
+  const school = info.schoolLevel
+  const gradeNumber = Number(/^([1-6])(?:\s*학년)?$/u.exec(info.grade.trim())?.[1])
+  const grade = gradeNumber <= (school === 'elementary' ? 6 : 3) ? gradeNumber : null
+  if (mode === 'activity') {
+    return {
+      ...common,
+      school,
+      grade,
+      area: areaLabel(info),
+      activity: info.activityName.trim(),
+      content: info.activityContent.trim(),
+    }
+  }
+  return {
+    ...common,
+    school,
+    grade,
+    subject: subjectOf(info),
+    unit: info.unitName.trim(),
+    task: info.assignmentDesc.trim(),
+    standard: info.achievementStandard.trim(),
+    level: student.level,
+  }
 }
 
 /** the settings of the last visit; the students start empty */
@@ -385,7 +418,8 @@ export function SchoolRecord({
   } | null>(null)
 
   const work = works[mode]
-  const behaviorLength = webBehaviorLength(mode, work)
+  const webBehavior = isWebEdition() && mode === 'behavior'
+  const goal = isWebEdition() ? target(draftKey(mode, work)) : null
   const resultName = RESULT_NAME[mode]
   const modeBusy = busy[mode]
   const anyBusy = modeBusy.length > 0
@@ -545,46 +579,24 @@ export function SchoolRecord({
   const writeOne = async (m: RecordMode, student: Student, id: string): Promise<string> => {
     const w = worksRef.current[m]
     const order = w.students.findIndex((s) => s.id === student.id) + 1 || undefined
-    const length = webBehaviorLength(m, w)
-    const behavior = length
-      ? {
-          length,
-          grade: elementaryGrades.find((n) => String(n) === w.info.grade) ?? null,
-          notes: student.notes.trim(),
-          custom: Boolean(w.instructions.trim()),
+    const draft = isWebEdition() ? webDraft(m, w, student) : undefined
+    const compact = draft
+      ? undefined
+      : {
+          system: COMPACT_SYSTEM,
+          text: compactRequest(m, w.info, w.length, w.instructions, student),
+          examples: compactExamples(m),
         }
-      : undefined
-    // 똑딱AI's own request: the notes sorted, with model answers ahead of it
-    const compact = {
-      system: COMPACT_SYSTEM,
-      text: compactRequest(m, w.info, w.length, w.instructions, student),
-      examples: compactExamples(m),
-    }
-    const reply =
+    const [system, text] =
       m === 'subject'
-        ? await askRecordAi(
-            SUBJECT_SYSTEM,
-            subjectRequest(w.info, w.length, w.instructions, student, order),
-            id,
-            compact,
-          )
+        ? [SUBJECT_SYSTEM, subjectRequest(w.info, w.length, w.instructions, student, order)]
         : m === 'activity'
-          ? await askRecordAi(
-              ACTIVITY_SYSTEM,
-              activityRequest(w.info, w.length, w.instructions, student, order),
-              id,
-              compact,
-            )
-          : await askRecordAi(
-              BEHAVIOR_SYSTEM,
-              behaviorRequest(w.length, w.instructions, student, order),
-              id,
-              compact,
-              behavior,
-            )
-    const out = cleanReply(reply)
+          ? [ACTIVITY_SYSTEM, activityRequest(w.info, w.length, w.instructions, student, order)]
+          : [BEHAVIOR_SYSTEM, behaviorRequest(w.length, w.instructions, student, order)]
+    const reply = await askRecordAi(system, text, id, compact, draft)
+    const out = draft ? cleanDraft(reply) : cleanReply(reply)
     if (!out) throw new Error('AI가 빈 답을 보냈어요. 다시 해 주세요.')
-    if (length && !fitsWebBehavior(out, length)) throw new Error(behaviorText(lang, 'invalid'))
+    if (draft && !fits(draft, out)) throw new Error(behaviorText(lang, 'invalid'))
     return out
   }
 
@@ -619,7 +631,9 @@ export function SchoolRecord({
     let firstError = ''
     try {
       const fullClass =
-        webBehaviorLength(m, worksRef.current[m]) &&
+        isWebEdition() &&
+        m === 'behavior' &&
+        (worksRef.current[m].length === 'medium' || worksRef.current[m].length === 'long') &&
         document.querySelector('meta[name="web-behavior-parallel"][content="24"]')
       const parallel = fullClass ? 24 : (studentsAtOnceOverride ?? (await studentsAtOnce()))
       if (currentRevision !== revision.current[m] || stop.current[m]) return
@@ -1132,7 +1146,7 @@ export function SchoolRecord({
         <p className="sr-note">
           AI가 쓴 글은 초안이에요. 나이스에 넣기 전에 꼭 읽고 고쳐 주세요. 학생 이름은 AI에 보내지
           않고, 관찰 기록과{' '}
-          {behaviorLength
+          {webBehavior
             ? behaviorText(lang, 'shared')
             : mode === 'behavior'
               ? '지시사항'
@@ -1157,13 +1171,16 @@ export function SchoolRecord({
                 onPick={(length) => patch(mode, (w) => ({ ...w, length }))}
                 testId="record-length"
               />
-              {behaviorLength && (
-                <p className="sf-box-sub" aria-live="polite">
-                  {behaviorText(lang, behaviorLength)}
+              {goal && (
+                <p className="sf-box-sub" data-testid="record-draft-target" aria-live="polite">
+                  {behaviorText(lang, 'target', {
+                    bytes: `${goal.min}~${goal.max}`,
+                    count: goal.from === goal.to ? goal.from : `${goal.from}~${goal.to}`,
+                  })}
                 </p>
               )}
             </div>
-            {behaviorLength && (
+            {webBehavior && (
               <label className="sf-field">
                 <span>{behaviorText(lang, 'grade')}</span>
                 <select
@@ -1220,6 +1237,7 @@ export function SchoolRecord({
                 <label className="sf-field">
                   <span>학년 (선택)</span>
                   <input
+                    data-testid="record-subject-grade"
                     value={work.info.grade}
                     onChange={(e) => patchInfo({ grade: e.target.value })}
                     placeholder="예: 3"
@@ -1263,6 +1281,7 @@ export function SchoolRecord({
                 <label className="sf-field sr-span-2">
                   <span>단원 (선택)</span>
                   <input
+                    data-testid="record-unit"
                     value={work.info.unitName}
                     onChange={(e) => patchInfo({ unitName: e.target.value })}
                     placeholder="예: 문학의 이해"
@@ -1595,7 +1614,7 @@ export function SchoolRecord({
             <ol className="sr-students">
               {work.students.map((s, i) => {
                 const writing = modeBusy.includes(s.id)
-                const bytes = neisBytes(s.result)
+                const bytes = goal ? draftBytes(s.result) : neisBytes(s.result)
                 const key = mode + ':' + s.id
                 const warn = anyBusy ? undefined : alike.get(s.id)
                 const near = anyBusy ? undefined : closest.get(s.id)

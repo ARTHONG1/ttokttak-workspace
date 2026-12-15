@@ -1,6 +1,6 @@
 /** Server-only text chain. With Hoonify active, reserve at least 30s of 90s for Vertex. */
 import { createEco, ECO_MODEL } from './opengateway.mjs'
-import { behaviorTurn, checkedDraft } from './behavior.mjs'
+import { recordTurn, checkedDraft } from './behavior.mjs'
 import { createHoonifyPool } from './hoonify-pool.mjs'
 
 const HOONIFY_URL = 'https://api.hoonify.ai/v1/chat/completions'
@@ -19,7 +19,7 @@ const RECORD_SAMPLING = {
 }
 
 // Only replace the renderer's length instructions, not a student's '보통' achievement level.
-function mediumRecord(turn) {
+function legacyMediumRecord(turn) {
   const subject = turn.system.includes('교과 세부능력 및 특기사항(세특)')
   const activity = turn.system.includes('「창의적 체험활동 상황」 특기사항')
   if (!subject && !activity) return turn
@@ -167,19 +167,20 @@ export function createWorkAi(env = process.env, deps = {}) {
   }
 
   async function answer(route, request, { signal, vertex }) {
-    const { behavior, ...base } = request
-    const length = route === 'record' ? behavior?.length : undefined
-    const promptBase = length ? behaviorTurn(base, length) : base
-    const turn =
+    const { behavior, draft, ...base } = request
+    const entry =
       route === 'record'
-        ? { ...promptBase, system: promptBase.system + '\n' + RECORD_RULE }
-        : promptBase
+        ? (draft ?? (behavior && { ...behavior, kind: 'behavior', school: 'elementary' }))
+        : undefined
+    const turn = route === 'record' ? { ...base, system: base.system + '\n' + RECORD_RULE } : base
+    const forProvider = (provider) => (entry ? recordTurn(turn, entry, provider) : turn)
     signal?.throwIfAborted()
     const textOnly = !turn.images?.length
     const active = textOnly && pool?.routes.has(route)
     const start = now()
     if (active) {
-      const prompt = route === 'record' ? mediumRecord(turn) : turn
+      const prompt =
+        route === 'record' && !entry ? legacyMediumRecord(turn) : forProvider('hoonify')
       const gemmaTurn = route === 'record' ? gemmaRecord(prompt) : prompt
       const sampling = gemmaTurn === prompt ? HOONIFY_SAMPLING : RECORD_SAMPLING
       const tried = new Set()
@@ -190,7 +191,7 @@ export function createWorkAi(env = process.env, deps = {}) {
         if (!slot) break
         let result
         try {
-          result = await checkedDraft(length, gemmaTurn, (draft) => {
+          result = await checkedDraft(entry, gemmaTurn, (draft) => {
             signal?.throwIfAborted()
             const timeout = Math.min(deps.hoonifyTimeoutMs ?? 12_000, deadline - now())
             if (timeout <= 0) return { invalid: true }
@@ -209,9 +210,9 @@ export function createWorkAi(env = process.env, deps = {}) {
         if (result.status < 500 && ![0, 200, 401, 402, 403, 429].includes(result.status)) break
       }
     }
-    if (eco && length && textOnly) {
+    if (eco && entry && textOnly) {
       signal?.throwIfAborted()
-      const text = await eco(behavior, signal)
+      const text = await eco(entry, signal)
       signal?.throwIfAborted()
       if (text) {
         success({ provider: 'opengateway', model: ECO_MODEL })
@@ -219,10 +220,10 @@ export function createWorkAi(env = process.env, deps = {}) {
       }
     }
     if (key && url && textOnly) {
-      const deadline = active || length ? Math.min(start + 55_000, now() + 40_000) : Infinity
+      const deadline = active || entry ? Math.min(start + 55_000, now() + 40_000) : Infinity
       for (const model of MODELS) {
         signal?.throwIfAborted()
-        const result = await checkedDraft(length, turn, (draft) => {
+        const result = await checkedDraft(entry, forProvider('bedrock'), (draft) => {
           signal?.throwIfAborted()
           const timeout = Math.min(deps.timeoutMs ?? 15_000, deadline - now())
           if (timeout <= 0) return { invalid: true }
@@ -238,8 +239,8 @@ export function createWorkAi(env = process.env, deps = {}) {
       }
     }
     signal?.throwIfAborted()
-    if (!length) return vertex(signal, turn, (model) => success({ provider: 'vertex', model }))
-    const result = await checkedDraft(length, turn, async (draft) => {
+    if (!entry) return vertex(signal, turn, (model) => success({ provider: 'vertex', model }))
+    const result = await checkedDraft(entry, forProvider('vertex'), async (draft) => {
       signal?.throwIfAborted()
       let model
       const text = await vertex(signal, draft, (id) => {
@@ -248,7 +249,7 @@ export function createWorkAi(env = process.env, deps = {}) {
       signal?.throwIfAborted()
       return { text, model }
     })
-    if (!result.text) throw new Error('Invalid behavior draft')
+    if (!result.text) throw new Error('Invalid record draft')
     success({ provider: 'vertex', model: result.model })
     return result.text
   }
