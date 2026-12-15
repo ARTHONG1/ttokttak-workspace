@@ -95,7 +95,14 @@ test('Vertex corrects once on either side of long limits; reject final mismatch 
 })
 
 const ecoEnv = { OPENGATEWAY_ENABLED: '1', OPENGATEWAY_API_KEY: 'eco', AWS_BEDROCK_API_KEY: 'aws' }
-function setup(responses, config = ecoEnv) {
+const ecoListing = {
+  id: 'deepseek/deepseek-v4.1-flash-eco',
+  status: 'active',
+  endpoints: ['chat_completions'],
+  providers: [{ id: 'sionic-ai', region: 'global' }],
+}
+const catalog = () => Response.json({ data: [ecoListing] })
+function setup(responses, config = ecoEnv, list = catalog) {
   const calls = [],
     statuses = [],
     successes = [],
@@ -103,6 +110,7 @@ function setup(responses, config = ecoEnv) {
   const ai = createWorkAi(config, {
     ecoBalance: { take: async () => ({ finish: async (status) => statuses.push(status) }) },
     fetch: async (url, opts) => {
+      if (url === 'https://apis.opengateway.ai/v1/models') return list(opts)
       calls.push({ url, body: JSON.parse(opts.body), headers: opts.headers })
       return responses.shift()
     },
@@ -117,6 +125,42 @@ function setup(responses, config = ecoEnv) {
     ask: (input = turn) => ai.answer('record', input, { vertex: async () => flower }),
   }
 }
+
+test('no Eco prompt if catalog unavailable, ambiguous or not exclusively Sionic', async () => {
+  for (const result of [
+    null,
+    [],
+    [ecoListing, ecoListing],
+    [{ ...ecoListing, status: 'retired' }],
+    [{ ...ecoListing, providers: [...ecoListing.providers, { id: 'other' }] }],
+  ]) {
+    const { ask, calls } = setup([complete(flower)], ecoEnv, () =>
+      result ? Response.json({ data: result }) : new Response(null, { status: 503 }),
+    )
+    await ask()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].headers.Authorization, 'Bearer aws')
+  }
+})
+
+test('recheck before a repair without sending key or notes to the model catalog', async () => {
+  const checks = []
+  const { ask, calls } = setup([complete('짧음.'), complete(flower)], ecoEnv, (opts) => {
+    checks.push(opts)
+    return checks.length === 1 ? catalog() : Response.json({ data: [] })
+  })
+  await ask()
+  assert.equal(checks.length, 2)
+  for (const opts of checks) {
+    assert.equal(opts.headers?.Authorization, undefined)
+    assert.equal(opts.body, undefined)
+    assert.equal(opts.redirect, 'error')
+  }
+  assert.deepEqual(
+    calls.map((c) => c.headers.Authorization),
+    ['Bearer eco', 'Bearer aws'],
+  )
+})
 
 test('Eco corrects a short answer once with an assistant turn and accepts the supplied example', async () => {
   const { ask, calls, successes } = setup([complete('짧음.'), complete(flower)])
@@ -257,7 +301,8 @@ test('refusal or user cancellation must not reach another provider', async () =>
   let attempts = 0
   const ai = createWorkAi(ecoEnv, {
     ecoBalance: { take: async () => ({ finish: async () => {} }) },
-    fetch: async () => {
+    fetch: async (url) => {
+      if (url.endsWith('/models')) return catalog()
       attempts++
       controller.abort()
       return complete(flower)
@@ -277,7 +322,8 @@ test('24 concurrent students retain isolated prompts, independent results and on
     {
       ecoBalance: { take: async () => ({ finish: async () => {} }) },
       onSuccess: (v) => winners.push(v.provider),
-      fetch: async (_, opts) => {
+      fetch: async (url, opts) => {
+        if (url.endsWith('/models')) return catalog()
         const user = JSON.parse(opts.body).messages[1].content
         const note = user.match(/관찰\d+/)?.[0]
         return complete(note + ' ' + flower)

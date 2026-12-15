@@ -42,7 +42,37 @@ export function validEcoDraft(length, text) {
   return nominal.length * 5 >= sentences.length * 4
 }
 
-// Enabling this route requires confirmation of the provider restriction and shared balance state.
+// OpenGateway documents catalog-based routing, not request-level pinning. Fail closed
+// before each POST, including repairs, if the public listing changes or is unavailable.
+async function sionicOnly(send, signal) {
+  try {
+    const res = await send('https://apis.opengateway.ai/v1/models', {
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+    })
+    if (!res.ok) {
+      await res.body?.cancel()
+      return false
+    }
+    const models = (await res.json()).data.filter((m) => m.id === ECO_MODEL)
+    const model = models[0]
+    return (
+      models.length === 1 &&
+      model.status === 'active' &&
+      Array.isArray(model.endpoints) &&
+      model.endpoints.includes('chat_completions') &&
+      Array.isArray(model.providers) &&
+      model.providers.length === 1 &&
+      model.providers[0].id === 'sionic-ai' &&
+      model.providers[0].region === 'global'
+    )
+  } catch {
+    signal.throwIfAborted()
+    return false
+  }
+}
+
 export function createEco(env, { balance, send, log }) {
   const key = env.OPENGATEWAY_API_KEY?.trim()
   if (env.OPENGATEWAY_ENABLED !== '1' || !key || !balance) return null
@@ -56,6 +86,7 @@ export function createEco(env, { balance, send, log }) {
       answer = null,
       balanceStatus = 0
     try {
+      if (!(await sionicOnly(send, signal))) return null
       signal.throwIfAborted()
       const res = await send(URL, {
         method: 'POST',
