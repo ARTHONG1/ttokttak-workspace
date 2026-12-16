@@ -338,3 +338,37 @@ it('allows intentional omission of masked fields shown by all examples and flags
     { from: '경기과학고등학교_<이름2>', to: '경과영_<이름2>' },
   ])
 })
+
+it('preserves literal 학교1 or 번호1 in source stems and tolerates repeated spaces or long restored names', () => {
+  const input = rows(
+    '가나초_홍길동',
+    '학교1_계획서',
+    '번호1_사진',
+    '홍길동  010-1234-5678',
+    '김철수_' + '가'.repeat(185),
+  )
+  const work = prepare(input, '앞에 2026_ 추가', [], undefined, protect(input, '앞에 2026_ 추가'))
+  const answer = mapping(
+    work.payloads[0].names.map(({ id, stem }) => ({ id, stem: '2026_' + stem })),
+  )
+  const applied = applyAnswers(input, work, [answer])
+  const result = finalNames(applied)
+  expect(result.get('1')).toMatchObject({ name: '2026_학교1_계획서.pdf', review: false })
+  expect(result.get('2')).toMatchObject({ name: '2026_번호1_사진.pdf', review: false })
+  expect(result.get('3')).toMatchObject({
+    name: '2026_홍길동 010-1234-5678.pdf',
+    review: false,
+    adjusted: true,
+  })
+  expect(result.get('4')).toMatchObject({ review: false, adjusted: true })
+
+  // Still rejects stripped brackets and unsafe characters introduced during restoration.
+  const bad = applyAnswers(input, work, [
+    mapping([
+      { id: '0', stem: '2026_학교1_<이름1>' },
+      { id: '3', stem: '2026_<이름1>:010' },
+    ]),
+  ])
+  expect(bad[0]).toMatchObject({ planned: null, reason: 'restore' })
+  expect(bad[3]).toMatchObject({ planned: null, reason: 'restore' })
+})

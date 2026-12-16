@@ -224,3 +224,106 @@ it('does not infer a school from ordinary words or treat an example-only person 
   )
   expect(finalNames(wrong).get('2')?.reason).toBe('unverified')
 })
+
+it('does not treat coincidental same school, grade, date or department in examples as fixed constants', () => {
+  const input = [
+    '가나초_3학년_20261203_수학_홍길동',
+    '가나초_3학년_20261203_수학_김철수',
+    '다라초_2학년_20261204_영어_이영희',
+  ].map((stem, i) => ({ ...rows(3)[i], stem }))
+  const examples = [
+    { id: '0', from: input[0].stem, to: '가나초_3학년_20261203_수학_홍길동_연수이수증' },
+    { id: '1', from: input[1].stem, to: '가나초_3학년_20261203_수학_김철수_연수이수증' },
+  ]
+  const work = prepare(input, '', examples)
+  const ok = applyAnswers(input, work, [
+    mapping([{ id: '2', stem: '다라초_2학년_20261204_영어_이영희_연수이수증' }]),
+  ])
+  expect(finalNames(ok).get('2')).toMatchObject({
+    name: '다라초_2학년_20261204_영어_이영희_연수이수증.pdf',
+    review: false,
+  })
+  // Still flags a missing newly added fixed suffix or mismatched separator.
+  const badSuffix = applyAnswers(input, work, [
+    mapping([{ id: '2', stem: '다라초_2학년_20261204_영어_이영희_다른글자' }]),
+  ])
+  expect(finalNames(badSuffix).get('2')?.reason).toBe('format')
+})
+
+it('accepts normalized dates, zero-padded numbers and shortened schools without format warnings', () => {
+  const dateInput = ['20261203_홍길동', '20261204_김철수', '261205_이영희'].map((stem, i) => ({
+    ...rows(3)[i],
+    stem,
+  }))
+  const dateEx = [
+    { id: '0', from: dateInput[0].stem, to: '홍길동_20261203' },
+    { id: '1', from: dateInput[1].stem, to: '김철수_20261204' },
+  ]
+  const dateRes = applyAnswers(dateInput, prepare(dateInput, '', dateEx), [
+    mapping([{ id: '2', stem: '이영희_20261205' }]),
+  ])
+  expect(finalNames(dateRes).get('2')).toMatchObject({ name: '이영희_20261205.pdf', review: false })
+
+  const numInput = ['01_홍길동', '02_김철수', '5_이영희'].map((stem, i) => ({
+    ...rows(3)[i],
+    stem,
+  }))
+  const numEx = [
+    { id: '0', from: numInput[0].stem, to: '홍길동_01' },
+    { id: '1', from: numInput[1].stem, to: '김철수_02' },
+  ]
+  const numRes = applyAnswers(numInput, prepare(numInput, '', numEx), [
+    mapping([{ id: '2', stem: '이영희_05' }]),
+  ])
+  expect(finalNames(numRes).get('2')).toMatchObject({ name: '이영희_05.pdf', review: false })
+
+  const schoolInput = ['가나초_홍길동', '다라중_김철수', '마바고등학교_이영희'].map((stem, i) => ({
+    ...rows(3)[i],
+    stem,
+  }))
+  const schoolEx = [
+    { id: '0', from: schoolInput[0].stem, to: '홍길동_가나초' },
+    { id: '1', from: schoolInput[1].stem, to: '김철수_다라중' },
+  ]
+  const schoolRes = applyAnswers(schoolInput, prepare(schoolInput, '', schoolEx), [
+    mapping([{ id: '2', stem: '이영희_마바고' }]),
+  ])
+  expect(finalNames(schoolRes).get('2')).toMatchObject({ name: '이영희_마바고.pdf', review: false })
+})
+
+it('scopes school negation to its clause and preserves honest 확인필요 drafts while rejecting hallucinated schools', () => {
+  const input = ['홍길동_20261203', '가나초등학교_김철수_20261203'].map((stem, i) => ({
+    ...rows(2)[i],
+    stem,
+  }))
+  // Negation targets date, not school -> school check stays active.
+  const keepSchoolWork = prepare(input, '학교명 넣고 날짜는 빼 줘', [])
+  const honest = applyAnswers(input, keepSchoolWork, [
+    mapping([
+      { id: '0', stem: '확인필요_홍길동' },
+      { id: '1', stem: '가나초등학교_김철수' },
+    ]),
+  ])
+  expect(honest[0]).toMatchObject({ planned: '확인필요_홍길동', reason: 'school' })
+  expect(finalNames(honest).get('0')).toMatchObject({ review: true, reason: 'school' })
+  expect(finalNames(honest).get('1')).toMatchObject({
+    name: '가나초등학교_김철수.pdf',
+    review: false,
+  })
+
+  const hallucinated = applyAnswers(input, keepSchoolWork, [
+    mapping([{ id: '0', stem: '가나초등학교_홍길동' }]),
+  ])
+  expect(hallucinated[0]).toMatchObject({ planned: null, reason: 'school' })
+
+  // Negation directly targets school -> school check is disabled.
+  const dropSchoolWork = prepare(input, '학교명은 빼고 이름만 남겨 줘', [])
+  const dropped = applyAnswers(input, dropSchoolWork, [
+    mapping([
+      { id: '0', stem: '홍길동' },
+      { id: '1', stem: '김철수' },
+    ]),
+  ])
+  expect(finalNames(dropped).get('0')).toMatchObject({ name: '홍길동.pdf', review: false })
+  expect(finalNames(dropped).get('1')).toMatchObject({ name: '김철수.pdf', review: false })
+})

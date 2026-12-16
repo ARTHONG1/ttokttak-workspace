@@ -1,6 +1,7 @@
 import { BATCH, aiPayload, type AiExample } from './rename-ai'
 import {
   applyOps,
+  hasUnsafeNameChars,
   maskStem,
   newMaskTable,
   resolveDuplicates,
@@ -9,6 +10,7 @@ import {
   splitName,
   unmaskStem,
   type AiPlan,
+  type MaskTable,
 } from './rename-core'
 import {
   detectSchoolRule,
@@ -62,6 +64,45 @@ export function bindExamples(slots: ExampleSlot[], included: Row[]) {
 }
 
 const tokenLabel = (token: string) => /^<([가-힣]+)\d+>$/.exec(token)?.[1] ?? ''
+const BARE_TOKEN = /(?:전화|주민|번호|이메일|이름|학번|학교|직접)\d+/g
+const VARIABLE_VALUE = /^\d+(?:년|월|일|학년|반|번|기|차|호)?$/
+
+function isSchoolExcludedByInstruction(instruction: string): boolean {
+  return (
+    /학교\s*(?:명|이름)?(?:은|는|을|를|도|만)?\s*(?:모두|다|전부|아예)?\s*(?:제외|삭제|빼|제거|없애|지우|지워|안\s*넣|넣지\s*말)/.test(
+      instruction,
+    ) || /(?:제외|삭제|빼|제거|없애)\s*(?:할|하는)?\s*학교/.test(instruction)
+  )
+}
+
+function equivalentField(sourceVal: string, outputVal: string): boolean {
+  if (sourceVal === outputVal) return true
+  if (sameSchoolBase(sourceVal, outputVal)) return true
+  if (/^\d+$/.test(sourceVal) && /^\d+$/.test(outputVal)) {
+    if (Number(sourceVal) === Number(outputVal)) return true
+    if (
+      (sourceVal.length === 6 && outputVal.length === 8 && outputVal === '20' + sourceVal) ||
+      (sourceVal.length === 8 && outputVal.length === 6 && sourceVal === '20' + outputVal)
+    )
+      return true
+  }
+  return false
+}
+
+function hasStrippedToken(plain: string, originalStem: string, table: MaskTable): boolean {
+  const normPlain = plain.normalize('NFC')
+  const matches = normPlain.match(BARE_TOKEN)
+  if (!matches) return false
+  const normOrig = originalStem.normalize('NFC')
+  const plainCounts = new Map<string, number>()
+  for (const token of matches) plainCounts.set(token, (plainCounts.get(token) ?? 0) + 1)
+  for (const [token, count] of plainCounts) {
+    const origCount = normOrig.split(token).length - 1
+    if (count > origCount) return true
+    if (origCount === 0 && table.byToken.has('<' + token + '>')) return true
+  }
+  return false
+}
 
 export function prepare(
   included: Row[],
@@ -106,7 +147,7 @@ export function prepare(
     if (original) mismatchValues.add(original)
   }
   if (omittedLabels.has('학교')) {
-    const expectsSchool = /학교/.test(instruction) && !/제외|삭제|빼|제거|없애/.test(instruction)
+    const expectsSchool = /학교/.test(instruction) && !isSchoolExcludedByInstruction(instruction)
     const hasCustomSchoolRewrite =
       maskedExamples.length >= 2 &&
       maskedExamples.some((ex) => {
@@ -209,13 +250,15 @@ function inferRules(
   examples: AiExample[],
   instruction: string,
   omittedLabels: ReadonlySet<string> = new Set(),
+  allStems: readonly string[] = [],
 ) {
   const samples = examples.map((e) => ({ source: fields(e.from), target: fields(e.to) }))
+  const allFields = allStems.map(fields)
   const first = samples[0]?.target ?? []
   const consistent = samples.length >= 2 && samples.every((s) => s.target.length === first.length)
   const requiresSchool =
     !omittedLabels.has('학교') &&
-    ((/학교\s*(명|이름)/.test(instruction) && !/제외|삭제|빼|제거/.test(instruction)) ||
+    ((/학교\s*(명|이름)/.test(instruction) && !isSchoolExcludedByInstruction(instruction)) ||
       (samples.length >= 2 &&
         examples.every((e) => schoolNames(e.to).some((name) => sameSchoolBase(e.from, name)))))
   const borrowed = new Set(
@@ -229,32 +272,49 @@ function inferRules(
       ),
     ),
   )
-  return (stem: string, value: string): Reason | undefined => {
+  const isFixedSlot = (i: number, part: string): boolean => {
+    if (i % 2 === 1) return true
+    if (instruction.includes(part)) return true
+    if (!samples.every((s) => s.source.includes(part))) return true
+    if (schoolNames(part).length > 0 || VARIABLE_VALUE.test(part)) return false
+    const srcPos = samples[0].source.indexOf(part)
+    if (
+      srcPos >= 0 &&
+      samples.every((s) => s.source[srcPos] === part) &&
+      allFields.some((f) => f[srcPos] && f[srcPos] !== part)
+    )
+      return false
+    return true
+  }
+  return (stem: string, value: string): { reason: Reason; keepPlanned?: boolean } | undefined => {
     const source = fields(stem)
     const output = fields(value)
     // Short endings are ambiguous in ordinary words unless a school field is requested.
     const schools = schoolNames(value).filter((name) => requiresSchool || /학교$|교$/.test(name))
     const commonSchool = schools.length > 0 && schools.every((name) => instruction.includes(name))
-    if (requiresSchool && !schoolNames(stem).length && !commonSchool) return 'school'
+    if (requiresSchool && !schoolNames(stem).length && !commonSchool)
+      return { reason: 'school', keepPlanned: schools.length === 0 }
     if (
       schools.some((name) => !sameSchoolBase(stem, name) && !instruction.includes(name)) ||
       output.some((part) => borrowed.has(part) && !stem.normalize('NFC').includes(part))
     )
-      return 'unverified'
-    if (requiresSchool && !schools.length) return 'unverified'
+      return { reason: 'unverified' }
+    if (requiresSchool && !schools.length) return { reason: 'unverified' }
     if (!consistent || first.length < 3) return
-    if (output.length !== first.length) return 'format'
+    if (output.length !== first.length) return { reason: 'format', keepPlanned: true }
     for (const [i, part] of first.entries()) {
       if (samples.every((s) => s.target[i] === part)) {
-        if (output[i] !== part) return 'format'
+        if (isFixedSlot(i, part) && output[i] !== part)
+          return { reason: 'format', keepPlanned: true }
       } else if (i % 2 === 0) {
         const pos = samples[0].source.indexOf(part)
         if (
           pos >= 0 &&
           samples.every((s) => s.source[pos] === s.target[i]) &&
-          source[pos] !== output[i]
+          source[pos] !== undefined &&
+          !equivalentField(source[pos], output[i])
         )
-          return 'format'
+          return { reason: 'format', keepPlanned: true }
       }
     }
   }
@@ -272,7 +332,12 @@ export function applyAnswers(
 ): Row[] {
   const results = new Map<string, { planned: string | null; reason?: Reason }>()
   const validation = newMaskTable(work.table.selected)
-  const check = inferRules(work.examples, work.instruction, work.omittedLabels)
+  const check = inferRules(
+    work.examples,
+    work.instruction,
+    work.omittedLabels,
+    rows.filter((r) => !r.excluded).map((r) => r.stem),
+  )
   const restore = (raw: string, schoolRule?: SchoolRule | null) =>
     unmaskStem(raw, work.table, (token, original) =>
       schoolRule && token.startsWith('<학교') ? formatSchool(original, schoolRule) : original,
@@ -319,12 +384,14 @@ export function applyAnswers(
       }
       if (
         owned.some((token) => !work.omittedLabels.has(tokenLabel(token))) ||
-        /[<>@]|(?:전화|주민|번호|이메일|이름|학번|학교|직접)\d+/.test(plain) ||
+        /[<>@]/.test(plain) ||
+        hasStrippedToken(plain, row.stem, work.table) ||
         maskStem(plain, validation) !== plain.normalize('NFC')
       )
         return
       const value = restore(raw, work.schoolRule)
-      if (raw.includes('<') && sanitizeStem(value) !== value.normalize('NFC')) return
+      const normalized = value.normalize('NFC').replace(/\s+/g, ' ').trim()
+      if (raw.includes('<') && hasUnsafeNameChars(normalized)) return
       const suffix = splitName(value.trim()).ext.toLowerCase()
       if (
         suffix &&
@@ -333,8 +400,11 @@ export function applyAnswers(
         !row.stem.endsWith(suffix)
       )
         return
-      const reason = check(row.stem, value)
-      results.set(id, { planned: !reason || reason === 'format' ? value : null, reason })
+      const issue = check(row.stem, value)
+      results.set(id, {
+        planned: !issue || issue.keepPlanned ? value : null,
+        reason: issue?.reason,
+      })
     })
   })
   for (const { id, to } of work.examples) {

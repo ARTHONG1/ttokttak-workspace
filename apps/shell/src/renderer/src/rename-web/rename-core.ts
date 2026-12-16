@@ -329,16 +329,19 @@ function fit(stem: string, tail: string): string {
   return result.replace(/[.\s]+$/, '')
 }
 
-export function safeName(name: string): boolean {
+export function hasUnsafeNameChars(name: string): boolean {
   return (
-    !!name &&
+    !name ||
     // eslint-disable-next-line no-control-regex -- prevent unsafe paths and misleading extensions
-    !/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]|[.\s]$|[\ud800-\udfff]/u.test(
+    /[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]|[.\s]$|[\ud800-\udfff]/u.test(
       name,
-    ) &&
-    !RESERVED.test(name) &&
-    encoder.encode(name).length <= 255
+    ) ||
+    RESERVED.test(name)
   )
+}
+
+export function safeName(name: string): boolean {
+  return !hasUnsafeNameChars(name) && encoder.encode(name).length <= 255
 }
 const MAX_STEM = 180
 
