@@ -219,10 +219,33 @@ test('Eco never sends another provider its rejected draft; correction and regene
   assert.doesNotMatch(JSON.stringify(calls[4]), /매사|분량 규칙|sionic/)
 })
 
-test('submitted system/user pair stays byte-exact for both lengths', async () => {
+test('Eco keeps a short trait separate from facts and repairs toward the midpoint', async () => {
+  for (const [length, count, aim, extra, pacing] of [
+    ['medium', 4, 750, 114, /4문장이면 문장당 평균 약 75자, 3문장이면 약 100자/],
+    ['long', 5, 1025, 224, /5문장이면 문장당 평균 약 82자, 4문장이면 약 103자/],
+  ]) {
+    const input = request('behavior', length)
+    input.draft.notes = '착함'
+    input.draft.grade = 5
+    const reply = sized(aim, count)
+    const { ask, calls } = setup([complete(sized(466, count)), complete(reply)])
+    assert.equal(await ask(input), reply)
+    assert.equal(calls.length, 2)
+    const [system, user] = calls[0].body.messages
+    assert.match(user.content, /초등학교 5학년.*관찰 메모: '착함'/)
+    assert.match(system.content, /짧은 키워드.*성향.*일화.*지어내거나/)
+    assert.doesNotMatch(system.content, /각 문장에는 다른 행동/)
+    assert.match(system.content, pacing)
+    const repair = calls[1].body.messages.at(-1).content
+    assert.ok(repair.includes(`약 ${extra}자를 더`))
+    assert.match(repair, /직전 초안은 근거가 아닙니다/)
+  }
+})
+
+test('Eco behavior system/user pair stays byte-exact for both lengths', async () => {
   for (const [length, digest] of Object.entries({
-    medium: '01db5f3f5255102562665b419c8b66eeb0d02d6a7d376df256cdf20b0b2b709e',
-    long: '465fbcf1550a0442a1756f8bd04523e47abf91b488ce9fbfce2bc45db44d1d01',
+    medium: 'd8aed77c6d308ba1e3bd1f5e420e14085f3328ea2c02158760ecfdd82286e795',
+    long: '733d854453d1be7346e3ec4d090ef820d71e66ede71eeda0e2e3b955b39108b0',
   })) {
     const reply = length === 'medium' ? flower : sized(1000, 5)
     const { calls, ask } = setup([complete(reply)])
@@ -274,6 +297,7 @@ test('oversized answer receives only one shrink request using the exact differen
   const { calls, ask } = setup([complete(sized(802, 4)), complete(flower)])
   assert.equal(await ask(), flower)
   assert.match(calls[1].body.messages[3].content, /802바이트.*2바이트 이상 줄이고 3~4문장/)
+  assert.match(calls[1].body.messages[3].content, /의미가 겹치는 구절을 합치세요/)
 })
 
 test('only enabled elementary new drafts without custom instructions use Eco', async () => {
@@ -475,6 +499,10 @@ for (const kind of Object.keys(fields)) {
         assert.equal(calls.length, 2)
         const { system, text } = calls[0]
         prompts.add(system)
+        const ecoBehavior =
+          provider === 'opengateway' && kind === 'behavior' && ['medium', 'long'].includes(length)
+        assert.equal(system.includes('문장당 평균'), ecoBehavior)
+        assert.equal(calls[1].text.includes('직전 초안은 근거가 아닙니다'), ecoBehavior)
         assert.ok(
           system.includes(
             `${from === to ? from : from + '~' + to}문장, 전체 나이스 ${min}~${max}바이트`,
