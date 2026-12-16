@@ -290,3 +290,72 @@ it('preserves hide decisions across edits, supports local school shortening, cle
     close()
   }
 })
+
+it('keeps completed batches on stop, resumes only remaining batches, excludes format rows from bulk retry and confirms clearAll', async () => {
+  const { host, get, type, click, close } = await mount(150)
+  try {
+    type(get('.tr-answer input'), 'ok_0')
+    type(get('.tr-answer:nth-child(2) input'), 'ok_75')
+    const ai = vi.mocked(askRenameAi)
+    const pendingResolvers: Array<
+      (plan: { mode: 'mapping'; summary: string; items: { id: string; stem: string }[] }) => void
+    > = []
+    ai.mockImplementation(async ({ names }) => {
+      // First batch resolves immediately; subsequent batches stay pending until stopped.
+      if (names[0].stem === '0') {
+        return {
+          mode: 'mapping',
+          summary: '',
+          items: names.map((n) => ({
+            ...n,
+            stem: n.stem === '1' ? 'bad-format-name' : 'ok_' + n.stem,
+          })),
+        }
+      }
+      return await new Promise((resolve) => {
+        pendingResolvers.push(resolve)
+      })
+    })
+    await act(async () => {
+      get('.tr-ask-foot .tr-btn').click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    // Stop while batches 1 and 2 are still in flight.
+    await click('.tr-ask-foot .is-busy')
+    // Resolve late responses after stop: they must be ignored.
+    await act(async () => {
+      for (const resolve of pendingResolvers) resolve({ mode: 'mapping', summary: '', items: [] })
+    })
+    // Batch 0 results are preserved (49 ok + 1 format), remaining 100 are interrupted.
+    expect(get('.tr-retry-many').textContent).toContain('남은 100개 이어서 처리')
+    expect(host.querySelector('.is-before .tr-checks')?.textContent).toContain('중단·대기 100')
+
+    // Resume only sends the 100 interrupted rows, not the 1 format row or 49 confirmed rows.
+    ai.mockImplementationOnce(async ({ names }) => ({
+      mode: 'mapping',
+      summary: '',
+      items: names.map((n) => ({ ...n, stem: 'ok_' + n.stem })),
+    }))
+    ai.mockImplementationOnce(async ({ names }) => ({
+      mode: 'mapping',
+      summary: '',
+      items: names.map((n) => ({ ...n, stem: 'ok_' + n.stem })),
+    }))
+    await click('.tr-retry-many')
+    const resumedCount = ai.mock.calls.slice(-2).reduce((sum, [p]) => sum + p.names.length, 0)
+    expect(resumedCount).toBe(100)
+    // Only the 1 format row remains for review, so bulk retry disappears.
+    expect(host.querySelector('.tr-retry-many')).toBeNull()
+
+    // clearAll asks for confirmation when results exist.
+    const confirmMock = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirmMock)
+    await click('.is-before .tr-col-foot .tr-text-btn')
+    expect(host.querySelectorAll('.is-before li')).toHaveLength(150)
+    await click('.is-before .tr-col-foot .tr-text-btn')
+    expect(host.querySelector('[data-testid="rename-step-files"]')).toBeTruthy()
+  } finally {
+    close()
+  }
+})

@@ -105,14 +105,19 @@ test('20 separate requests fill five accounts evenly; overflow goes to AWS witho
   assert.doesNotMatch(JSON.stringify(successes), /private|synthetic|Bearer/)
 })
 
-test('all five Hoonify keys use Gemma sampling without changing Bedrock or Vertex', async () => {
-  const sampling = {
+test('all five Hoonify keys use route-appropriate Gemma sampling without changing Bedrock or Vertex', async () => {
+  const defaultSampling = {
     temperature: 0.9,
     top_p: 0.95,
     presence_penalty: 0.6,
     frequency_penalty: 0.4,
   }
+  const renameSampling = {
+    temperature: 0.1,
+    top_p: 0.9,
+  }
   for (const route of ['record', 'pumui', 'rename', 'quiz']) {
+    const sampling = route === 'rename' ? renameSampling : defaultSampling
     const { ask, calls, backups } = setup(() => fail(503), { HOONIFY_ROUTES: route })
     assert.equal(await ask(route), 'backup')
     assert.equal(calls.length, 9)
@@ -120,9 +125,14 @@ test('all five Hoonify keys use Gemma sampling without changing Bedrock or Verte
       assert.equal(url, endpoint)
       assert.equal(body.model, gemma)
       for (const [key, value] of Object.entries(sampling)) assert.equal(body[key], value)
+      if (route === 'rename') {
+        assert.equal(Object.hasOwn(body, 'presence_penalty'), false)
+        assert.equal(Object.hasOwn(body, 'frequency_penalty'), false)
+      }
     }
     for (const request of [...calls.slice(5).map((call) => call.body), ...backups]) {
-      for (const key of Object.keys(sampling)) assert.equal(Object.hasOwn(request, key), false)
+      for (const key of Object.keys(defaultSampling))
+        assert.equal(Object.hasOwn(request, key), false)
     }
   }
 })

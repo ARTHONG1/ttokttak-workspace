@@ -21,7 +21,8 @@ import {
   type SchoolRule,
 } from './rename-privacy'
 
-type Reason = 'restore' | 'missing' | 'school' | 'format' | 'unverified' | 'invalid'
+export type Reason =
+  'restore' | 'missing' | 'failed' | 'interrupted' | 'school' | 'format' | 'unverified' | 'invalid'
 
 export interface Row {
   position?: number
@@ -324,12 +325,11 @@ function usable(text: string) {
   return /[^.\s]/.test(text) && !/[\ud800-\udfff]/u.test(text)
 }
 
-/** Use only this row's masked input when applying a plan or restoring tokens. */
-export function applyAnswers(
+function evaluateBatches(
   rows: Row[],
   work: ReturnType<typeof prepare>,
-  answers: (AiPlan | null)[],
-): Row[] {
+  batches: Array<{ batch: number; answer: AiPlan | null; fallbackReason?: Reason }>,
+) {
   const results = new Map<string, { planned: string | null; reason?: Reason }>()
   const validation = newMaskTable(work.table.selected)
   const check = inferRules(
@@ -342,19 +342,25 @@ export function applyAnswers(
     unmaskStem(raw, work.table, (token, original) =>
       schoolRule && token.startsWith('<학교') ? formatSchool(original, schoolRule) : original,
     )
-  const previous = work.retry ? finalNames(rows.filter((r) => !r.excluded)) : undefined
   const byId = new Map(rows.map((r) => [r.id, r]))
-  work.payloads.forEach(({ names }, batch) => {
-    const answer = answers[batch]
+  for (const { batch, answer, fallbackReason = 'missing' } of batches) {
+    const payload = work.payloads[batch]
+    if (!payload) continue
+    const { names } = payload
     for (const { id } of names)
-      results.set(id, { planned: null, reason: answer ? 'unverified' : 'missing' })
-    if (!answer) return
+      results.set(id, { planned: null, reason: answer ? 'unverified' : fallbackReason })
+    if (!answer) continue
     const mapped = new Map<string, string | null>()
     if (answer.mode === 'mapping') {
+      let invalidBatch = false
       for (const { id, stem } of answer.items) {
-        if (!names.some((row) => row.id === id)) return
+        if (!names.some((row) => row.id === id)) {
+          invalidBatch = true
+          break
+        }
         mapped.set(id, mapped.has(id) ? null : stem)
       }
+      if (invalidBatch) continue
     }
     names.forEach(({ id, stem }) => {
       const row = byId.get(id)
@@ -406,7 +412,7 @@ export function applyAnswers(
         reason: issue?.reason,
       })
     })
-  })
+  }
   for (const { id, to } of work.examples) {
     const result = results.get(id)
     if (result && result.reason !== 'restore' && (!work.instruction.trim() || !result.planned)) {
@@ -433,6 +439,91 @@ export function applyAnswers(
       results.set(id, { planned: to })
     }
   }
+  return results
+}
+
+/** Apply a single completed batch immediately so partial progress survives stop or failures. */
+export function applyBatchAnswer(
+  rows: Row[],
+  work: ReturnType<typeof prepare>,
+  batchIndex: number,
+  answer: AiPlan | null,
+  fallbackReason: Reason = 'failed',
+  resetPending = false,
+): Row[] {
+  const results = evaluateBatches(rows, work, [{ batch: batchIndex, answer, fallbackReason }])
+  const previous = work.retry ? finalNames(rows.filter((r) => !r.excluded)) : undefined
+  return rows.map((row) => {
+    const answerResult = results.get(row.id)
+    const old = previous?.get(row.id)
+    if (
+      old &&
+      (!answerResult ||
+        (answerResult.reason && (!old.review || (!answerResult.planned && row.planned))))
+    ) {
+      return { ...row, locked: { name: old.name, numbered: old.numbered } }
+    }
+    if (!answerResult) {
+      if (!work.retry && resetPending) {
+        if (work.positions.has(row.id)) {
+          return {
+            ...row,
+            planned: null,
+            reason: 'interrupted',
+            locked: undefined,
+            position: work.positions.get(row.id),
+          }
+        }
+        return { ...row, planned: null, reason: undefined, locked: undefined, position: undefined }
+      }
+      return row
+    }
+    return {
+      ...row,
+      planned: answerResult.planned,
+      reason: answerResult.reason,
+      position: work.positions.get(row.id),
+      locked: undefined,
+    }
+  })
+}
+
+/** Mark unfinished batches as interrupted without touching completed or locked rows. */
+export function markInterruptedBatches(
+  rows: Row[],
+  work: ReturnType<typeof prepare>,
+  unfinishedBatches: readonly number[],
+): Row[] {
+  const ids = new Set<string>()
+  for (const batch of unfinishedBatches) {
+    for (const item of work.payloads[batch]?.names ?? []) ids.add(item.id)
+  }
+  if (!ids.size) return rows
+  return rows.map((row) => {
+    if (!ids.has(row.id) || row.manual !== null) return row
+    if (work.retry && row.planned && !row.reason) return row
+    return {
+      ...row,
+      planned: null,
+      reason: 'interrupted',
+      position: work.positions.get(row.id),
+      locked: undefined,
+    }
+  })
+}
+
+/** Use only this row's masked input when applying a plan or restoring tokens. */
+export function applyAnswers(
+  rows: Row[],
+  work: ReturnType<typeof prepare>,
+  answers: (AiPlan | null)[],
+): Row[] {
+  const results = evaluateBatches(
+    rows,
+    work,
+    work.payloads.map((_, batch) => ({ batch, answer: answers[batch], fallbackReason: 'missing' })),
+  )
+  const previous = work.retry ? finalNames(rows.filter((r) => !r.excluded)) : undefined
   return rows.map((row) => {
     const answer = results.get(row.id)
     const old = previous?.get(row.id)

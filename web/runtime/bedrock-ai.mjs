@@ -17,6 +17,10 @@ const RECORD_SAMPLING = {
   presence_penalty: 0.65,
   frequency_penalty: 0.25,
 }
+const RENAME_SAMPLING = {
+  temperature: 0.1,
+  top_p: 0.9,
+}
 
 // Only replace the renderer's length instructions, not a student's '보통' achievement level.
 function legacyMediumRecord(turn) {
@@ -182,7 +186,12 @@ export function createWorkAi(env = process.env, deps = {}) {
       const prompt =
         route === 'record' && !entry ? legacyMediumRecord(turn) : forProvider('hoonify')
       const gemmaTurn = route === 'record' ? gemmaRecord(prompt) : prompt
-      const sampling = gemmaTurn === prompt ? HOONIFY_SAMPLING : RECORD_SAMPLING
+      const sampling =
+        route === 'rename'
+          ? RENAME_SAMPLING
+          : gemmaTurn === prompt
+            ? HOONIFY_SAMPLING
+            : RECORD_SAMPLING
       const tried = new Set()
       const deadline = start + 15_000
       while (now() < deadline) {

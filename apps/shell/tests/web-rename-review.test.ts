@@ -5,6 +5,8 @@ import {
   bindExamples,
   prepare,
   applyAnswers,
+  applyBatchAnswer,
+  markInterruptedBatches,
   finalNames,
 } from '../src/renderer/src/rename-web/rename-review'
 
@@ -326,4 +328,31 @@ it('scopes school negation to its clause and preserves honest 확인필요 draft
   ])
   expect(finalNames(dropped).get('0')).toMatchObject({ name: '홍길동.pdf', review: false })
   expect(finalNames(dropped).get('1')).toMatchObject({ name: '김철수.pdf', review: false })
+})
+
+it('commits completed batches incrementally and marks remaining batches interrupted or failed', () => {
+  const input = rows(150)
+  const work = prepare(input, '정리', [])
+  expect(work.payloads).toHaveLength(3)
+  // Batch 0 completes first; remaining batches are initialized as interrupted.
+  const after0 = applyBatchAnswer(
+    input,
+    work,
+    0,
+    mapping(work.payloads[0].names.map((n) => ({ ...n, stem: 'ok_' + n.stem }))),
+    'failed',
+    true,
+  )
+  // Batch 1 fails due to network error.
+  const after1 = applyBatchAnswer(after0, work, 1, null, 'failed', false)
+  const finals = finalNames(after1)
+  expect(finals.get('0')).toMatchObject({ name: 'ok_문서0.pdf', review: false })
+  expect(finals.get('49')).toMatchObject({ name: 'ok_문서49.pdf', review: false })
+  expect(finals.get('50')).toMatchObject({ review: true, reason: 'failed' })
+  expect(finals.get('100')).toMatchObject({ review: true, reason: 'interrupted' })
+
+  // Marking batch 2 interrupted keeps batch 0 confirmed intact.
+  const marked = markInterruptedBatches(after1, work, [2])
+  expect(finalNames(marked).get('0')).toMatchObject({ name: 'ok_문서0.pdf', review: false })
+  expect(finalNames(marked).get('149')).toMatchObject({ review: true, reason: 'interrupted' })
 })

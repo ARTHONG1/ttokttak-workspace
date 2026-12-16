@@ -117,3 +117,23 @@ it('saves 97 verified sources after three exclusions and a selective retry', asy
   for (const [i, item] of items.entries())
     expect(await zip.files[item.name].async('string')).toBe(included[i].id)
 })
+
+it('detects single-byte corruption in both aligned and trailing unaligned bytes during fast verification', async () => {
+  const payload = new Uint8Array(1027)
+  for (let i = 0; i < payload.length; i++) payload[i] = i & 0xff
+  const item = { id: '0', file: new File([payload], 'data.bin'), name: 'data.bin' }
+  const progresses: number[] = []
+  const blob = await buildZip([item], (p) => progresses.push(p))
+  expect(blob.size).toBeGreaterThan(payload.length)
+  expect(progresses.at(-1)).toBe(100)
+
+  // Corrupt an aligned 4-byte region and an unaligned trailing byte.
+  for (const offset of [100, 1026]) {
+    const mutated = new Uint8Array(payload)
+    mutated[offset] ^= 1
+    const badZip = await new JSZip()
+      .file(item.name, mutated, { binary: true })
+      .generateAsync({ type: 'arraybuffer', compression: 'STORE' })
+    await expect(verifyZip(badZip, [item])).rejects.toThrow('ZIP content mismatch')
+  }
+})

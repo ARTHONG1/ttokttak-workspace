@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useI18n } from '../locale'
 import { privacyMessages } from './privacy-messages'
 import {
@@ -12,7 +12,7 @@ import type { AiExample } from './rename-ai'
 
 const count = (text: string, n: number) => text.replace('{n}', String(n))
 type Work = ReturnType<typeof prepare>
-export function RenamePrivacy({
+export const RenamePrivacy = memo(function RenamePrivacy({
   instruction,
   report,
   options,
@@ -292,9 +292,15 @@ export function RenamePrivacy({
       </details>
     </section>
   )
-}
+})
 
-export function PayloadPreview({ work, rows }: { work: Work; rows: Row[] }) {
+export const PayloadPreview = memo(function PayloadPreview({
+  work,
+  rows,
+}: {
+  work: Work
+  rows: Row[]
+}) {
   const m = privacyMessages(useI18n().lang)
   const [page, setPage] = useState(0)
   const batches = work.payloads
@@ -365,4 +371,4 @@ export function PayloadPreview({ work, rows }: { work: Work; rows: Row[] }) {
       </details>
     </div>
   )
-}
+})

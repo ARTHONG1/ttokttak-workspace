@@ -11,9 +11,10 @@ import { ZIP_LIMIT_BYTES, buildZip, checkedItems, resultName, totalBytes } from 
 import { ZipOpenError, filesFromDrop, collectFiles } from './rename-zip'
 import { messages as msg } from './rename-messages'
 import {
-  applyAnswers,
+  applyBatchAnswer,
   bindExamples,
   finalNames,
+  markInterruptedBatches,
   prepare,
   type ExampleSlot,
   type Row,
@@ -24,17 +25,20 @@ const MAX_FILES = 1000
 /** batches asked of the AI at the same time */
 const PARALLEL = 4
 
-/** fn over items, at most limit at once; the results keep the items' order. The first error
- *  stops new work and is thrown. */
-async function inPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length)
+/** fn over items, at most limit at once; stops starting new work when shouldStop returns true. */
+async function inPool<T>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<void>,
+  shouldStop?: () => boolean,
+): Promise<void> {
   let next = 0
   let failed = false
   async function worker(): Promise<void> {
-    while (!failed && next < items.length) {
+    while (!failed && !shouldStop?.() && next < items.length) {
       const index = next++
       try {
-        out[index] = await fn(items[index])
+        await fn(items[index], index)
       } catch (err) {
         failed = true
         throw err
@@ -42,7 +46,6 @@ async function inPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<
     }
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return out
 }
 
 /** the most "this file → this name" examples the page takes (it starts with MIN_EXAMPLES) */
@@ -136,6 +139,7 @@ export function TtokRename({
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const stopper = useRef<AbortController | null>(null)
+  const runToken = useRef(0)
   const beforeList = useRef<HTMLUListElement>(null)
   const afterList = useRef<HTMLUListElement>(null)
   const syncing = useRef(false)
@@ -150,7 +154,13 @@ export function TtokRename({
   /** counts the runs, so the new names on the right fade in again each time */
   const [runNo, setRunNo] = useState(0)
 
-  useEffect(() => () => stopper.current?.abort(), [])
+  useEffect(
+    () => () => {
+      runToken.current++
+      stopper.current?.abort()
+    },
+    [],
+  )
   useEffect(() => {
     // the folder picker attribute is not in React's types
     folderInput.current?.setAttribute('webkitdirectory', '')
@@ -187,24 +197,72 @@ export function TtokRename({
   /** the final names of the included rows, made safe and told apart */
   const finals = useMemo(() => finalNames(included), [included])
   const hasResult = step === 'review'
-  const reviewCount = [...finals.values()].filter((f) => f.review).length
-  const changedCount = included.filter((row) => {
-    const f = finals.get(row.id)
-    return f && !f.review && f.name !== row.file.name
-  }).length
+  const hasWork = useMemo(
+    () => hasResult || rows.some((r) => r.planned !== null || r.manual !== null),
+    [hasResult, rows],
+  )
+  useEffect(() => {
+    if (busy !== 'ai' && !hasWork) return
+    const onLeave = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onLeave)
+    return () => window.removeEventListener('beforeunload', onLeave)
+  }, [busy, hasWork])
+  const { reviewCount, failedCount, interruptedCount, adjustedCount } = useMemo(() => {
+    let review = 0,
+      failed = 0,
+      interrupted = 0,
+      adjusted = 0
+    for (const f of finals.values()) {
+      if (f.review) {
+        review++
+        if (f.reason === 'failed') failed++
+        else if (f.reason === 'interrupted') interrupted++
+      } else if (f.numbered || f.adjusted) {
+        adjusted++
+      }
+    }
+    return {
+      reviewCount: review,
+      failedCount: failed,
+      interruptedCount: interrupted,
+      adjustedCount: adjusted,
+    }
+  }, [finals])
+  const changedCount = useMemo(
+    () =>
+      included.filter((row) => {
+        const f = finals.get(row.id)
+        return f && !f.review && f.name !== row.file.name
+      }).length,
+    [included, finals],
+  )
+  const manualCount = useMemo(() => included.filter((r) => r.manual !== null).length, [included])
+  const includedBytes = useMemo(() => included.reduce((sum, r) => sum + r.file.size, 0), [included])
+  const overZipLimit = included.length > 1 && includedBytes > ZIP_LIMIT_BYTES
+  const rowNumbers = useMemo(() => new Map(rows.map((r, i) => [r.id, i + 1])), [rows])
   const filtered = reviewOnly && (reviewCount > 0 || !!editing)
   const search = nameKey(query.trim())
-  const visible = rows.filter((row) => {
-    if (row.id === editing) return true
-    const final = finals.get(row.id)
-    if (filtered && !final?.review) return false
-    return (
-      !search ||
-      nameKey(row.file.name).includes(search) ||
-      !!(final && (row.manual ?? row.planned) && nameKey(final.name).includes(search))
-    )
-  })
-  const pending = hasResult ? visible.filter((r) => finals.get(r.id)?.review) : []
+  const visible = useMemo(
+    () =>
+      rows.filter((row) => {
+        if (row.id === editing) return true
+        const final = finals.get(row.id)
+        if (filtered && !final?.review) return false
+        return (
+          !search ||
+          nameKey(row.file.name).includes(search) ||
+          !!(final && (row.manual ?? row.planned) && nameKey(final.name).includes(search))
+        )
+      }),
+    [rows, editing, finals, filtered, search],
+  )
+  const pending = useMemo(
+    () => (hasResult ? visible.filter((r) => finals.get(r.id)?.review) : []),
+    [hasResult, visible, finals],
+  )
   const active = pending.find((row) => row.id === selected) ?? pending[0]
   const index = pending.indexOf(active)
   const activeIndex = visible.indexOf(active)
@@ -264,7 +322,12 @@ export function TtokRename({
   }
 
   function clearAll(): void {
+    if (hasWork && !window.confirm(msg.clearConfirm)) return
+    runToken.current++
     stopper.current?.abort()
+    stopper.current = null
+    setBusy(null)
+    setProgress('')
     setPrivacy(emptyPrivacy())
     setDraft('')
     setRows([])
@@ -305,11 +368,16 @@ export function TtokRename({
   const retryRows = useMemo(
     () =>
       hasResult && !dirty && ready
-        ? included.filter((row) => row.manual === null && finals.get(row.id)?.review)
+        ? included.filter((row) => {
+            const f = finals.get(row.id)
+            return row.manual === null && !!f?.review && f.reason !== 'format'
+          })
         : [],
     [hasResult, dirty, ready, included, finals],
   )
-  const retryLabel = msg.retryMany.replace('{n}', String(retryRows.length))
+  const retryLabel = (
+    failedCount > 0 || interruptedCount > 0 ? msg.resumeMany : msg.retryMany
+  ).replace('{n}', String(retryRows.length))
   const previewRow = retryRows.find((r) => r.id === previewId)
   function retryWork(single?: Row) {
     return prepare(
@@ -322,43 +390,81 @@ export function TtokRename({
   }
   async function runAi(request = work): Promise<void> {
     if (!ready || busy || !request?.payloads.length || (request.retry && dirty)) return
+    const myRun = ++runToken.current
     const controller = new AbortController()
     stopper.current = controller
     setBusy('ai')
     setError('')
     const { payloads } = request
+    let done = 0
+    let failure = ''
+    let consecutiveFailures = 0
+    let paused = false
+    let firstFreshCommit = !request.retry
+    const settled = new Set<number>()
     try {
-      let done = 0
-      let failure = ''
-      const plans = await inPool(payloads, PARALLEL, async (payload) => {
-        controller.signal.throwIfAborted()
-        try {
-          return await askRenameAi(payload, controller.signal)
-        } catch (err) {
-          if (controller.signal.aborted) throw err
-          failure = err instanceof RenameAiError ? err.message : msg.incomplete
-          return null
-        } finally {
-          done++
-          if (!controller.signal.aborted && payloads.length > 1)
-            setProgress(done + ' / ' + payloads.length + '묶음')
+      await inPool(
+        payloads,
+        PARALLEL,
+        async (payload, batchIndex) => {
+          controller.signal.throwIfAborted()
+          try {
+            const plan = await askRenameAi(payload, controller.signal)
+            if (runToken.current !== myRun || controller.signal.aborted) return
+            consecutiveFailures = 0
+            settled.add(batchIndex)
+            const resetPending = firstFreshCommit
+            firstFreshCommit = false
+            setRows((prev) =>
+              applyBatchAnswer(prev, request, batchIndex, plan, 'failed', resetPending),
+            )
+            if (payloads.length === 1) setSummary(plan.summary)
+            else setSummary('')
+            setDirty(false)
+            if (!request.retry && resetPending) {
+              setReviewOnly(false)
+              setQuery('')
+              setSelected('')
+            }
+            setStep('review')
+          } catch (err) {
+            if (controller.signal.aborted || runToken.current !== myRun) throw err
+            failure = err instanceof RenameAiError ? err.message : msg.incomplete
+            consecutiveFailures++
+            if (consecutiveFailures >= 2) paused = true
+            settled.add(batchIndex)
+            const resetPending = firstFreshCommit
+            firstFreshCommit = false
+            setRows((prev) =>
+              applyBatchAnswer(prev, request, batchIndex, null, 'failed', resetPending),
+            )
+            setDirty(false)
+            if (!request.retry && resetPending) {
+              setReviewOnly(false)
+              setQuery('')
+              setSelected('')
+            }
+            setStep('review')
+          } finally {
+            done++
+            if (runToken.current === myRun && !controller.signal.aborted && payloads.length > 1)
+              setProgress(done + ' / ' + payloads.length + '묶음')
+          }
+        },
+        () => paused || controller.signal.aborted || runToken.current !== myRun,
+      )
+      if (runToken.current !== myRun || controller.signal.aborted) return
+      if (paused) {
+        const remaining = payloads.map((_, i) => i).filter((i) => !settled.has(i))
+        if (remaining.length) {
+          setRows((prev) => markInterruptedBatches(prev, request, remaining))
         }
-      })
-      if (controller.signal.aborted) return
-      setRows(applyAnswers(rows, request, plans))
-      setError(failure)
-      setSummary(plans.length === 1 ? (plans[0]?.summary ?? '') : '')
-      setDirty(false)
-      if (!request.retry) {
-        setReviewOnly(false)
-        setQuery('')
-        setSelected('')
       }
+      setError(failure)
       setPreviewId('')
       setRunNo((n) => n + 1)
-      setStep('review')
     } catch (err) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || runToken.current !== myRun) return
       setError(err instanceof RenameAiError ? err.message : 'AI가 답하지 못했어요. 다시 해 주세요.')
     } finally {
       if (stopper.current === controller) {
@@ -370,6 +476,7 @@ export function TtokRename({
   }
 
   function stop(): void {
+    runToken.current++
     stopper.current?.abort()
     stopper.current = null
     setBusy(null)
@@ -432,9 +539,12 @@ export function TtokRename({
     },
   }
 
-  const exampleIds = new Set(examples.map((e) => e.id))
-  const exampleTo = new Map(examples.map((e) => [e.id, e.to]))
-  const shownSlots = exampleRows.map((entry, i) => ({ ...entry, i })).filter(({ row }) => row)
+  const exampleIds = useMemo(() => new Set(examples.map((e) => e.id)), [examples])
+  const exampleTo = useMemo(() => new Map(examples.map((e) => [e.id, e.to])), [examples])
+  const shownSlots = useMemo(
+    () => exampleRows.map((entry, i) => ({ ...entry, i })).filter(({ row }) => row),
+    [exampleRows],
+  )
 
   const pickers = (
     <>
@@ -546,11 +656,9 @@ export function TtokRename({
                   {msg.target} {included.length} → {msg.result} {included.length - reviewCount}
                 </span>
                 <span>
-                  {msg.manual} {included.filter((r) => r.manual !== null).length} · {msg.adjusted}{' '}
-                  {
-                    [...finals.values()].filter((f) => !f.review && (f.numbered || f.adjusted))
-                      .length
-                  }
+                  {msg.manual} {manualCount} · {msg.adjusted} {adjustedCount}
+                  {failedCount > 0 ? ` · ${msg.failedCount} ${failedCount}` : ''}
+                  {interruptedCount > 0 ? ` · ${msg.interruptedCount} ${interruptedCount}` : ''}
                 </span>
               </div>
             )}
@@ -571,7 +679,7 @@ export function TtokRename({
                     (hover === row.id ? ' is-hover' : '')
                   }
                 >
-                  <span className="tr-no">{rows.indexOf(row) + 1}</span>
+                  <span className="tr-no">{rowNumbers.get(row.id)}</span>
                   <span className="tr-name" title={row.file.name}>
                     {row.file.name}
                   </span>
@@ -588,6 +696,11 @@ export function TtokRename({
                 </li>
               ))}
             </ul>
+            {overZipLimit && (
+              <p className="tr-size-warn" role="status">
+                {msg.sizeOver.replace('{size}', sizeText(includedBytes))}
+              </p>
+            )}
             <div className="tr-col-foot">
               <button
                 type="button"
