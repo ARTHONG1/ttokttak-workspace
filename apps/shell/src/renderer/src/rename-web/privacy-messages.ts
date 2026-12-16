@@ -32,6 +32,13 @@ const zh = {
   confirmAllow: '是否将标出的原文发送给 AI？',
   occurrences: '{n} 处',
   restore: '隐藏的信息已更改。请与原文件名核对。',
+  schoolLocal: '学校简称和全称调整不会发送原文，将在本机还原时自动应用。',
+  maskedMismatch:
+    '示例修改了已隐藏的内容，隐藏状态下 AI 无法按此转换。请改选“按原样发送”或检查示例。',
+  allowSchool: '按原样发送学校名称',
+  draftPending: '请点击“添加”或清空正在输入的自定义隐藏文本后再运行 AI。',
+  draftNotFound: '在文件名、示例和请求中未找到该文本。请修改或清空后再试。',
+  clearDraft: '清空',
 }
 
 const messages = {
@@ -69,6 +76,14 @@ const messages = {
     confirmAllow: '표시한 원문을 AI에 보내도 될까요?',
     occurrences: '{n}곳',
     restore: '가린 정보가 달라졌어요. 원래 이름과 확인해 주세요.',
+    schoolLocal:
+      '학교명 약칭·전체 이름 맞춤은 원문을 AI에 보내지 않고 이 기기에서 복원할 때 자동으로 적용해요.',
+    maskedMismatch:
+      '예시에서 가린 항목을 다르게 바꿨어요. 가린 상태에서는 AI가 이 규칙을 파악할 수 없어요. 그대로 보내기로 바꾸거나 예시를 확인해 주세요.',
+    allowSchool: '학교명 그대로 보내기',
+    draftPending: '입력 중인 직접 가릴 문구를 [추가]하거나 비워야 AI를 실행할 수 있어요.',
+    draftNotFound: '파일 이름·예시·요청문에서 이 문구를 찾지 못했어요. 고치거나 비워 주세요.',
+    clearDraft: '비우기',
   },
   en: {
     title: 'Protect personal information',
@@ -105,6 +120,15 @@ const messages = {
     confirmAllow: 'Send the highlighted original text to the AI?',
     occurrences: 'Occurrences: {n}',
     restore: 'The masked information has changed. Check it against the original file name.',
+    schoolLocal:
+      'School name shortening or expansion is applied locally on this device when restoring, without sending the original names.',
+    maskedMismatch:
+      'An example rewrites a masked value in a way the AI cannot infer while hidden. Choose Send as is for that group or check the examples.',
+    allowSchool: 'Send school names as is',
+    draftPending: 'Add or clear the custom text to mask before running the AI.',
+    draftNotFound:
+      'This text was not found in the file names, examples or request. Edit or clear it.',
+    clearDraft: 'Clear',
   },
   ja: {
     title: '個人情報の保護',
@@ -141,6 +165,14 @@ const messages = {
     confirmAllow: '選択した原文を AI に送信してもよろしいですか？',
     occurrences: '{n} か所',
     restore: '隠した情報が変わっています。元のファイル名と照らし合わせてください。',
+    schoolLocal:
+      '学校名の略称・正式名の変換は原文を送信せず、この端末で復元するときに自動適用します。',
+    maskedMismatch:
+      '例で隠した項目が別の形に書き換えられているため、隠したままでは AI が判断できません。「そのまま送信」に切り替えるか例を確認してください。',
+    allowSchool: '学校名をそのまま送信',
+    draftPending: '入力中の「手動で隠す語句」を追加するか空にしてから AI を実行してください。',
+    draftNotFound: 'ファイル名・例・依頼文に一致する箇所がありません。修正するか空にしてください。',
+    clearDraft: 'クリア',
   },
   fr: {
     title: 'Protection des données personnelles',
@@ -178,6 +210,15 @@ const messages = {
     confirmAllow: 'Envoyer le texte d’origine en surbrillance à l’IA ?',
     occurrences: 'Occurrences : {n}',
     restore: 'Les informations masquées ont changé. Comparez-les au nom de fichier d’origine.',
+    schoolLocal:
+      'L’abréviation ou le développement des noms d’école s’applique localement sur cet appareil lors de la restauration, sans envoyer les originaux.',
+    maskedMismatch:
+      'Un exemple modifie une valeur masquée d’une façon que l’IA ne peut pas déduire tant qu’elle est cachée. Choisissez Envoyer tel quel ou vérifiez les exemples.',
+    allowSchool: 'Envoyer les noms d’école tels quels',
+    draftPending: 'Ajoutez ou effacez le texte personnalisé à masquer avant de lancer l’IA.',
+    draftNotFound:
+      'Ce texte est introuvable dans les noms de fichiers, les exemples ou la demande. Modifiez-le ou effacez-le.',
+    clearDraft: 'Effacer',
   },
   de: {
     title: 'Schutz personenbezogener Daten',
@@ -216,6 +257,16 @@ const messages = {
     occurrences: 'Fundstellen: {n}',
     restore:
       'Die maskierten Angaben haben sich geändert. Vergleichen Sie sie mit dem ursprünglichen Dateinamen.',
+    schoolLocal:
+      'Das Kürzen oder Ausschreiben von Schulnamen wird lokal beim Wiederherstellen auf diesem Gerät angewendet, ohne die Originale zu senden.',
+    maskedMismatch:
+      'Ein Beispiel ändert einen maskierten Wert auf eine Weise, die die KI im verborgenen Zustand nicht erkennen kann. Wählen Sie Unverändert senden oder prüfen Sie die Beispiele.',
+    allowSchool: 'Schulnamen unverändert senden',
+    draftPending:
+      'Fügen Sie den eingegebenen benutzerdefinierten Text hinzu oder leeren Sie das Feld, bevor Sie die KI starten.',
+    draftNotFound:
+      'Dieser Text wurde in Dateinamen, Beispielen und Anfrage nicht gefunden. Ändern oder leeren Sie ihn.',
+    clearDraft: 'Leeren',
   },
   es: {
     title: 'Protección de datos personales',
@@ -253,6 +304,15 @@ const messages = {
     confirmAllow: '¿Enviar a la IA el texto original resaltado?',
     occurrences: 'Coincidencias: {n}',
     restore: 'Los datos ocultos han cambiado. Compáralos con el nombre de archivo original.',
+    schoolLocal:
+      'La abreviación o expansión de nombres de centros se aplica localmente en este dispositivo al restaurar, sin enviar los originales.',
+    maskedMismatch:
+      'Un ejemplo modifica un valor oculto de una forma que la IA no puede deducir mientras esté oculto. Elige Enviar tal cual o revisa los ejemplos.',
+    allowSchool: 'Enviar nombres de centros tal cual',
+    draftPending: 'Añade o borra el texto personalizado para ocultar antes de ejecutar la IA.',
+    draftNotFound:
+      'No se encontró este texto en los nombres de archivo, los ejemplos ni la solicitud. Edítalo o bórralo.',
+    clearDraft: 'Borrar',
   },
   th: {
     title: 'การปกป้องข้อมูลส่วนบุคคล',
@@ -289,6 +349,13 @@ const messages = {
     confirmAllow: 'ส่งข้อความต้นฉบับที่ไฮไลต์ไปยัง AI ไหม',
     occurrences: 'พบ {n} จุด',
     restore: 'ข้อมูลที่ปิดบังไว้เปลี่ยนไป โปรดตรวจสอบเทียบกับชื่อไฟล์เดิม',
+    schoolLocal: 'การย่อหรือขยายชื่อโรงเรียนจะทำบนอุปกรณ์นี้ตอนกู้คืนชื่อโดยไม่ส่งชื่อจริงไปยัง AI',
+    maskedMismatch:
+      'ตัวอย่างมีการเปลี่ยนข้อมูลที่ปิดบังไว้ในแบบที่ AI ไม่สามารถเดาได้ขณะปิดบัง โปรดเลือกส่งตามเดิมหรือตรวจสอบตัวอย่าง',
+    allowSchool: 'ส่งชื่อโรงเรียนตามเดิม',
+    draftPending: 'โปรดกดเพิ่มหรือล้างข้อความที่กำลังพิมพ์ก่อนเรียกใช้ AI',
+    draftNotFound: 'ไม่พบข้อความนี้ในชื่อไฟล์ ตัวอย่าง หรือคำสั่ง โปรดแก้ไขหรือล้างออก',
+    clearDraft: 'ล้าง',
   },
   id: {
     title: 'Perlindungan data pribadi',
@@ -326,6 +393,15 @@ const messages = {
     confirmAllow: 'Kirim teks asli yang disorot ke AI?',
     occurrences: 'Ditemukan di {n} tempat',
     restore: 'Data yang disamarkan telah berubah. Bandingkan dengan nama file asli.',
+    schoolLocal:
+      'Penyingkatan atau perluasan nama sekolah diterapkan secara lokal di perangkat ini saat pemulihan tanpa mengirim nama aslinya.',
+    maskedMismatch:
+      'Contoh mengubah nilai yang disamarkan sehingga AI tidak dapat menebaknya saat disembunyikan. Pilih Kirim apa adanya atau periksa contoh.',
+    allowSchool: 'Kirim nama sekolah apa adanya',
+    draftPending: 'Tambahkan atau hapus teks kustom yang sedang diketik sebelum menjalankan AI.',
+    draftNotFound:
+      'Teks ini tidak ditemukan di nama file, contoh, atau permintaan. Ubah atau hapus.',
+    clearDraft: 'Hapus',
   },
   ru: {
     title: 'Защита персональных данных',
@@ -362,6 +438,15 @@ const messages = {
     confirmAllow: 'Отправить выделенный исходный текст ИИ?',
     occurrences: 'Совпадений: {n}',
     restore: 'Скрытые данные изменились. Сверьте их с исходным именем файла.',
+    schoolLocal:
+      'Сокращение или раскрытие названий школ выполняется локально на этом устройстве при восстановлении без отправки оригиналов.',
+    maskedMismatch:
+      'В примере скрытое значение изменено так, что ИИ не может вывести правило в скрытом виде. Выберите «Отправить как есть» или проверьте примеры.',
+    allowSchool: 'Отправить названия школ как есть',
+    draftPending: 'Добавьте или очистите введённый текст для скрытия перед запуском ИИ.',
+    draftNotFound:
+      'Этот текст не найден в именах файлов, примерах и запросе. Измените или очистите его.',
+    clearDraft: 'Очистить',
   },
   ar: {
     title: 'حماية البيانات الشخصية',
@@ -397,6 +482,14 @@ const messages = {
     confirmAllow: 'هل تريد إرسال النص الأصلي المحدد إلى الذكاء الاصطناعي؟',
     occurrences: 'عدد المواضع: {n}',
     restore: 'تغيّرت البيانات المخفية. قارنها باسم الملف الأصلي.',
+    schoolLocal:
+      'يُطبَّق اختصار أسماء المدارس أو كتابتها كاملةً محليًا على هذا الجهاز عند الاستعادة دون إرسال الأصل.',
+    maskedMismatch:
+      'يعدّل أحد الأمثلة قيمةً مخفية بطريقة لا يستطيع الذكاء الاصطناعي استنتاجها وهي مخفية. اختر الإرسال كما هو أو راجع الأمثلة.',
+    allowSchool: 'إرسال أسماء المدارس كما هي',
+    draftPending: 'أضِف النص المخصّص للإخفاء أو امسحه قبل تشغيل الذكاء الاصطناعي.',
+    draftNotFound: 'لم يُعثر على هذا النص في أسماء الملفات أو الأمثلة أو الطلب. عدّله أو امسحه.',
+    clearDraft: 'مسح',
   },
   pt: {
     title: 'Proteção de dados pessoais',
@@ -433,6 +526,15 @@ const messages = {
     confirmAllow: 'Enviar o texto original destacado à IA?',
     occurrences: 'Ocorrências: {n}',
     restore: 'Os dados ocultos mudaram. Compare-os com o nome original do arquivo.',
+    schoolLocal:
+      'A abreviação ou expansão de nomes de escolas é aplicada localmente neste dispositivo ao restaurar, sem enviar os originais.',
+    maskedMismatch:
+      'Um exemplo altera um valor oculto de uma forma que a IA não consegue deduzir enquanto estiver oculto. Escolha Enviar como está ou revise os exemplos.',
+    allowSchool: 'Enviar nomes de escolas como estão',
+    draftPending: 'Adicione ou limpe o texto personalizado para ocultar antes de executar a IA.',
+    draftNotFound:
+      'Este texto não foi encontrado nos nomes dos arquivos, nos exemplos nem no pedido. Edite ou limpe.',
+    clearDraft: 'Limpar',
   },
   it: {
     title: 'Protezione dei dati personali',
@@ -469,6 +571,16 @@ const messages = {
     confirmAllow: 'Inviare il testo originale evidenziato all’IA?',
     occurrences: 'Occorrenze: {n}',
     restore: 'I dati nascosti sono cambiati. Confrontali con il nome originale del file.',
+    schoolLocal:
+      'L’abbreviazione o l’estensione dei nomi delle scuole viene applicata localmente su questo dispositivo al ripristino, senza inviare gli originali.',
+    maskedMismatch:
+      'Un esempio modifica un valore nascosto in un modo che l’IA non può dedurre finché è mascherato. Scegli Invia così com’è o controlla gli esempi.',
+    allowSchool: 'Invia i nomi delle scuole così come sono',
+    draftPending:
+      'Aggiungi o cancella il testo personalizzato da nascondere prima di avviare l’IA.',
+    draftNotFound:
+      'Questo testo non è presente nei nomi dei file, negli esempi o nella richiesta. Modificalo o cancellalo.',
+    clearDraft: 'Cancella',
   },
   pl: {
     title: 'Ochrona danych osobowych',
@@ -506,6 +618,15 @@ const messages = {
     confirmAllow: 'Wysłać zaznaczony tekst źródłowy do AI?',
     occurrences: 'Liczba wystąpień: {n}',
     restore: 'Ukryte dane się zmieniły. Porównaj je z pierwotną nazwą pliku.',
+    schoolLocal:
+      'Skracanie lub rozwijanie nazw szkół odbywa się lokalnie na tym urządzeniu podczas przywracania, bez wysyłania oryginałów.',
+    maskedMismatch:
+      'Przykład zmienia ukrytą wartość w sposób, którego AI nie może odgadnąć, gdy jest ukryta. Wybierz Wyślij bez zmian lub sprawdź przykłady.',
+    allowSchool: 'Wyślij nazwy szkół bez zmian',
+    draftPending: 'Dodaj lub wyczyść wpisany własny tekst do ukrycia przed uruchomieniem AI.',
+    draftNotFound:
+      'Nie znaleziono tego tekstu w nazwach plików, przykładach ani poleceniu. Zmień go lub wyczyść.',
+    clearDraft: 'Wyczyść',
   },
   cs: {
     title: 'Ochrana osobních údajů',
@@ -542,6 +663,15 @@ const messages = {
     confirmAllow: 'Odeslat zvýrazněný původní text umělé inteligenci?',
     occurrences: 'Počet výskytů: {n}',
     restore: 'Skryté údaje se změnily. Porovnejte je s původním názvem souboru.',
+    schoolLocal:
+      'Zkrácení nebo rozepsání názvů škol se provede lokálně na tomto zařízení při obnovení, aniž by se odeslaly originály.',
+    maskedMismatch:
+      'Příklad mění skrytou hodnotu způsobem, který AI při skrytí nemůže odvodit. Zvolte Odeslat beze změny nebo zkontrolujte příklady.',
+    allowSchool: 'Odeslat názvy škol beze změny',
+    draftPending: 'Před spuštěním AI přidejte nebo vymažte rozepsaný vlastní text ke skrytí.',
+    draftNotFound:
+      'Tento text nebyl nalezen v názvech souborů, příkladech ani v požadavku. Upravte jej nebo vymažte.',
+    clearDraft: 'Vymazat',
   },
   nl: {
     title: 'Bescherming van persoonsgegevens',
@@ -579,6 +709,15 @@ const messages = {
     occurrences: 'Aantal overeenkomsten: {n}',
     restore:
       'De verborgen gegevens zijn gewijzigd. Vergelijk ze met de oorspronkelijke bestandsnaam.',
+    schoolLocal:
+      'Het afkorten of uitschrijven van schoolnamen wordt lokaal op dit apparaat toegepast bij het herstellen, zonder de originelen te verzenden.',
+    maskedMismatch:
+      'Een voorbeeld herschrijft een verborgen waarde op een manier die de AI niet kan afleiden zolang deze verborgen is. Kies Ongewijzigd verzenden of controleer de voorbeelden.',
+    allowSchool: 'Schoolnamen ongewijzigd verzenden',
+    draftPending: 'Voeg de ingevoerde tekst toe of wis het veld voordat je de AI start.',
+    draftNotFound:
+      'Deze tekst is niet gevonden in de bestandsnamen, voorbeelden of opdracht. Pas aan of wis.',
+    clearDraft: 'Wissen',
   },
   ms: {
     title: 'Perlindungan data peribadi',
@@ -616,6 +755,15 @@ const messages = {
     confirmAllow: 'Hantar teks asal yang diserlahkan kepada AI?',
     occurrences: 'Ditemui di {n} tempat',
     restore: 'Maklumat yang disembunyikan telah berubah. Bandingkan dengan nama fail asal.',
+    schoolLocal:
+      'Pemendekan atau peluasan nama sekolah digunakan secara setempat pada peranti ini semasa pemulihan tanpa menghantar nama asal.',
+    maskedMismatch:
+      'Contoh menukar nilai tersembunyi dengan cara yang tidak dapat diteka oleh AI semasa disembunyikan. Pilih Hantar seperti asal atau semak contoh.',
+    allowSchool: 'Hantar nama sekolah seperti asal',
+    draftPending: 'Tambah atau kosongkan teks tersuai yang sedang ditaip sebelum menjalankan AI.',
+    draftNotFound:
+      'Teks ini tidak ditemui dalam nama fail, contoh atau permintaan. Sunting atau kosongkan.',
+    clearDraft: 'Kosongkan',
   },
   he: {
     title: 'הגנה על מידע אישי',
@@ -651,6 +799,14 @@ const messages = {
     confirmAllow: 'לשלוח את הטקסט המקורי המסומן לבינה המלאכותית?',
     occurrences: 'מספר מופעים: {n}',
     restore: 'המידע שהוסתר השתנה. יש להשוות אותו לשם הקובץ המקורי.',
+    schoolLocal:
+      'קיצור או הרחבה של שמות בתי ספר מוחלים מקומית במכשיר זה בעת השחזור, בלי לשלוח את המקור.',
+    maskedMismatch:
+      'דוגמה משנה ערך מוסתר באופן שהבינה המלאכותית אינה יכולה להסיק כשהוא מוסתר. בחרו לשלוח כפי שהוא או בדקו את הדוגמאות.',
+    allowSchool: 'שליחת שמות בתי הספר כפי שהם',
+    draftPending: 'יש להוסיף או לנקות את הטקסט המותאם להסתרה לפני הפעלת הבינה המלאכותית.',
+    draftNotFound: 'טקסט זה לא נמצא בשמות הקבצים, בדוגמאות או בבקשה. ערכו או נקו אותו.',
+    clearDraft: 'ניקוי',
   },
   hi: {
     title: 'निजी जानकारी की सुरक्षा',
@@ -687,6 +843,15 @@ const messages = {
     confirmAllow: 'क्या चिह्नित मूल टेक्स्ट AI को भेजें?',
     occurrences: '{n} जगह',
     restore: 'छिपाई गई जानकारी बदल गई है। इसका मिलान फ़ाइल के मूल नाम से करें।',
+    schoolLocal:
+      'स्कूल के नाम को छोटा या पूरा करना मूल नाम भेजे बिना इस डिवाइस पर पुनर्स्थापन के समय अपने आप लागू होता है।',
+    maskedMismatch:
+      'उदाहरण में छिपाए गए मान को ऐसे बदला गया है जिसे छिपा रहने पर AI नहीं समझ सकता। इस समूह के लिए “जैसे है वैसे भेजें” चुनें या उदाहरण जांचें।',
+    allowSchool: 'स्कूल के नाम जैसे हैं वैसे भेजें',
+    draftPending: 'AI चलाने से पहले टाइप किया गया कस्टम टेक्स्ट जोड़ें या खाली करें।',
+    draftNotFound:
+      'यह टेक्स्ट फ़ाइल नामों, उदाहरणों या अनुरोध में नहीं मिला। इसे बदलें या खाली करें।',
+    clearDraft: 'खाली करें',
   },
   'zh-TW': {
     title: '個人資料保護',
@@ -720,6 +885,13 @@ const messages = {
     confirmAllow: '要將標示的原文傳送給 AI 嗎？',
     occurrences: '{n} 處',
     restore: '隱藏的資訊有變動。請與原始檔名核對。',
+    schoolLocal: '學校簡稱與全稱調整不會傳送原文，會在這部裝置還原時自動套用。',
+    maskedMismatch:
+      '範例改寫了已隱藏的項目，隱藏狀態下 AI 無法推論此規則。請改選「照原樣傳送」或檢查範例。',
+    allowSchool: '照原樣傳送學校名稱',
+    draftPending: '請先按「新增」或清空輸入中的自訂隱藏文字，再執行 AI。',
+    draftNotFound: '在檔名、範例與要求文字中找不到這段內容。請修改或清空。',
+    clearDraft: '清空',
   },
   vi: {
     title: 'Bảo vệ thông tin cá nhân',
@@ -756,6 +928,15 @@ const messages = {
     confirmAllow: 'Gửi phần văn bản gốc được tô sáng cho AI?',
     occurrences: '{n} vị trí',
     restore: 'Thông tin đã ẩn có thay đổi. Hãy đối chiếu với tên tệp gốc.',
+    schoolLocal:
+      'Việc rút gọn hoặc viết đầy đủ tên trường được áp dụng cục bộ trên thiết bị này khi khôi phục mà không gửi tên gốc.',
+    maskedMismatch:
+      'Ví dụ đã đổi giá trị bị ẩn theo cách AI không thể suy luận khi còn ẩn. Hãy chọn Gửi nguyên văn hoặc kiểm tra lại ví dụ.',
+    allowSchool: 'Gửi nguyên văn tên trường',
+    draftPending: 'Hãy thêm hoặc xóa nội dung tùy chỉnh đang nhập trước khi chạy AI.',
+    draftNotFound:
+      'Không tìm thấy nội dung này trong tên tệp, ví dụ hoặc yêu cầu. Hãy sửa hoặc xóa đi.',
+    clearDraft: 'Xóa trắng',
   },
 } satisfies LangDicts<typeof zh>
 

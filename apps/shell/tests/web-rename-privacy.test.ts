@@ -196,3 +196,145 @@ it('sends seven protected targets and separate examples while preserving 293 oth
     after = finalNames(updated)
   for (const r of input.slice(0, 293)) expect(after.get(r.id)?.name).toBe(before.get(r.id)?.name)
 })
+
+it('groups all school names into one review item and ignores ordinary administrative words', () => {
+  const schools = Array.from({ length: 30 }, (_, i) => `새빛${i + 1}초등학교_이수증`)
+  const admin = ['비고_최고_기초_집중', '진행중_작성중_중간보고_모집공고']
+  const input = rows(...schools, ...admin)
+  const report = inspectPrivacy(input, '', [], emptyPrivacy())
+  const schoolGroups = report.groups.filter((g) => g.kind === 'school')
+  expect(schoolGroups).toHaveLength(1)
+  expect(schoolGroups[0].values).toHaveLength(30)
+  for (const word of ['비고', '최고', '기초', '집중', '진행중', '작성중', '중간보고', '모집공고']) {
+    expect(schoolGroups[0].values).not.toContain(word)
+  }
+})
+
+it('keeps schools masked while applying local abbreviation, prefix stripping and full expansion', () => {
+  // 1) Abbreviation: 초등학교/중학교/고등학교 -> 초/중/고
+  const shortInput = rows(
+    '가나초등학교_홍길동_이수증',
+    '다라중학교_김철수_이수증',
+    '마바고등학교_이영희_수료',
+  )
+  const shortEx = [
+    { id: '0', from: shortInput[0].stem, to: '가나초_홍길동_연수이수증' },
+    { id: '1', from: shortInput[1].stem, to: '다라중_김철수_연수이수증' },
+  ]
+  const shortWork = prepare(shortInput, '', shortEx, undefined, protect(shortInput, '', shortEx))
+  expect(shortWork.blocked).toBe(false)
+  expect(shortWork.schoolRule).toEqual({ form: 'short' })
+  const [shortPayload] = shortWork.payloads
+  expect(JSON.stringify(shortPayload)).not.toMatch(/가나초|다라중|마바고|홍길동|김철수|이영희/)
+  expect(shortPayload.examples).toEqual([
+    { from: '<학교1>_<이름1>_이수증', to: '<학교1>_<이름1>_연수이수증' },
+    { from: '<학교2>_<이름2>_이수증', to: '<학교2>_<이름2>_연수이수증' },
+  ])
+  const shortRes = finalNames(
+    applyAnswers(shortInput, shortWork, [
+      mapping(
+        shortPayload.names.map(({ id, stem }) => {
+          const [s, n] = stem.split('_')
+          return { id, stem: `${s}_${n}_연수이수증` }
+        }),
+      ),
+    ]),
+  )
+  expect(shortRes.get('0')).toMatchObject({ name: '가나초_홍길동_연수이수증.pdf', review: false })
+  expect(shortRes.get('1')).toMatchObject({ name: '다라중_김철수_연수이수증.pdf', review: false })
+  expect(shortRes.get('2')).toMatchObject({ name: '마바고_이영희_연수이수증.pdf', review: false })
+
+  // 2) Regional prefix stripping + abbreviation
+  const prefInput = rows(
+    '서울가나초등학교_홍길동',
+    '서울다라중학교_김철수',
+    '서울마바고등학교_이영희',
+    '한빛초등학교_박민수',
+  )
+  const prefEx = [
+    { id: '0', from: prefInput[0].stem, to: '가나초_홍길동' },
+    { id: '1', from: prefInput[1].stem, to: '다라중_김철수' },
+  ]
+  const prefWork = prepare(prefInput, '', prefEx, undefined, protect(prefInput, '', prefEx))
+  expect(prefWork.blocked).toBe(false)
+  expect(prefWork.schoolRule).toEqual({ form: 'short', stripPrefix: '서울' })
+  const prefRes = finalNames(
+    applyAnswers(prefInput, prefWork, [mapping(prefWork.payloads[0].names)]),
+  )
+  expect(prefRes.get('2')).toMatchObject({ name: '마바고_이영희.pdf', review: false })
+  expect(prefRes.get('3')).toMatchObject({ name: '한빛초_박민수.pdf', review: false })
+
+  // 3) Full expansion: 초/중/고 -> 초등학교/중학교/고등학교
+  const fullInput = rows('가나초_홍길동', '다라중_김철수', '마바고_이영희')
+  const fullEx = [
+    { id: '0', from: fullInput[0].stem, to: '가나초등학교_홍길동' },
+    { id: '1', from: fullInput[1].stem, to: '다라중학교_김철수' },
+  ]
+  const fullWork = prepare(fullInput, '', fullEx, undefined, protect(fullInput, '', fullEx))
+  expect(fullWork.blocked).toBe(false)
+  expect(fullWork.schoolRule).toEqual({ form: 'full' })
+  const fullRes = finalNames(
+    applyAnswers(fullInput, fullWork, [mapping(fullWork.payloads[0].names)]),
+  )
+  expect(fullRes.get('2')).toMatchObject({ name: '마바고등학교_이영희.pdf', review: false })
+})
+
+it('allows intentional omission of masked fields shown by all examples and flags arbitrary school rewrites', () => {
+  const input = rows(
+    '010-1234-5678_가나초등학교_홍길동_이수증',
+    '010-9876-5432_다라중학교_김철수_이수증',
+    '010-5555-6666_마바고등학교_이영희_수료',
+  )
+  const examples = [
+    { id: '0', from: input[0].stem, to: '홍길동_이수증' },
+    { id: '1', from: input[1].stem, to: '김철수_이수증' },
+  ]
+  const work = prepare(input, '', examples, undefined, protect(input, '', examples))
+  expect(work.blocked).toBe(false)
+  expect([...work.omittedLabels].sort()).toEqual(['전화', '학교'])
+  const answer = mapping(
+    work.payloads[0].names.map(({ id, stem }) => ({
+      id,
+      stem: stem.split('_')[2] + '_이수증',
+    })),
+  )
+  const res = finalNames(applyAnswers(input, work, [answer]))
+  expect(res.get('0')).toMatchObject({ name: '홍길동_이수증.pdf', review: false })
+  expect(res.get('2')).toMatchObject({ name: '이영희_이수증.pdf', review: false })
+
+  // Arbitrary school rewrite cannot be inferred while schools are hidden, but works once allowed.
+  const customInput = rows('한국과학영재학교_홍길동', '경기과학고등학교_김철수')
+  const customEx = [
+    { id: '0', from: customInput[0].stem, to: '한과영_홍길동' },
+    { id: '1', from: customInput[1].stem, to: '경과영_김철수' },
+  ]
+  const hiddenWork = prepare(
+    customInput,
+    '',
+    customEx,
+    undefined,
+    protect(customInput, '', customEx),
+  )
+  expect(hiddenWork.blocked).toBe(true)
+  expect(hiddenWork.schoolMismatch).toBe(true)
+
+  const allowOpt = emptyPrivacy()
+  const report = inspectPrivacy(customInput, '', customEx, allowOpt)
+  for (const g of report.groups) {
+    const mismatched = g.kind === 'school' || g.values.some((v) => hiddenWork.mismatchValues.has(v))
+    allowOpt.decisions.set(g.key, mismatched ? 'allow' : 'hide')
+  }
+  const allowedWork = prepare(
+    customInput,
+    '',
+    customEx,
+    undefined,
+    inspectPrivacy(customInput, '', customEx, allowOpt),
+  )
+  expect(allowedWork.blocked).toBe(false)
+  expect(allowedWork.payloads[0].names[0].stem).toBe('한국과학영재학교_<이름1>')
+  expect(allowedWork.payloads[0].examples).toEqual([
+    { from: '한국과학영재학교_<이름1>', to: '한과영_<이름1>' },
+    { from: '경기과학고등학교_<이름2>', to: '경과영_<이름2>' },
+  ])
+})

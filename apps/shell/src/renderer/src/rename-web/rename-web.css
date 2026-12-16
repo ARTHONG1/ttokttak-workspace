@@ -1031,6 +1031,13 @@ body {
 .tr-protect .tr-blocked {
   color: var(--tr-warn);
 }
+.tr-protect .tr-local-note {
+  color: var(--tr-blue-2);
+}
+.tr-protect .tr-draft-note {
+  color: var(--tr-blue-2);
+  font-weight: 600;
+}
 .tr-group {
   border-top: 1px solid var(--tr-line-2);
   padding: 6px 0;

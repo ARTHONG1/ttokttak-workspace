@@ -61,7 +61,11 @@ const MASKS: Array<{ label: string; pattern: RegExp }> = [
 export const reserved = /<(?:이메일|주민|전화|번호|이름|학번|학교|직접)\d*/
 
 /** Match only original text. Never run another substitution inside a generated token. */
-export function maskStem(input: string, table: MaskTable): string {
+export function maskStem(
+  input: string,
+  table: MaskTable,
+  aliases?: ReadonlyMap<string, string>,
+): string {
   const stem = input.normalize('NFC')
   let invalid = reserved.test(stem)
   const spans: { start: number; end: number; label: string }[] = []
@@ -92,6 +96,15 @@ export function maskStem(input: string, table: MaskTable): string {
         }
     }
   }
+  if (aliases?.size) {
+    for (const [alias, canonical] of aliases) {
+      const label = table.selected?.get(canonical)
+      if (!alias || !label) continue
+      for (let pos = stem.indexOf(alias); pos >= 0; pos = stem.indexOf(alias, pos + 1)) {
+        spans.push({ start: pos, end: pos + alias.length, label })
+      }
+    }
+  }
   spans.sort((a, b) => a.start - b.start || b.end - a.end)
   let out = '',
     offset = 0
@@ -102,12 +115,13 @@ export function maskStem(input: string, table: MaskTable): string {
       continue
     }
     const value = stem.slice(start, end)
-    let token = table.byValue.get(value)
+    const canonical = aliases?.get(value) ?? value
+    let token = table.byValue.get(canonical)
     if (!token) {
       const n = (table.counts[label] = (table.counts[label] ?? 0) + 1)
       token = '<' + label + n + '>'
-      table.byToken.set(token, value)
-      table.byValue.set(value, token)
+      table.byToken.set(token, canonical)
+      table.byValue.set(canonical, token)
     }
     out += stem.slice(offset, start) + token
     offset = end
@@ -121,11 +135,16 @@ export function maskStem(input: string, table: MaskTable): string {
 }
 
 /** the tokens back to what they hid; a token the table does not know is left out */
-export function unmaskStem(stem: string, table: MaskTable): string {
-  return stem.replace(
-    /<(이메일|주민|전화|번호|이름|학번|학교|직접)\d+>/g,
-    (token) => table.byToken.get(token) ?? '',
-  )
+export function unmaskStem(
+  stem: string,
+  table: MaskTable,
+  transform?: (token: string, original: string) => string,
+): string {
+  return stem.replace(/<(이메일|주민|전화|번호|이름|학번|학교|직접)\d+>/g, (token) => {
+    const original = table.byToken.get(token)
+    if (original === undefined) return ''
+    return transform ? transform(token, original) : original
+  })
 }
 
 // ---------------------------------------------------------------- operations

@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { useI18n } from '../locale'
 import { privacyMessages } from './privacy-messages'
-import { samePosition, type PrivacyOptions, type inspectPrivacy } from './rename-privacy'
+import {
+  samePosition,
+  type PrivacyOptions,
+  type SchoolRule,
+  type inspectPrivacy,
+} from './rename-privacy'
 import type { Row, prepare } from './rename-review'
 import type { AiExample } from './rename-ai'
 
@@ -17,6 +22,10 @@ export function RenamePrivacy({
   busy,
   invalid,
   problem,
+  schoolRule,
+  maskedMismatch,
+  schoolMismatch,
+  mismatchValues,
   draft,
   setDraft,
 }: {
@@ -29,6 +38,10 @@ export function RenamePrivacy({
   busy: boolean
   invalid: boolean
   problem?: string
+  schoolRule?: SchoolRule | null
+  maskedMismatch?: boolean
+  schoolMismatch?: boolean
+  mismatchValues?: ReadonlySet<string>
   draft: string
   setDraft: (value: string) => void
 }) {
@@ -58,9 +71,22 @@ export function RenamePrivacy({
   const fields = [
     ...new Set(examples.flatMap((e) => e.from.normalize('NFC').match(/[가-힣A-Za-z0-9]+/g) ?? [])),
   ]
+  const keepHide = () => new Map([...options.decisions].filter(([, v]) => v === 'hide'))
   const decide = (key: string, action: 'hide' | 'allow') => {
     if (action === 'allow' && !window.confirm(m.confirmAllow)) return
     change({ ...options, decisions: new Map(options.decisions).set(key, action) })
+  }
+  const mismatchGroups = report.groups.filter(
+    (g) =>
+      g.decision !== 'allow' &&
+      ((schoolMismatch && g.kind === 'school') ||
+        (!!mismatchValues?.size && g.values.some((v) => mismatchValues.has(v)))),
+  )
+  const allowMismatched = () => {
+    if (!mismatchGroups.length || !window.confirm(m.confirmAllow)) return
+    const decisions = new Map(options.decisions)
+    for (const g of mismatchGroups) decisions.set(g.key, 'allow')
+    change({ ...options, decisions })
   }
   return (
     <section className="tr-protect" aria-label={m.title}>
@@ -154,16 +180,32 @@ export function RenamePrivacy({
             disabled={busy || !locations.length}
             onClick={() => {
               if (partial && !window.confirm(m.partial)) return
-              change({ custom: [...new Set([...options.custom, ...add])], decisions: new Map() })
+              change({ custom: [...new Set([...options.custom, ...add])], decisions: keepHide() })
               setDraft('')
               setExpand(false)
             }}
           >
             {m.add}
           </button>
+          {value && (
+            <button
+              className="tr-choice tr-clear-draft"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setDraft('')
+                setExpand(false)
+              }}
+            >
+              {m.clearDraft}
+            </button>
+          )}
         </div>
         {value && (
           <div>
+            <p className="tr-draft-note" role="status">
+              {locations.length ? m.draftPending : m.draftNotFound}
+            </p>
             {related.length > 1 && (
               <label>
                 <input
@@ -199,7 +241,7 @@ export function RenamePrivacy({
               onClick={() =>
                 change({
                   custom: options.custom.filter((v) => v !== item.value),
-                  decisions: new Map(),
+                  decisions: keepHide(),
                 })
               }
             >
@@ -208,6 +250,28 @@ export function RenamePrivacy({
           </div>
         ))}
       </details>
+      {schoolRule && !maskedMismatch && (
+        <p className="tr-local-note" role="status">
+          {m.schoolLocal}
+        </p>
+      )}
+      {maskedMismatch && (
+        <div className="tr-blocked" role="alert">
+          <p>{m.maskedMismatch}</p>
+          {mismatchGroups.length > 0 && (
+            <button
+              type="button"
+              className="tr-choice tr-allow-school"
+              disabled={busy}
+              onClick={allowMismatched}
+            >
+              {schoolMismatch && mismatchGroups.every((g) => g.kind === 'school')
+                ? m.allowSchool
+                : m.allow}
+            </button>
+          )}
+        </div>
+      )}
       {invalid && (
         <p className="tr-blocked" role="alert">
           {m.blocked}

@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { it, vi, expect, afterEach } from 'vitest'
+import { LocaleProvider } from '../src/renderer/src/locale'
 import { TtokRename } from '../src/renderer/src/rename-web/TtokRename'
 import { askRenameAi } from '../src/renderer/src/rename-web/rename-ai'
 vi.mock('../src/renderer/src/rename-web/rename-ai', async (importOriginal) => ({
@@ -28,9 +29,13 @@ async function mount(count: number, stems?: string[]) {
   document.body.append(host)
   const root = createRoot(host)
   const get = (sel: string) => host.querySelector<HTMLInputElement>(sel)!
-  const type = (el: HTMLInputElement, value: string) =>
+  const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) =>
     act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+      const proto =
+        el instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value)
       el.dispatchEvent(new Event('input', { bubbles: true }))
     })
   const click = async (sel: string) => {
@@ -39,7 +44,13 @@ async function mount(count: number, stems?: string[]) {
     })
   }
   await act(async () => {
-    root.render(createElement(TtokRename, { backLabel: 'back', onBack: () => {} }))
+    root.render(
+      createElement(
+        LocaleProvider,
+        { initial: 'ko' },
+        createElement(TtokRename, { backLabel: 'back', onBack: () => {} }),
+      ),
+    )
   })
   const picker = get('input[type=file]')
   Object.defineProperty(picker, 'files', {
@@ -214,6 +225,67 @@ it('previews manual position matches, blocks unfinished edits and removes select
     await click('.tr-extra > div:last-child button')
     expect(get('.tr-send-preview pre').textContent).toContain('BETA')
     expect(askRenameAi).not.toHaveBeenCalled()
+  } finally {
+    close()
+  }
+})
+
+it('preserves hide decisions across edits, supports local school shortening, clears draft and unblocks custom school rewrites', async () => {
+  const { host, get, type, click, close } = await mount(3, [
+    '가나초등학교_홍길동_이수증',
+    '다라중학교_김철수_이수증',
+    '마바고등학교_이영희_이수증',
+  ])
+  try {
+    type(get('.tr-answer input'), '가나초_홍길동_연수이수증')
+    type(get('.tr-answer:nth-child(2) input'), '다라중_김철수_연수이수증')
+    // All schools collapse into one group alongside the name group.
+    expect(host.querySelectorAll('.tr-group')).toHaveLength(2)
+    await click('.tr-protect-all')
+    expect(get('.tr-local-note').textContent).toContain('복원할 때')
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(false)
+
+    // Editing the request keeps existing hide decisions intact.
+    type(get('[data-testid="rename-request"]') as HTMLInputElement, '학교명_이름_연수이수증으로')
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(false)
+
+    // Leaving text in the custom mask draft shows an explanation and a quick clear button.
+    await click('.tr-extra summary')
+    type(get('.tr-custom input'), '없는단어')
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(true)
+    expect(get('.tr-draft-note').textContent).toContain('찾지 못했어요')
+    expect(get('.tr-ask-foot .tr-msg').textContent).toContain('비워야')
+    await click('.tr-clear-draft')
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(false)
+
+    // Running AI with masked tokens restores shortened schools locally with zero review warnings.
+    vi.mocked(askRenameAi).mockImplementation(async ({ names }) => ({
+      mode: 'mapping',
+      summary: '학교명_이름_연수이수증',
+      items: names.map(({ id, stem }) => {
+        const [s, n] = stem.split('_')
+        return { id, stem: `${s}_${n}_연수이수증` }
+      }),
+    }))
+    await click('.tr-ask-foot .tr-btn')
+    const outputs = [...host.querySelectorAll<HTMLInputElement>('.is-after li input')].map(
+      (el) => el.value,
+    )
+    expect(outputs).toEqual([
+      '가나초_홍길동_연수이수증',
+      '다라중_김철수_연수이수증',
+      '마바고_이영희_연수이수증',
+    ])
+    expect(get('.is-after .tr-btn').disabled).toBe(false)
+
+    // Switching to an arbitrary school rewrite shows a one-click allow button for schools.
+    type(get('.tr-answer input'), '가나학교별칭_홍길동_연수이수증')
+    type(get('.tr-answer:nth-child(2) input'), '다라학교별칭_김철수_연수이수증')
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(true)
+    expect(get('.tr-allow-school')).toBeTruthy()
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
+    await click('.tr-allow-school')
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(false)
   } finally {
     close()
   }

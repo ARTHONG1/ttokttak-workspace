@@ -3,6 +3,7 @@
  * At most BATCH names go in one request; the request and the masked names are all it sends.
  */
 import { maskStem, parseAiAnswer, type AiPlan, type MaskTable } from './rename-core'
+import { exampleSchoolAliases, type SchoolRule } from './rename-privacy'
 
 // smaller batches answer sooner and run side by side (TtokRename PARALLEL); the server takes up to 100
 export const BATCH = 50
@@ -24,6 +25,7 @@ export function aiPayload(
   table: MaskTable,
   examples: AiExample[] = [],
   format = '',
+  schoolRule?: SchoolRule | null,
 ): {
   version: 1
   format?: string
@@ -33,7 +35,7 @@ export function aiPayload(
 } {
   const shown = examples.slice(0, 5).map(({ from, to }) => ({
     from: maskStem(from, table),
-    to: maskStem(to, table),
+    to: maskStem(to, table, exampleSchoolAliases(from, table.selected, schoolRule)),
   }))
   return {
     version: 1,

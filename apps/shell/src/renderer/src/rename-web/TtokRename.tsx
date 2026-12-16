@@ -112,8 +112,16 @@ export function TtokRename({
   const pm = privacyMessages(useI18n().lang)
   const [privacy, setPrivacy] = useState(emptyPrivacy)
   const [draft, setDraft] = useState('')
-  function resetDecisions() {
-    setPrivacy((prev) => ({ ...prev, decisions: new Map() }))
+  function revokeAllowDecisions() {
+    setPrivacy((prev) => {
+      let changed = false
+      const decisions = new Map<string, 'hide' | 'allow'>()
+      for (const [k, v] of prev.decisions) {
+        if (v === 'hide') decisions.set(k, v)
+        else changed = true
+      }
+      return changed ? { ...prev, decisions } : prev
+    })
   }
   const [rows, setRows] = useState<Row[]>([])
   const [instruction, setInstruction] = useState('')
@@ -171,7 +179,7 @@ export function TtokRename({
   const canAsk = included.length > 0 && missingExamples === 0
 
   function setSlot(index: number, patch: Partial<ExampleSlot>): void {
-    resetDecisions()
+    revokeAllowDecisions()
     setDirty(step === 'review')
     setSlots((prev) => prev.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)))
   }
@@ -241,7 +249,7 @@ export function TtokRename({
             excluded: false,
           }
         })
-      resetDecisions()
+      revokeAllowDecisions()
       setRows((prev) => [...prev, ...added])
       setReviewOnly(false)
       setError('')
@@ -273,7 +281,7 @@ export function TtokRename({
   }
 
   function update(id: string, patch: Partial<Row>): void {
-    if (patch.excluded !== undefined) resetDecisions()
+    if (patch.excluded !== undefined) revokeAllowDecisions()
     if (patch.excluded && hasResult && exampleIds.has(id)) setDirty(true)
     if (patch.excluded)
       setSlots((prev) => prev.map((slot) => (slot.rowId === id ? { rowId: null, to: '' } : slot)))
@@ -643,7 +651,7 @@ export function TtokRename({
                   aria-label="AI에게 요청"
                   disabled={busy !== null}
                   onChange={(e) => {
-                    resetDecisions()
+                    revokeAllowDecisions()
                     setInstruction(e.target.value)
                     setDirty(hasResult)
                   }}
@@ -739,6 +747,10 @@ export function TtokRename({
                 busy={!!busy}
                 invalid={!!work?.invalid}
                 problem={work?.problem}
+                schoolRule={work?.schoolRule}
+                maskedMismatch={!!work?.maskedMismatch}
+                schoolMismatch={!!work?.schoolMismatch}
+                mismatchValues={work?.mismatchValues}
                 draft={draft}
                 setDraft={setDraft}
                 instruction={instruction}
@@ -784,6 +796,18 @@ export function TtokRename({
               ) : missingExamples > 0 && busy === null ? (
                 <p className="tr-msg is-need" data-testid="rename-need-examples">
                   예시 답안을 {missingExamples}개 더 적어 주세요
+                </p>
+              ) : draft.trim() && busy === null ? (
+                <p className="tr-msg is-need" role="status">
+                  {pm.draftPending}
+                </p>
+              ) : work?.maskedMismatch && busy === null ? (
+                <p className="tr-msg is-error" role="alert">
+                  {pm.maskedMismatch}
+                </p>
+              ) : protection.pending > 0 && busy === null ? (
+                <p className="tr-msg is-need" role="status">
+                  {pm.pending.replace('{n}', String(protection.pending))}
                 </p>
               ) : hasResult && reviewCount > 0 && !busy ? (
                 <p className="tr-msg is-need">{msg.incomplete}</p>
