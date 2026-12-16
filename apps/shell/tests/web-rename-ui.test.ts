@@ -181,6 +181,7 @@ it('requires a decision before sending, invalidates permissions and previews the
   try {
     type(get('.tr-answer input'), '학번30000_김하늘')
     type(get('.tr-answer:nth-child(2) input'), '학번30025_김하늘')
+    await click('.tr-switch')
     const send = get('.tr-ask-foot .tr-btn')
     expect(send.disabled).toBe(true)
     vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
@@ -215,6 +216,7 @@ it('previews manual position matches, blocks unfinished edits and removes select
   try {
     type(get('.tr-answer input'), 'ALPHA_이수증')
     type(get('.tr-answer:nth-child(2) input'), 'BETA_이수증')
+    await click('.tr-switch')
     await click('.tr-extra summary')
     await click('.tr-pick button')
     expect(get('.tr-ask-foot .tr-btn').disabled).toBe(true)
@@ -239,6 +241,7 @@ it('preserves hide decisions across edits, supports local school shortening, cle
   try {
     type(get('.tr-answer input'), '가나초_홍길동_연수이수증')
     type(get('.tr-answer:nth-child(2) input'), '다라중_김철수_연수이수증')
+    await click('.tr-switch')
     // All schools collapse into one group alongside the name group.
     expect(host.querySelectorAll('.tr-group')).toHaveLength(2)
     await click('.tr-protect-all')
@@ -355,6 +358,51 @@ it('keeps completed batches on stop, resumes only remaining batches, excludes fo
     expect(host.querySelectorAll('.is-before li')).toHaveLength(150)
     await click('.is-before .tr-col-foot .tr-text-btn')
     expect(host.querySelector('[data-testid="rename-step-files"]')).toBeTruthy()
+  } finally {
+    close()
+  }
+})
+
+it('starts with privacy mode off for immediate raw AI sending and toggles full masking on/off cleanly', async () => {
+  const { host, get, type, click, close } = await mount(2, [
+    '가나초등학교_홍길동_010-1234-5678',
+    '다라중학교_김철수_test@example.org',
+  ])
+  try {
+    const toggle = get('.tr-switch')
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(host.querySelector('.tr-group')).toBeNull()
+
+    type(get('.tr-answer input'), '가나초_홍길동')
+    type(get('.tr-answer:nth-child(2) input'), '다라중_김철수')
+    // Immediately ready without privacy confirmation when OFF.
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(false)
+    const ai = vi.mocked(askRenameAi)
+    ai.mockResolvedValueOnce({
+      mode: 'mapping',
+      summary: '학교 약칭_이름',
+      items: [
+        { id: '1', stem: '가나초_홍길동' },
+        { id: '2', stem: '다라중_김철수' },
+      ],
+    })
+    await click('.tr-ask-foot .tr-btn')
+    const sent = ai.mock.calls[0][0]
+    expect(sent.names.map((n) => n.stem)).toEqual([
+      '가나초등학교_홍길동_010-1234-5678',
+      '다라중학교_김철수_test@example.org',
+    ])
+
+    // Turning ON activates privacy groups and blocks until decided; turning OFF unblocks again.
+    await click('.tr-switch')
+    expect(get('.tr-switch').getAttribute('aria-checked')).toBe('true')
+    expect(host.querySelectorAll('.tr-group').length).toBeGreaterThan(0)
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(true)
+
+    await click('.tr-switch')
+    expect(get('.tr-switch').getAttribute('aria-checked')).toBe('false')
+    expect(host.querySelector('.tr-group')).toBeNull()
+    expect(get('.tr-ask-foot .tr-btn').disabled).toBe(false)
   } finally {
     close()
   }

@@ -39,6 +39,10 @@ const zh = {
   draftPending: '请点击“添加”或清空正在输入的自定义隐藏文本后再运行 AI。',
   draftNotFound: '在文件名、示例和请求中未找到该文本。请修改或清空后再试。',
   clearDraft: '清空',
+  modeOff: '关闭',
+  modeOn: '开启',
+  offDesc: '直接将原文件名发送给 AI，跳过隐藏确认并更快处理（不会发送文件内容）。',
+  onDesc: '发送前在本机隐藏姓名、学校、学号和联系方式，并在本机还原。',
 }
 
 const messages = {
@@ -84,6 +88,11 @@ const messages = {
     draftPending: '입력 중인 직접 가릴 문구를 [추가]하거나 비워야 AI를 실행할 수 있어요.',
     draftNotFound: '파일 이름·예시·요청문에서 이 문구를 찾지 못했어요. 고치거나 비워 주세요.',
     clearDraft: '비우기',
+    modeOff: 'OFF',
+    modeOn: 'ON',
+    offDesc:
+      '확인 절차 없이 파일 이름 원문을 그대로 AI에 보내 빠르게 바꿔요. (파일 내용은 보내지 않아요)',
+    onDesc: '이름·학교·학번·연락처를 가려 보내고, 이 기기에서 원래 정보로 복원해요.',
   },
   en: {
     title: 'Protect personal information',
@@ -129,6 +138,12 @@ const messages = {
     draftNotFound:
       'This text was not found in the file names, examples or request. Edit or clear it.',
     clearDraft: 'Clear',
+    modeOff: 'OFF',
+    modeOn: 'ON',
+    offDesc:
+      'Sends original file names directly to the AI for faster, unrestricted renaming. File contents are never sent.',
+    onDesc:
+      'Masks names, schools, student IDs and contact details before sending, and restores them on this device.',
   },
   ja: {
     title: '個人情報の保護',
@@ -173,6 +188,11 @@ const messages = {
     draftPending: '入力中の「手動で隠す語句」を追加するか空にしてから AI を実行してください。',
     draftNotFound: 'ファイル名・例・依頼文に一致する箇所がありません。修正するか空にしてください。',
     clearDraft: 'クリア',
+    modeOff: 'OFF',
+    modeOn: 'ON',
+    offDesc:
+      '確認手順なしでファイル名原文をそのまま AI に送り素早く処理します（ファイル内容は送信しません）。',
+    onDesc: '氏名・学校名・学籍番号・連絡先を隠して送信し、この端末で復元します。',
   },
   fr: {
     title: 'Protection des données personnelles',
@@ -219,6 +239,12 @@ const messages = {
     draftNotFound:
       'Ce texte est introuvable dans les noms de fichiers, les exemples ou la demande. Modifiez-le ou effacez-le.',
     clearDraft: 'Effacer',
+    modeOff: 'OFF',
+    modeOn: 'ON',
+    offDesc:
+      'Envoie directement les noms de fichiers originaux à l’IA sans étape de masquage (le contenu des fichiers n’est jamais envoyé).',
+    onDesc:
+      'Masque noms, écoles, numéros d’étudiant et coordonnées avant l’envoi, puis les restaure sur cet appareil.',
   },
   de: {
     title: 'Schutz personenbezogener Daten',
@@ -267,6 +293,12 @@ const messages = {
     draftNotFound:
       'Dieser Text wurde in Dateinamen, Beispielen und Anfrage nicht gefunden. Ändern oder leeren Sie ihn.',
     clearDraft: 'Leeren',
+    modeOff: 'AUS',
+    modeOn: 'EIN',
+    offDesc:
+      'Sendet die ursprünglichen Dateinamen direkt an die KI für schnelles Umbenennen (Dateiinhalte werden nie gesendet).',
+    onDesc:
+      'Maskiert Namen, Schulen, Nummern und Kontaktdaten vor dem Senden und stellt sie lokal wieder her.',
   },
   es: {
     title: 'Protección de datos personales',
@@ -313,6 +345,12 @@ const messages = {
     draftNotFound:
       'No se encontró este texto en los nombres de archivo, los ejemplos ni la solicitud. Edítalo o bórralo.',
     clearDraft: 'Borrar',
+    modeOff: 'OFF',
+    modeOn: 'ON',
+    offDesc:
+      'Envía los nombres originales directamente a la IA para renombrar más rápido (nunca se envía el contenido).',
+    onDesc:
+      'Oculta nombres, centros, números de estudiante y contactos antes de enviar, y los restaura en este dispositivo.',
   },
   th: {
     title: 'การปกป้องข้อมูลส่วนบุคคล',
@@ -356,6 +394,10 @@ const messages = {
     draftPending: 'โปรดกดเพิ่มหรือล้างข้อความที่กำลังพิมพ์ก่อนเรียกใช้ AI',
     draftNotFound: 'ไม่พบข้อความนี้ในชื่อไฟล์ ตัวอย่าง หรือคำสั่ง โปรดแก้ไขหรือล้างออก',
     clearDraft: 'ล้าง',
+    modeOff: 'ปิด',
+    modeOn: 'เปิด',
+    offDesc: 'ส่งชื่อไฟล์เดิมให้ AI โดยตรงเพื่อเปลี่ยนชื่อได้เร็วขึ้น (ไม่ส่งเนื้อหาไฟล์)',
+    onDesc: 'ปิดบังชื่อ โรงเรียน รหัสนักเรียน และข้อมูลติดต่อก่อนส่ง แล้วกู้คืนบนอุปกรณ์นี้',
   },
   id: {
     title: 'Perlindungan data pribadi',
@@ -402,6 +444,12 @@ const messages = {
     draftNotFound:
       'Teks ini tidak ditemukan di nama file, contoh, atau permintaan. Ubah atau hapus.',
     clearDraft: 'Hapus',
+    modeOff: 'OFF',
+    modeOn: 'ON',
+    offDesc:
+      'Mengirim nama file asli langsung ke AI tanpa tahap penyamaran agar lebih cepat (isi file tidak pernah dikirim).',
+    onDesc:
+      'Menyamarkan nama, sekolah, nomor siswa, dan kontak sebelum dikirim, lalu memulihkannya di perangkat ini.',
   },
   ru: {
     title: 'Защита персональных данных',
@@ -447,6 +495,12 @@ const messages = {
     draftNotFound:
       'Этот текст не найден в именах файлов, примерах и запросе. Измените или очистите его.',
     clearDraft: 'Очистить',
+    modeOff: 'ВЫКЛ',
+    modeOn: 'ВКЛ',
+    offDesc:
+      'Отправляет исходные имена файлов напрямую ИИ без этапа скрытия для быстрой обработки (содержимое файлов не отправляется).',
+    onDesc:
+      'Скрывает имена, школы, номера и контакты перед отправкой и восстанавливает их на этом устройстве.',
   },
   ar: {
     title: 'حماية البيانات الشخصية',
@@ -490,6 +544,12 @@ const messages = {
     draftPending: 'أضِف النص المخصّص للإخفاء أو امسحه قبل تشغيل الذكاء الاصطناعي.',
     draftNotFound: 'لم يُعثر على هذا النص في أسماء الملفات أو الأمثلة أو الطلب. عدّله أو امسحه.',
     clearDraft: 'مسح',
+    modeOff: 'إيقاف',
+    modeOn: 'تشغيل',
+    offDesc:
+      'يرسل أسماء الملفات الأصلية مباشرة إلى الذكاء الاصطناعي لسرعة أكبر (لا يُرسل محتوى الملفات).',
+    onDesc:
+      'يخفي الأسماء والمدارس وأرقام الطلاب وبيانات الاتصال قبل الإرسال ويستعيدها على هذا الجهاز.',
   },
   pt: {
     title: 'Proteção de dados pessoais',
@@ -535,6 +595,12 @@ const messages = {
     draftNotFound:
       'Este texto não foi encontrado nos nomes dos arquivos, nos exemplos nem no pedido. Edite ou limpe.',
     clearDraft: 'Limpar',
+    modeOff: 'OFF',
+    modeOn: 'ON',
+    offDesc:
+      'Envia os nomes originais diretamente para a IA para renomear mais rápido (o conteúdo dos arquivos nunca é enviado).',
+    onDesc:
+      'Oculta nomes, escolas, matrículas e contatos antes de enviar e restaura tudo neste dispositivo.',
   },
   it: {
     title: 'Protezione dei dati personali',
@@ -581,6 +647,12 @@ const messages = {
     draftNotFound:
       'Questo testo non è presente nei nomi dei file, negli esempi o nella richiesta. Modificalo o cancellalo.',
     clearDraft: 'Cancella',
+    modeOff: 'OFF',
+    modeOn: 'ON',
+    offDesc:
+      'Invia i nomi originali direttamente all’IA per una rinomina più rapida (il contenuto dei file non viene mai inviato).',
+    onDesc:
+      'Nasconde nomi, scuole, matricole e contatti prima dell’invio e li ripristina su questo dispositivo.',
   },
   pl: {
     title: 'Ochrona danych osobowych',
@@ -627,6 +699,12 @@ const messages = {
     draftNotFound:
       'Nie znaleziono tego tekstu w nazwach plików, przykładach ani poleceniu. Zmień go lub wyczyść.',
     clearDraft: 'Wyczyść',
+    modeOff: 'WYŁ',
+    modeOn: 'WŁ',
+    offDesc:
+      'Wysyła oryginalne nazwy plików bezpośrednio do AI bez etapu ukrywania (zawartość plików nigdy nie jest wysyłana).',
+    onDesc:
+      'Ukrywa nazwiska, szkoły, numery i dane kontaktowe przed wysłaniem i przywraca je na tym urządzeniu.',
   },
   cs: {
     title: 'Ochrana osobních údajů',
@@ -672,6 +750,11 @@ const messages = {
     draftNotFound:
       'Tento text nebyl nalezen v názvech souborů, příkladech ani v požadavku. Upravte jej nebo vymažte.',
     clearDraft: 'Vymazat',
+    modeOff: 'VYP',
+    modeOn: 'ZAP',
+    offDesc:
+      'Odesílá původní názvy souborů přímo AI pro rychlejší zpracování (obsah souborů se nikdy neodesílá).',
+    onDesc: 'Před odesláním skryje jména, školy, čísla a kontakty a po odpovědi je lokálně obnoví.',
   },
   nl: {
     title: 'Bescherming van persoonsgegevens',
@@ -718,6 +801,12 @@ const messages = {
     draftNotFound:
       'Deze tekst is niet gevonden in de bestandsnamen, voorbeelden of opdracht. Pas aan of wis.',
     clearDraft: 'Wissen',
+    modeOff: 'UIT',
+    modeOn: 'AAN',
+    offDesc:
+      'Stuurt originele bestandsnamen rechtstreeks naar de AI voor sneller hernoemen (bestandsinhoud wordt nooit verzonden).',
+    onDesc:
+      'Verbergt namen, scholen, nummers en contactgegevens voor verzending en herstelt ze op dit apparaat.',
   },
   ms: {
     title: 'Perlindungan data peribadi',
@@ -764,6 +853,12 @@ const messages = {
     draftNotFound:
       'Teks ini tidak ditemui dalam nama fail, contoh atau permintaan. Sunting atau kosongkan.',
     clearDraft: 'Kosongkan',
+    modeOff: 'MATI',
+    modeOn: 'HIDUP',
+    offDesc:
+      'Menghantar nama fail asal terus ke AI tanpa langkah penyembunyian supaya lebih pantas (kandungan fail tidak pernah dihantar).',
+    onDesc:
+      'Menyembunyikan nama, sekolah, nombor pelajar dan maklumat hubungan sebelum dihantar, lalu memulihkannya di peranti ini.',
   },
   he: {
     title: 'הגנה על מידע אישי',
@@ -807,6 +902,11 @@ const messages = {
     draftPending: 'יש להוסיף או לנקות את הטקסט המותאם להסתרה לפני הפעלת הבינה המלאכותית.',
     draftNotFound: 'טקסט זה לא נמצא בשמות הקבצים, בדוגמאות או בבקשה. ערכו או נקו אותו.',
     clearDraft: 'ניקוי',
+    modeOff: 'כבוי',
+    modeOn: 'פעיל',
+    offDesc:
+      'שולח את שמות הקבצים המקוריים ישירות לבינה המלאכותית לשינוי שם מהיר (תוכן הקבצים לעולם אינו נשלח).',
+    onDesc: 'מסתיר שמות, בתי ספר, מספרי תלמיד ופרטי קשר לפני השליחה ומשחזר אותם במכשיר זה.',
   },
   hi: {
     title: 'निजी जानकारी की सुरक्षा',
@@ -852,6 +952,12 @@ const messages = {
     draftNotFound:
       'यह टेक्स्ट फ़ाइल नामों, उदाहरणों या अनुरोध में नहीं मिला। इसे बदलें या खाली करें।',
     clearDraft: 'खाली करें',
+    modeOff: 'बंद',
+    modeOn: 'चालू',
+    offDesc:
+      'तेज़ नाम बदलने के लिए मूल फ़ाइल नाम सीधे AI को भेजता है (फ़ाइल की सामग्री कभी नहीं भेजी जाती)।',
+    onDesc:
+      'भेजने से पहले नाम, स्कूल, छात्र आईडी और संपर्क छिपाता है और इस डिवाइस पर वापस लाता है।',
   },
   'zh-TW': {
     title: '個人資料保護',
@@ -892,6 +998,10 @@ const messages = {
     draftPending: '請先按「新增」或清空輸入中的自訂隱藏文字，再執行 AI。',
     draftNotFound: '在檔名、範例與要求文字中找不到這段內容。請修改或清空。',
     clearDraft: '清空',
+    modeOff: '關閉',
+    modeOn: '開啟',
+    offDesc: '不經隱藏確認直接將原始檔名送給 AI 快速處理（不會傳送檔案內容）。',
+    onDesc: '傳送前先隱藏姓名、學校、學號與聯絡資訊，並在這部裝置還原。',
   },
   vi: {
     title: 'Bảo vệ thông tin cá nhân',
@@ -937,6 +1047,12 @@ const messages = {
     draftNotFound:
       'Không tìm thấy nội dung này trong tên tệp, ví dụ hoặc yêu cầu. Hãy sửa hoặc xóa đi.',
     clearDraft: 'Xóa trắng',
+    modeOff: 'TẮT',
+    modeOn: 'BẬT',
+    offDesc:
+      'Gửi trực tiếp tên tệp gốc tới AI để đổi tên nhanh hơn (nội dung tệp không bao giờ được gửi).',
+    onDesc:
+      'Ẩn họ tên, trường học, mã học sinh và thông tin liên hệ trước khi gửi rồi khôi phục tại thiết bị này.',
   },
 } satisfies LangDicts<typeof zh>
 

@@ -372,3 +372,35 @@ it('preserves literal 학교1 or 번호1 in source stems and tolerates repeated 
   expect(bad[0]).toMatchObject({ planned: null, reason: 'restore' })
   expect(bad[3]).toMatchObject({ planned: null, reason: 'restore' })
 })
+
+it('sends raw unmasked names without blocking when privacy mode is explicitly off', () => {
+  const input = rows(
+    '가나초등학교_홍길동_010-1234-5678',
+    '다라중학교_김철수_test@example.org',
+    '한국과학영재학교_이영희_900101-1234567',
+  )
+  const examples = [
+    { id: '0', from: input[0].stem, to: '가나초_홍길동' },
+    { id: '1', from: input[1].stem, to: '다라중_김철수' },
+  ]
+  const work = prepare(input, '학교 약칭_이름으로', examples, undefined, false)
+  expect(work.masking).toBe(false)
+  expect(work.blocked).toBe(false)
+  expect(work.payloads[0].names.map((n) => n.stem)).toEqual(input.map((r) => r.stem))
+  expect(work.payloads[0].examples).toEqual([
+    { from: input[0].stem, to: '가나초_홍길동' },
+    { from: input[1].stem, to: '다라중_김철수' },
+  ])
+  const res = finalNames(
+    applyAnswers(input, work, [
+      mapping([
+        { id: '0', stem: '가나초_홍길동' },
+        { id: '1', stem: '다라중_김철수' },
+        { id: '2', stem: '한과영_이영희' },
+      ]),
+    ]),
+  )
+  expect(res.get('0')).toMatchObject({ name: '가나초_홍길동.pdf', review: false })
+  expect(res.get('1')).toMatchObject({ name: '다라중_김철수.pdf', review: false })
+  expect(res.get('2')).toMatchObject({ name: '한과영_이영희.pdf', review: false })
+})

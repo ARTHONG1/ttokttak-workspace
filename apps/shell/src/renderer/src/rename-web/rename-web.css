@@ -1015,6 +1015,72 @@ body {
   background: var(--tr-before-head);
   border: 1px solid var(--tr-line);
 }
+.tr-protect.is-on {
+  border-color: var(--tr-blue-line);
+  background: var(--tr-after-head);
+}
+.tr-protect-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tr-protect-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tr-protect-title strong {
+  color: var(--tr-ink);
+  font-size: 14px;
+}
+.tr-protect.is-on .tr-protect-title strong {
+  color: var(--tr-blue-2);
+}
+.tr-mode-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--tr-fill-2);
+  color: var(--tr-ink-3);
+  font-size: 11px;
+  font-weight: 700;
+}
+.tr-mode-pill.is-on {
+  background: var(--tr-blue-soft);
+  color: var(--tr-blue-2);
+}
+.tr-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tr-line-2);
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+.tr-switch.is-on {
+  background: var(--tr-blue);
+}
+.tr-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tr-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--tr-card);
+  transition: transform 0.16s ease;
+}
+.tr-switch.is-on .tr-switch-knob {
+  transform: translateX(20px);
+}
 .tr-protect > strong:first-child {
   color: var(--tr-blue-2);
   font-size: 14px;

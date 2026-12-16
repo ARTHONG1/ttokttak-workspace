@@ -113,6 +113,7 @@ export function TtokRename({
   backLabel: string
 }): ReactElement {
   const pm = privacyMessages(useI18n().lang)
+  const [privacyMode, setPrivacyMode] = useState(false)
   const [privacy, setPrivacy] = useState(emptyPrivacy)
   const [draft, setDraft] = useState('')
   function revokeAllowDecisions() {
@@ -328,6 +329,7 @@ export function TtokRename({
     stopper.current = null
     setBusy(null)
     setProgress('')
+    setPrivacyMode(false)
     setPrivacy(emptyPrivacy())
     setDraft('')
     setRows([])
@@ -357,14 +359,20 @@ export function TtokRename({
   }
 
   const protection = useMemo(
-    () => inspectPrivacy(included, instruction, examples, privacy),
-    [included, instruction, examples, privacy],
+    () =>
+      privacyMode
+        ? inspectPrivacy(included, instruction, examples, privacy)
+        : { selected: new Map<string, string>(), groups: [], direct: [], pending: 0 },
+    [privacyMode, included, instruction, examples, privacy],
   )
   const work = useMemo(
-    () => (canAsk ? prepare(included, instruction, examples, undefined, protection) : null),
-    [canAsk, included, instruction, examples, protection],
+    () =>
+      canAsk
+        ? prepare(included, instruction, examples, undefined, privacyMode ? protection : false)
+        : null,
+    [canAsk, included, instruction, examples, privacyMode, protection],
   )
-  const ready = !!work && !work.blocked && !draft.trim()
+  const ready = !!work && !work.blocked && (!privacyMode || !draft.trim())
   const retryRows = useMemo(
     () =>
       hasResult && !dirty && ready
@@ -385,7 +393,7 @@ export function TtokRename({
       instruction,
       examples,
       new Set((single ? [single] : retryRows).map((r) => r.id)),
-      protection,
+      privacyMode ? protection : false,
     )
   }
   async function runAi(request = work): Promise<void> {
@@ -852,6 +860,11 @@ export function TtokRename({
               </div>
 
               <RenamePrivacy
+                enabled={privacyMode}
+                onToggle={(next) => {
+                  setPrivacyMode(next)
+                  if (!next) setDraft('')
+                }}
                 report={protection}
                 options={privacy}
                 change={setPrivacy}
@@ -910,15 +923,15 @@ export function TtokRename({
                 <p className="tr-msg is-need" data-testid="rename-need-examples">
                   예시 답안을 {missingExamples}개 더 적어 주세요
                 </p>
-              ) : draft.trim() && busy === null ? (
+              ) : privacyMode && draft.trim() && busy === null ? (
                 <p className="tr-msg is-need" role="status">
                   {pm.draftPending}
                 </p>
-              ) : work?.maskedMismatch && busy === null ? (
+              ) : privacyMode && work?.maskedMismatch && busy === null ? (
                 <p className="tr-msg is-error" role="alert">
                   {pm.maskedMismatch}
                 </p>
-              ) : protection.pending > 0 && busy === null ? (
+              ) : privacyMode && protection.pending > 0 && busy === null ? (
                 <p className="tr-msg is-need" role="status">
                   {pm.pending.replace('{n}', String(protection.pending))}
                 </p>

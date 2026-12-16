@@ -76,6 +76,25 @@ function isSchoolExcludedByInstruction(instruction: string): boolean {
   )
 }
 
+function isAcronymOfSchool(stem: string, outputParts: readonly string[]): boolean {
+  const srcSchools = schoolNames(stem)
+  if (!srcSchools.length) return false
+  for (const part of outputParts) {
+    if (!/^[가-힣]{2,6}$/.test(part) || ordinary(part)) continue
+    for (const full of srcSchools) {
+      if (part[0] !== full[0] || part.length >= full.length) continue
+      let pos = 0
+      for (const ch of part) {
+        pos = full.indexOf(ch, pos)
+        if (pos < 0) break
+        pos++
+      }
+      if (pos > 0) return true
+    }
+  }
+  return false
+}
+
 function equivalentField(sourceVal: string, outputVal: string): boolean {
   if (sourceVal === outputVal) return true
   if (sameSchoolBase(sourceVal, outputVal)) return true
@@ -110,83 +129,87 @@ export function prepare(
   instruction: string,
   examples: Array<AiExample & { id: string }>,
   retry?: ReadonlySet<string>,
-  privacy?: { selected: ReadonlyMap<string, string>; pending: number },
+  privacy?: { selected: ReadonlyMap<string, string>; pending: number } | false,
 ) {
-  const table = newMaskTable(privacy?.selected)
-  const schoolRule = detectSchoolRule(examples, privacy?.selected)
+  const masking = privacy !== false
+  const privacyState = privacy === false ? undefined : privacy
+  const table = newMaskTable(privacyState?.selected)
+  const schoolRule = masking ? detectSchoolRule(examples, privacyState?.selected) : null
   const payloads = []
   const targets = retry ? included.filter((r) => retry.has(r.id) && r.manual === null) : included
   const positions = new Map(included.map((r, i) => [r.id, retry ? (r.position ?? i) : i]))
   for (let i = 0; i < targets.length; i += BATCH) {
     payloads.push(
-      aiPayload(instruction, targets.slice(i, i + BATCH), table, examples, '', schoolRule),
+      aiPayload(instruction, targets.slice(i, i + BATCH), table, examples, '', schoolRule, masking),
     )
   }
-  const maskedExamples =
-    payloads[0]?.examples ??
-    examples.slice(0, 5).map(({ from, to }) => ({
-      from: maskStem(from, table),
-      to: maskStem(to, table, exampleSchoolAliases(from, table.selected, schoolRule)),
-    }))
-  const fromLabels = new Set<string>()
-  const keptLabels = new Set<string>()
-  for (const ex of maskedExamples) {
-    for (const t of ex.from.match(/<[^<>]+>/g) ?? []) fromLabels.add(tokenLabel(t))
-    for (const t of ex.to.match(/<[^<>]+>/g) ?? []) keptLabels.add(tokenLabel(t))
-  }
   const omittedLabels = new Set<string>()
-  for (const label of fromLabels) {
-    if (label && !keptLabels.has(label)) omittedLabels.add(label)
-  }
   let schoolMismatch = false
   let maskedMismatch = false
   const mismatchValues = new Set<string>()
-  const noteMismatch = (token: string) => {
-    maskedMismatch = true
-    if (tokenLabel(token) === '학교') schoolMismatch = true
-    const original = table.byToken.get(token)
-    if (original) mismatchValues.add(original)
-  }
-  if (omittedLabels.has('학교')) {
-    const expectsSchool = /학교/.test(instruction) && !isSchoolExcludedByInstruction(instruction)
-    const hasCustomSchoolRewrite =
-      maskedExamples.length >= 2 &&
-      maskedExamples.some((ex) => {
-        const toParts = fields(ex.to)
-        return toParts.some(
-          (p, idx) =>
-            idx % 2 === 0 &&
-            p &&
-            !/^<[^<>]+>$/.test(p) &&
-            !ex.from.includes(p) &&
-            !instruction.includes(p) &&
-            !maskedExamples.every((other) => fields(other.to)[idx] === p),
-        )
-      })
-    if (expectsSchool || hasCustomSchoolRewrite) {
-      omittedLabels.delete('학교')
-      schoolMismatch = true
+  if (masking) {
+    const maskedExamples =
+      payloads[0]?.examples ??
+      examples.slice(0, 5).map(({ from, to }) => ({
+        from: maskStem(from, table),
+        to: maskStem(to, table, exampleSchoolAliases(from, table.selected, schoolRule)),
+      }))
+    const fromLabels = new Set<string>()
+    const keptLabels = new Set<string>()
+    for (const ex of maskedExamples) {
+      for (const t of ex.from.match(/<[^<>]+>/g) ?? []) fromLabels.add(tokenLabel(t))
+      for (const t of ex.to.match(/<[^<>]+>/g) ?? []) keptLabels.add(tokenLabel(t))
+    }
+    for (const label of fromLabels) {
+      if (label && !keptLabels.has(label)) omittedLabels.add(label)
+    }
+    const noteMismatch = (token: string) => {
       maskedMismatch = true
-      for (const ex of maskedExamples) {
-        for (const token of ex.from.match(/<학교\d+>/g) ?? []) noteMismatch(token)
+      if (tokenLabel(token) === '학교') schoolMismatch = true
+      const original = table.byToken.get(token)
+      if (original) mismatchValues.add(original)
+    }
+    if (omittedLabels.has('학교')) {
+      const expectsSchool = /학교/.test(instruction) && !isSchoolExcludedByInstruction(instruction)
+      const hasCustomSchoolRewrite =
+        maskedExamples.length >= 2 &&
+        maskedExamples.some((ex) => {
+          const toParts = fields(ex.to)
+          return toParts.some(
+            (p, idx) =>
+              idx % 2 === 0 &&
+              p &&
+              !/^<[^<>]+>$/.test(p) &&
+              !ex.from.includes(p) &&
+              !instruction.includes(p) &&
+              !maskedExamples.every((other) => fields(other.to)[idx] === p),
+          )
+        })
+      if (expectsSchool || hasCustomSchoolRewrite) {
+        omittedLabels.delete('학교')
+        schoolMismatch = true
+        maskedMismatch = true
+        for (const ex of maskedExamples) {
+          for (const token of ex.from.match(/<학교\d+>/g) ?? []) noteMismatch(token)
+        }
       }
     }
-  }
-  for (const ex of maskedExamples) {
-    const fromTokens = ex.from.match(/<[^<>]+>/g) ?? []
-    const toTokens = ex.to.match(/<[^<>]+>/g) ?? []
-    const remaining = [...fromTokens]
-    for (const token of toTokens) {
-      const pos = remaining.indexOf(token)
-      if (pos < 0) {
-        noteMismatch(token)
-      } else {
-        remaining.splice(pos, 1)
+    for (const ex of maskedExamples) {
+      const fromTokens = ex.from.match(/<[^<>]+>/g) ?? []
+      const toTokens = ex.to.match(/<[^<>]+>/g) ?? []
+      const remaining = [...fromTokens]
+      for (const token of toTokens) {
+        const pos = remaining.indexOf(token)
+        if (pos < 0) {
+          noteMismatch(token)
+        } else {
+          remaining.splice(pos, 1)
+        }
       }
-    }
-    for (const token of remaining) {
-      if (!omittedLabels.has(tokenLabel(token))) {
-        noteMismatch(token)
+      for (const token of remaining) {
+        if (!omittedLabels.has(tokenLabel(token))) {
+          noteMismatch(token)
+        }
       }
     }
   }
@@ -202,12 +225,12 @@ export function prepare(
       values.reduce((n, v) => n + v.length, p.instruction.length) > 12000
     )
   })
-  const invalid = !!table.invalid || !!oversized
+  const invalid = (masking && !!table.invalid) || !!oversized
   const longName = oversized?.names.find((n) => n.stem.length > 200)
   const longExample =
     oversized?.examples?.findIndex((e) => e.from.length > 200 || e.to.length > 200) ?? -1
   const problem =
-    table.invalidSource ??
+    (masking ? table.invalidSource : undefined) ??
     (longName
       ? targets.find((r) => r.id === longName.id)?.stem
       : longExample >= 0
@@ -215,8 +238,9 @@ export function prepare(
         : oversized
           ? instruction
           : undefined)
-  const blocked = invalid || !!privacy?.pending || maskedMismatch
+  const blocked = invalid || (masking && (!!privacyState?.pending || maskedMismatch))
   return {
+    masking,
     table,
     schoolRule,
     omittedLabels,
@@ -300,7 +324,8 @@ function inferRules(
       output.some((part) => borrowed.has(part) && !stem.normalize('NFC').includes(part))
     )
       return { reason: 'unverified' }
-    if (requiresSchool && !schools.length) return { reason: 'unverified' }
+    if (requiresSchool && !schools.length && !isAcronymOfSchool(stem, output))
+      return { reason: 'unverified' }
     if (!consistent || first.length < 3) return
     if (output.length !== first.length) return { reason: 'format', keepPlanned: true }
     for (const [i, part] of first.entries()) {
@@ -364,12 +389,13 @@ function evaluateBatches(
     }
     names.forEach(({ id, stem }) => {
       const row = byId.get(id)
-      if (
-        !row ||
-        /<(전화|주민|번호|이메일)/.test(row.stem) ||
-        maskStem(row.stem, work.table) !== stem
-      )
+      if (!row) return
+      if (work.masking) {
+        if (/<(전화|주민|번호|이메일)/.test(row.stem) || maskStem(row.stem, work.table) !== stem)
+          return
+      } else if (row.stem.normalize('NFC') !== stem) {
         return
+      }
       const raw =
         answer.mode === 'mapping'
           ? mapped.get(id)
@@ -379,25 +405,28 @@ function evaluateBatches(
         results.set(id, { planned: null, reason: 'missing' })
         return
       }
-      // Compare token multisets before restoring. Literal labels such as 학번20315 are valid afterwards.
-      const owned: string[] = stem.match(/<[^<>]+>/g) ?? []
-      const plain = raw.replace(/<[^<>]+>/g, ' ')
-      if (owned.length) results.set(id, { planned: null, reason: 'restore' })
-      for (const token of raw.match(/<[^<>]+>/g) ?? []) {
-        const pos = owned.indexOf(token)
-        if (pos < 0 || !work.table.byToken.has(token)) return
-        owned.splice(pos, 1)
+      let value = raw
+      if (work.masking) {
+        // Compare token multisets before restoring. Literal labels such as 학번20315 are valid afterwards.
+        const owned: string[] = stem.match(/<[^<>]+>/g) ?? []
+        const plain = raw.replace(/<[^<>]+>/g, ' ')
+        if (owned.length) results.set(id, { planned: null, reason: 'restore' })
+        for (const token of raw.match(/<[^<>]+>/g) ?? []) {
+          const pos = owned.indexOf(token)
+          if (pos < 0 || !work.table.byToken.has(token)) return
+          owned.splice(pos, 1)
+        }
+        if (
+          owned.some((token) => !work.omittedLabels.has(tokenLabel(token))) ||
+          /[<>@]/.test(plain) ||
+          hasStrippedToken(plain, row.stem, work.table) ||
+          maskStem(plain, validation) !== plain.normalize('NFC')
+        )
+          return
+        value = restore(raw, work.schoolRule)
+        const normalized = value.normalize('NFC').replace(/\s+/g, ' ').trim()
+        if (raw.includes('<') && hasUnsafeNameChars(normalized)) return
       }
-      if (
-        owned.some((token) => !work.omittedLabels.has(tokenLabel(token))) ||
-        /[<>@]/.test(plain) ||
-        hasStrippedToken(plain, row.stem, work.table) ||
-        maskStem(plain, validation) !== plain.normalize('NFC')
-      )
-        return
-      const value = restore(raw, work.schoolRule)
-      const normalized = value.normalize('NFC').replace(/\s+/g, ' ').trim()
-      if (raw.includes('<') && hasUnsafeNameChars(normalized)) return
       const suffix = splitName(value.trim()).ext.toLowerCase()
       if (
         suffix &&
@@ -417,7 +446,7 @@ function evaluateBatches(
     const result = results.get(id)
     if (result && result.reason !== 'restore' && (!work.instruction.trim() || !result.planned)) {
       const row = byId.get(id)
-      if (row) {
+      if (row && work.masking) {
         const fromTokens = maskStem(row.stem, work.table).match(/<[^<>]+>/g) ?? []
         const aliases = exampleSchoolAliases(row.stem, work.table.selected, work.schoolRule)
         const toTokens = maskStem(to, work.table, aliases).match(/<[^<>]+>/g) ?? []

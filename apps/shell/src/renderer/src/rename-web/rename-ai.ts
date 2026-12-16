@@ -26,6 +26,7 @@ export function aiPayload(
   examples: AiExample[] = [],
   format = '',
   schoolRule?: SchoolRule | null,
+  mask = true,
 ): {
   version: 1
   format?: string
@@ -33,16 +34,21 @@ export function aiPayload(
   examples?: AiExample[]
   names: AiName[]
 } {
+  const clean = (s: string) => s.normalize('NFC')
   const shown = examples.slice(0, 5).map(({ from, to }) => ({
-    from: maskStem(from, table),
-    to: maskStem(to, table, exampleSchoolAliases(from, table.selected, schoolRule)),
+    from: mask ? maskStem(from, table) : clean(from),
+    to: mask
+      ? maskStem(to, table, exampleSchoolAliases(from, table.selected, schoolRule))
+      : clean(to),
   }))
   return {
     version: 1,
-    ...(format.trim() ? { format: maskStem(format.trim(), table) } : {}),
-    instruction: maskStem(instruction.trim(), table),
+    ...(format.trim()
+      ? { format: mask ? maskStem(format.trim(), table) : clean(format.trim()) }
+      : {}),
+    instruction: mask ? maskStem(instruction.trim(), table) : clean(instruction.trim()),
     ...(shown.length ? { examples: shown } : {}),
-    names: stems.map(({ id, stem }) => ({ id, stem: maskStem(stem, table) })),
+    names: stems.map(({ id, stem }) => ({ id, stem: mask ? maskStem(stem, table) : clean(stem) })),
   }
 }
 
