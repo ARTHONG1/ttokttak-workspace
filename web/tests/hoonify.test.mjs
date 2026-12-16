@@ -48,6 +48,31 @@ function setup(reply, config = {}, overrides = {}) {
   return { ask, calls, successes, failures, backups }
 }
 
+test('seven accounts rotate twice without skipping the new slots', async () => {
+  const keys = ['one', 'two', 'three', 'four', 'five', 'six', 'seven']
+  const { ask, calls, successes } = setup(() => complete('ok'), {
+    HOONIFY_API_KEYS: keys.join(', '),
+    HOONIFY_GATEWAYS: '8',
+  })
+  for (let i = 0; i < 14; i++) {
+    assert.equal(await ask(), 'ok')
+    assert.equal(calls[i].url, endpoint)
+    assert.equal(calls[i].headers.Authorization, `Bearer ${keys[i % 7]}`)
+    assert.deepEqual(successes[i], { provider: 'hoonify', model: gemma, keyIndex: (i % 7) + 1 })
+  }
+})
+
+test('seven accounts still limit one request to five accounts and respect cooldown', async () => {
+  const { ask, calls } = setup(({ url }) => (url === endpoint ? fail(429) : complete('aws')), {
+    HOONIFY_API_KEYS: 'one,two,three,four,five,six,seven',
+  })
+  assert.equal(await ask(), 'aws')
+  assert.equal(calls.filter((c) => c.url === endpoint).length, 5)
+  assert.equal(await ask(), 'aws')
+  assert.equal(calls.filter((c) => c.url === endpoint).length, 7)
+  assert.equal(calls.length, 9)
+})
+
 test('20 separate requests fill five accounts evenly; overflow goes to AWS without racing', async () => {
   const pending = []
   const { ask, calls, successes } = setup(({ url, body }) =>
@@ -189,6 +214,10 @@ test('no explicit route, missing or duplicate accounts, or invalid gateway count
     { HOONIFY_ENABLED: '0' },
     { HOONIFY_API_KEYS: 'one,two,three,four,one' },
     { HOONIFY_API_KEYS: 'one,two' },
+    { HOONIFY_API_KEYS: 'one,two,three,four,five,six' },
+    { HOONIFY_API_KEYS: 'one,two,three,four,five,six, one' },
+    { HOONIFY_API_KEYS: 'one,two,three,four,five,six, ' },
+    { HOONIFY_API_KEYS: 'one,two,three,four,five,six,seven,eight' },
     { HOONIFY_GATEWAYS: '0' },
     { K_SERVICE: 'cloud' },
   ]) {

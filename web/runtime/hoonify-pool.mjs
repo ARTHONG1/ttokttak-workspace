@@ -12,8 +12,9 @@ export function createHoonifyPool(env, now) {
   const max = Number(env.HOONIFY_MAX_IN_FLIGHT ?? 16)
   if (
     env.HOONIFY_ENABLED !== '1' ||
-    accounts.length !== 5 ||
-    new Set(accounts).size !== 5 ||
+    // Keep the five-key version usable during the switch to seven accounts.
+    ![5, 7].includes(accounts.length) ||
+    new Set(accounts).size !== accounts.length ||
     accounts.some((key) => !key || /\s/.test(key)) ||
     !Number.isInteger(gateways) ||
     gateways < 1 ||
@@ -36,12 +37,15 @@ export function createHoonifyPool(env, now) {
 
   // Claim synchronously, before any await. Rotate ties, not requests already in flight.
   function take(tried) {
+    // PRIVACY.md limits the same request to five accounts, even in a larger pool.
+    if (tried.size >= 5) return null
     const time = now()
     let best,
       room = 0
     for (let offset = 0; offset < slots.length; offset++) {
       const slot = slots[(cursor + offset) % slots.length]
-      const free = slot.limit - slot.used
+      // Compare spare fractions so a warmed-up key cannot monopolize serial requests.
+      const free = (slot.limit - slot.used) / slot.limit
       if (free > room && slot.until <= time && !tried.has(slot.index)) {
         best = slot
         room = free
