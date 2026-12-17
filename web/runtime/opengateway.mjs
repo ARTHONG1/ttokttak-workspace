@@ -64,9 +64,13 @@ function issueHints(entry, text) {
   if (CLICHE_TERMS.test(text))
     hints.push("'돋보임', '두드러짐', '인상적임' 같은 상투적 찬사 표현을 빼세요.")
   if (entry.kind === 'behavior' && BEHAVIOR_FORBIDDEN.test(text))
-    hints.push("'매사', '성취도', '성적', '교사는', '부응', '지도함', '반장', '학부모' 같은 표현은 빼고 학생의 행동으로 바꿔 쓰세요.")
+    hints.push(
+      "'매사', '성취도', '성적', '교사는', '부응', '지도함', '반장', '학부모' 같은 표현은 빼고 학생의 행동으로 바꿔 쓰세요.",
+    )
   if (entry.length === 'medium' && /[함음됨냄]\s*,\s*\S/u.test(text))
-    hints.push('명사형 뒤 쉼표(함, / 음, / 됨,) 대신 마침표로 문장을 끝내거나 연결 어미로 자연스럽게 이으세요.')
+    hints.push(
+      '명사형 뒤 쉼표(함, / 음, / 됨,) 대신 마침표로 문장을 끝내거나 연결 어미로 자연스럽게 이으세요.',
+    )
   return hints
 }
 
