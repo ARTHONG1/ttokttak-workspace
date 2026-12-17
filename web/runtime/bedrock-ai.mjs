@@ -105,7 +105,13 @@ export function createWorkAi(env = process.env, deps = {}) {
   const success = deps.onSuccess ?? ((fields) => console.info(JSON.stringify(fields)))
   const now = deps.now ?? (() => performance.now())
   const pool = createHoonifyPool(env, now)
-  const eco = createEco(env, { balance: deps.ecoBalance, send, log })
+  const eco = createEco(env, {
+    balance: deps.ecoBalance,
+    send,
+    log,
+    timeoutMs: deps.ecoTimeoutMs,
+  })
+  let bedrockBlockedUntil = 0
 
   async function attempt(target, token, model, request, signal, timeout, sampling) {
     const controller = new AbortController()
@@ -113,7 +119,8 @@ export function createWorkAi(env = process.env, deps = {}) {
     const stop = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
     let status = 0,
       retryAfter = 0,
-      refused = false
+      refused = false,
+      accountBlocked = false
     try {
       const response = await send(target, {
         method: 'POST',
@@ -155,6 +162,12 @@ export function createWorkAi(env = process.env, deps = {}) {
             status === 403
               ? !['key_disabled', 'insufficient_quota', 'insufficient_credits'].includes(code)
               : ['content_filter', 'content_policy_violation'].includes(code)
+        } else if (model !== GEMMA && status === 400) {
+          // Stop trying the remaining Bedrock models when the AWS account itself is blocked.
+          const message = (await response.json())?.error?.message
+          accountBlocked =
+            typeof message === 'string' &&
+            /not allowed for this account|\bError 002\b/i.test(message)
         } else {
           void response.body?.cancel().catch(() => {})
         }
@@ -167,7 +180,7 @@ export function createWorkAi(env = process.env, deps = {}) {
     signal?.throwIfAborted()
     if (controller.signal.aborted && !refused) status = 0
     log(model, status)
-    return { status, retryAfter, refused }
+    return { status, retryAfter, refused, accountBlocked }
   }
 
   async function answer(route, request, { signal, vertex }) {
@@ -219,16 +232,17 @@ export function createWorkAi(env = process.env, deps = {}) {
         if (result.status < 500 && ![0, 200, 401, 402, 403, 429].includes(result.status)) break
       }
     }
-    if (eco && entry && textOnly) {
+    if (eco && route === 'record' && textOnly) {
       signal?.throwIfAborted()
-      const text = await eco(entry, signal)
+      const ecoTurn = entry ? forProvider('opengateway') : legacyMediumRecord(turn)
+      const text = await eco(entry, signal, ecoTurn)
       signal?.throwIfAborted()
       if (text) {
         success({ provider: 'opengateway', model: ECO_MODEL })
         return text
       }
     }
-    if (key && url && textOnly) {
+    if (key && url && textOnly && now() >= bedrockBlockedUntil) {
       const deadline = active || entry ? Math.min(start + 55_000, now() + 40_000) : Infinity
       for (const model of MODELS) {
         signal?.throwIfAborted()
@@ -239,6 +253,10 @@ export function createWorkAi(env = process.env, deps = {}) {
           return attempt(url, key, model, draft, signal, timeout)
         })
         signal?.throwIfAborted()
+        if (result.accountBlocked) {
+          bedrockBlockedUntil = now() + 10 * 60_000
+          break
+        }
         if (result.invalid) break
         if (result.refused) throw new Error('Request refused')
         if (result.text) {

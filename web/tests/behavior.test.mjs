@@ -197,7 +197,8 @@ test('Eco corrects a short answer once with an assistant turn and accepts a four
   })
   assert.match(first.body.messages[1].content, /^초등학교 3학년 행동특성.*'화분 돌보기'/)
   assert.match(first.body.messages[0].content, /3~4문장, 전체 나이스 700~800바이트/)
-  assert.equal(repair.body.max_tokens, 600)
+  assert.equal(repair.body.max_tokens, 1200)
+  assert.equal(repair.body.temperature, 0.85)
   assert.deepEqual(repair.body.messages[2], { role: 'assistant', content: '짧음.' })
   assert.equal(repair.body.messages[3].role, 'user')
   assert.match(
@@ -214,15 +215,26 @@ test('Eco never sends another provider its rejected draft; correction and regene
   assert.equal(await ask(), flower)
   assert.deepEqual(
     calls.map((c) => c.body.max_tokens),
-    [1200, 600, 1200, 1200, 4000],
+    [1200, 1200, 1200, 1200, 4000],
   )
   assert.doesNotMatch(JSON.stringify(calls[4]), /매사|분량 규칙|sionic/)
 })
 
+test('Eco repairs iteratively from the closest draft instead of discarding progress', async () => {
+  const draft1 = sized(540, 4)
+  const draft2 = sized(674, 4)
+  const { ask, calls, successes } = setup([complete(draft1), complete(draft2), complete(flower)])
+  assert.equal(await ask(), flower)
+  assert.equal(successes[0].provider, 'opengateway')
+  assert.equal(calls.length, 3)
+  assert.equal(calls[1].body.messages[2].content, draft1)
+  assert.equal(calls[2].body.messages[2].content, draft2)
+})
+
 test('Eco keeps a short trait separate from facts and repairs toward the midpoint', async () => {
   for (const [length, count, aim, extra, pacing] of [
-    ['medium', 4, 750, 114, /4문장이면 문장당 평균 약 75자, 3문장이면 약 100자/],
-    ['long', 5, 1025, 224, /5문장이면 문장당 평균 약 82자, 4문장이면 약 103자/],
+    ['medium', 4, 750, 118, /4문장이면 문장당 평균 약 75자, 3문장이면 약 100자/],
+    ['long', 5, 1025, 233, /5문장이면 문장당 평균 약 82자, 4문장이면 약 103자/],
   ]) {
     const input = request('behavior', length)
     input.draft.notes = '착함'
@@ -238,7 +250,7 @@ test('Eco keeps a short trait separate from facts and repairs toward the midpoin
     assert.match(system.content, pacing)
     const repair = calls[1].body.messages.at(-1).content
     assert.ok(repair.includes(`약 ${extra}자를 더`))
-    assert.match(repair, /직전 초안은 근거가 아닙니다/)
+    assert.match(repair, /근거 없는 새 사건이나 상투적 칭찬은 넣지 마세요/)
   }
 })
 
@@ -300,16 +312,49 @@ test('oversized answer receives only one shrink request using the exact differen
   assert.match(calls[1].body.messages[3].content, /의미가 겹치는 구절을 합치세요/)
 })
 
-test('only enabled elementary new drafts without custom instructions use Eco', async () => {
+test('disabled Eco or restricted OPENGATEWAY_ALL_RECORDS=0 skips non-matching drafts', async () => {
+  const restricted = { ...ecoEnv, OPENGATEWAY_ALL_RECORDS: '0' }
   for (const [config, overrides] of [
-    [ecoEnv, { grade: null }],
-    [ecoEnv, { custom: true }],
+    [restricted, { grade: null }],
+    [restricted, { custom: true }],
     [{ ...ecoEnv, OPENGATEWAY_ENABLED: '0' }, {}],
     [{ ...ecoEnv, OPENGATEWAY_API_KEY: '' }, {}],
   ]) {
     const { ask, calls } = setup([complete(flower)], config)
     await ask({ ...turn, behavior: { ...behavior, ...overrides } })
     assert.equal(calls[0].headers.Authorization, 'Bearer aws')
+  }
+})
+
+test('default Eco routes grade-null, custom instructions, and rewrite record requests', async () => {
+  // grade: null behavior
+  {
+    const { ask, calls, successes } = setup([complete(flower)])
+    assert.equal(await ask({ ...turn, behavior: { ...behavior, grade: null } }), flower)
+    assert.equal(calls[0].headers.Authorization, 'Bearer eco')
+    assert.equal(calls[0].body.reasoning_effort, 'none')
+    assert.deepEqual(calls[0].body.provider, { only: ['sionic-ai'] })
+    assert.equal(successes[0].provider, 'opengateway')
+  }
+  // custom: true uses turn with teacher instructions
+  {
+    const { ask, calls, successes } = setup([complete(flower)])
+    assert.equal(await ask({ ...turn, behavior: { ...behavior, custom: true } }), flower)
+    assert.equal(calls[0].headers.Authorization, 'Bearer eco')
+    assert.match(calls[0].body.messages[1].content, /학생 관찰 및 특성 기록: 화분 돌보기/)
+    assert.equal(successes[0].provider, 'opengateway')
+  }
+  // rewrite request without draft/behavior entry
+  {
+    const { ask, calls, successes } = setup([complete('다듬은 문장임.')])
+    assert.equal(
+      await ask({ system: '문장을 다듬으세요.', text: '원문입니다.', maxTokens: 500 }),
+      '다듬은 문장임.',
+    )
+    assert.equal(calls[0].headers.Authorization, 'Bearer eco')
+    assert.equal(calls[0].body.reasoning_effort, 'none')
+    assert.deepEqual(calls[0].body.provider, { only: ['sionic-ai'] })
+    assert.equal(successes[0].provider, 'opengateway')
   }
 })
 
@@ -439,15 +484,12 @@ test('only the fields appropriate to the requested draft are retained', () => {
   assert.equal(parse({ notes: '', grade: null }).ok, true)
 })
 
-test('wider routing needs explicit enablement, grade and no custom instructions', async () => {
-  for (const [config, extra] of [
-    [ecoEnv, {}],
-    [expanded, { grade: null }],
-    [expanded, { custom: true }],
-  ]) {
+test('OPENGATEWAY_ALL_RECORDS=0 restricts Eco away from non-behavior drafts', async () => {
+  const restricted = { ...ecoEnv, OPENGATEWAY_ALL_RECORDS: '0' }
+  for (const extra of [{}, { grade: null }, { custom: true }]) {
     const input = request('activity', 'medium')
     Object.assign(input.draft, extra)
-    const { ask, calls } = setup([complete(sized(150, 1))], config, () =>
+    const { ask, calls } = setup([complete(sized(150, 1))], restricted, () =>
       assert.fail('unexpected catalog access'),
     )
     await ask(input)
@@ -501,8 +543,11 @@ for (const kind of Object.keys(fields)) {
         prompts.add(system)
         const ecoBehavior =
           provider === 'opengateway' && kind === 'behavior' && ['medium', 'long'].includes(length)
-        assert.equal(system.includes('문장당 평균'), ecoBehavior)
-        assert.equal(calls[1].text.includes('직전 초안은 근거가 아닙니다'), ecoBehavior)
+        assert.equal(system.includes('문장당 평균'), provider === 'opengateway')
+        assert.equal(
+          calls[1].text.includes('근거 없는 새 사건이나 상투적 칭찬은 넣지 마세요'),
+          ecoBehavior,
+        )
         assert.ok(
           system.includes(
             `${from === to ? from : from + '~' + to}문장, 전체 나이스 ${min}~${max}바이트`,

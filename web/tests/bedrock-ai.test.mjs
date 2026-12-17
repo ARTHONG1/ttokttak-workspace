@@ -168,3 +168,41 @@ test('quiz caps tokens independently, keeps the original backup format', async (
   })
   assert.equal(await ask('quiz', request), input.text)
 })
+
+test('Bedrock account-blocked 400 skips remaining models and cools down for 10 minutes', async () => {
+  let clock = 1000
+  const calls = [],
+    backups = []
+  const ai = createWorkAi(env, {
+    now: () => clock,
+    log: () => {},
+    fetch: async (url, options) => {
+      calls.push({ url, body: JSON.parse(options.body) })
+      return Response.json(
+        {
+          error: {
+            code: 'validation_error',
+            message: 'Error 002: Access to Bedrock models is not allowed for this account',
+            type: 'invalid_request_error',
+          },
+        },
+        { status: 400 },
+      )
+    },
+  })
+  const vertex = () => {
+    backups.push(clock)
+    return Promise.resolve('vertex-ok')
+  }
+  assert.equal(await ai.answer('pumui', input, { vertex }), 'vertex-ok')
+  assert.equal(calls.length, 1)
+  // Subsequent request within 10 minutes skips Bedrock entirely.
+  clock += 60_000
+  assert.equal(await ai.answer('pumui', input, { vertex }), 'vertex-ok')
+  assert.equal(calls.length, 1)
+  assert.equal(backups.length, 2)
+  // After 10 minutes, Bedrock is probed again.
+  clock += 10 * 60_000
+  assert.equal(await ai.answer('pumui', input, { vertex }), 'vertex-ok')
+  assert.equal(calls.length, 2)
+})
