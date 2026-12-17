@@ -76,7 +76,7 @@ function issueHints(entry, text) {
 
 function repairPrompt(entry, text) {
   const base = correction(entry, text)
-  const { min, max, from, to } = target(entry)
+  const { min, max, to } = target(entry)
   const size = neisBytes(text)
   const extraHints = issueHints(entry, text)
   const extraSuffix = extraHints.length ? ' ' + extraHints.join(' ') : ''
