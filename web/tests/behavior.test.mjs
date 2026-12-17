@@ -358,27 +358,44 @@ test('default Eco routes grade-null, custom instructions, and rewrite record req
   }
 })
 
-test('Hoonify first, then Eco, then AWS, then Vertex. No repeats on 402, 429 or 5xx.', async () => {
+test('Eco first, then Hoonify, then AWS, then Vertex. No repeats on 402, 429 or 5xx.', async () => {
   for (const status of [402, 429, 503]) {
     const failure = Response.json(
       { error: { code: status === 402 ? 'insufficient_balance' : 'busy' } },
       { status },
     )
     const { ask, calls, statuses, successes } = setup(
-      [complete('짧음.'), complete('짧음.'), failure, complete('짧음.'), complete('짧음.')],
+      [failure, complete('짧음.'), complete('짧음.'), complete('짧음.'), complete('짧음.')],
       { ...env, ...ecoEnv },
     )
     assert.equal(await ask(), flower)
     assert.deepEqual(statuses, [status === 402 ? 402 : 0])
     assert.deepEqual(
       calls.map((c) => new URL(c.url).hostname.split('.')[1]),
-      ['hoonify', 'hoonify', 'opengateway', 'ap-southeast-2', 'ap-southeast-2'],
+      ['opengateway', 'hoonify', 'hoonify', 'ap-southeast-2', 'ap-southeast-2'],
     )
     assert.deepEqual(
       successes.map((s) => s.provider),
       ['vertex'],
     )
   }
+})
+
+test('OPENGATEWAY_PRIORITY=secondary keeps Hoonify first, then Eco, then AWS, then Vertex', async () => {
+  const failure = Response.json({ error: { code: 'busy' } }, { status: 503 })
+  const { ask, calls, successes } = setup(
+    [complete('짧음.'), complete('짧음.'), failure, complete('짧음.'), complete('짧음.')],
+    { ...env, ...ecoEnv, OPENGATEWAY_PRIORITY: 'secondary' },
+  )
+  assert.equal(await ask(), flower)
+  assert.deepEqual(
+    calls.map((c) => new URL(c.url).hostname.split('.')[1]),
+    ['hoonify', 'hoonify', 'opengateway', 'ap-southeast-2', 'ap-southeast-2'],
+  )
+  assert.deepEqual(
+    successes.map((s) => s.provider),
+    ['vertex'],
+  )
 })
 
 test('refusal or user cancellation must not reach another provider', async () => {
@@ -414,6 +431,9 @@ test('24 concurrent students retain isolated prompts, independent results and on
         if (url.endsWith('/models')) return catalog()
         const user = JSON.parse(opts.body).messages[1].content
         const note = user.match(/관찰\d+/)?.[0]
+        if (url.includes('opengateway') && note === '관찰0') {
+          return Response.json({ error: { code: 'busy' } }, { status: 503 })
+        }
         return complete(note + ' ' + flower)
       },
     },
@@ -428,8 +448,8 @@ test('24 concurrent students retain isolated prompts, independent results and on
     notes.map((note) => note + ' ' + flower),
   )
   assert.equal(winners.length, 24)
-  assert.ok(winners.includes('hoonify'))
-  assert.ok(winners.includes('opengateway'))
+  assert.equal(winners.filter((p) => p === 'opengateway').length, 23)
+  assert.equal(winners.filter((p) => p === 'hoonify').length, 1)
 })
 
 const lesson = {

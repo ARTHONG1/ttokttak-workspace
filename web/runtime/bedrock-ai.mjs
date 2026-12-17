@@ -111,6 +111,7 @@ export function createWorkAi(env = process.env, deps = {}) {
     log,
     timeoutMs: deps.ecoTimeoutMs,
   })
+  const ecoFirst = env.OPENGATEWAY_PRIORITY !== 'secondary'
   let bedrockBlockedUntil = 0
 
   async function attempt(target, token, model, request, signal, timeout, sampling) {
@@ -194,7 +195,25 @@ export function createWorkAi(env = process.env, deps = {}) {
     signal?.throwIfAborted()
     const textOnly = !turn.images?.length
     const active = textOnly && pool?.routes.has(route)
+    const ecoActive = Boolean(eco && route === 'record' && textOnly)
     const start = now()
+
+    async function tryEco() {
+      signal?.throwIfAborted()
+      const ecoTurn = entry ? forProvider('opengateway') : legacyMediumRecord(turn)
+      const text = await eco(entry, signal, ecoTurn)
+      signal?.throwIfAborted()
+      if (text) {
+        success({ provider: 'opengateway', model: ECO_MODEL })
+        return text
+      }
+      return null
+    }
+
+    if (ecoFirst && ecoActive) {
+      const text = await tryEco()
+      if (text) return text
+    }
     if (active) {
       const prompt =
         route === 'record' && !entry ? legacyMediumRecord(turn) : forProvider('hoonify')
@@ -206,7 +225,8 @@ export function createWorkAi(env = process.env, deps = {}) {
             ? HOONIFY_SAMPLING
             : RECORD_SAMPLING
       const tried = new Set()
-      const deadline = start + 15_000
+      const deadline =
+        ecoActive && ecoFirst ? Math.min(start + 40_000, now() + 15_000) : start + 15_000
       while (now() < deadline) {
         signal?.throwIfAborted()
         const slot = pool.take(tried)
@@ -232,15 +252,9 @@ export function createWorkAi(env = process.env, deps = {}) {
         if (result.status < 500 && ![0, 200, 401, 402, 403, 429].includes(result.status)) break
       }
     }
-    if (eco && route === 'record' && textOnly) {
-      signal?.throwIfAborted()
-      const ecoTurn = entry ? forProvider('opengateway') : legacyMediumRecord(turn)
-      const text = await eco(entry, signal, ecoTurn)
-      signal?.throwIfAborted()
-      if (text) {
-        success({ provider: 'opengateway', model: ECO_MODEL })
-        return text
-      }
+    if (!ecoFirst && ecoActive) {
+      const text = await tryEco()
+      if (text) return text
     }
     if (key && url && textOnly && now() >= bedrockBlockedUntil) {
       const deadline = active || entry ? Math.min(start + 55_000, now() + 40_000) : Infinity
