@@ -639,6 +639,7 @@ const QUIZ_ASSETS = {
   'quiz-worksheet.pdf': 'application/pdf',
   'quiz-answers.pdf': 'application/pdf',
   'quizn-template.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'blooket-template.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'quiz-bgm.mp3': 'audio/mpeg',
 }
 

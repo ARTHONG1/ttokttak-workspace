@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest'
 import {
   answerText,
   blooketCsv,
+  blooketRow,
   chosungOf,
+  fillBlooketWorkbookXml,
   fillQuiznSheet,
   fillQuiznWorkbookXml,
   generationPrompt,
@@ -270,6 +272,54 @@ describe('the exports', () => {
     expect([...String(edgeInit[2])].length).toBeLessThanOrEqual(15)
     expect([...String(edgeInit[7])].length).toBeLessThanOrEqual(15)
     expect(edgeInit[2]).toBe(chosungOf(String(edgeInit[7])))
+  })
+
+  it('fills Blooket_Spreadsheet_Import_Template with sharedStrings and clears leftover sample rows', async () => {
+    const bytes = readFileSync(
+      join(__dirname, '../resources/special-features/blooket-template.xlsx'),
+    )
+    const zip = await JSZip.loadAsync(bytes)
+    const sheet = await zip.file('xl/worksheets/sheet1.xml')!.async('string')
+    const sst = await zip.file('xl/sharedStrings.xml')!.async('string')
+
+    expect(isFeatureAsset('blooket-template.xlsx')).toBe(true)
+    expect(blooketRow(quiz.questions[0])).toEqual([
+      quiz.questions[0].question,
+      '빛의 세기',
+      '이산화탄소의 농도',
+      '토양의 깊이',
+      '온도',
+      20,
+      3,
+    ])
+    expect(blooketRow(quiz.questions[1])).toEqual([
+      quiz.questions[1].question,
+      'O',
+      'X',
+      '',
+      '',
+      20,
+      1,
+    ])
+
+    // Export 2 eligible questions (MC + OX) from the 5-type quiz
+    const two = fillBlooketWorkbookXml(sheet, sst, quiz)
+    expect(two.sheetXml).not.toContain('inlineStr')
+    expect(two.sheetXml.slice(0, two.sheetXml.indexOf('<row r="3"'))).toBe(
+      sheet.slice(0, sheet.indexOf('<row r="3"')),
+    )
+    expect(two.sheetXml).toContain('<c r="G3" s="14"><v>20</v></c>')
+    expect(two.sheetXml).toContain('<c r="H3" s="27"><v>3</v></c>')
+    expect(two.sheetXml).toContain('<c r="H4" s="18"><v>1</v></c>')
+    expect(two.sheetXml).toContain('<c r="E4" s="17"/>')
+    expect(two.sheetXml).toContain('<c r="F4" s="17"/>')
+
+    // Export only 1 question: sample row 4 ("What's 3 + 3?") must be cleared
+    const one = fillBlooketWorkbookXml(sheet, sst, { questions: [quiz.questions[0]] })
+    expect(one.sheetXml).toContain('<c r="B4" s="15"/>')
+    expect(one.sheetXml).toContain('<c r="C4" s="16"/>')
+    expect(one.sheetXml).toContain('<c r="G4" s="18"/>')
+    expect(one.sheetXml).toContain('<c r="H4" s="18"/>')
   })
 })
 

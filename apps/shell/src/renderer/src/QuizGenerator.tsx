@@ -18,7 +18,6 @@ import {
   TYPE_LABEL,
   TYPE_TAB,
   answerText,
-  blooketCsv,
   chosungOf,
   generationPrompt,
   isCorrect,
@@ -35,7 +34,12 @@ import {
   type QuizCounts,
   type QuizData,
 } from './quiz-model'
-import { buildQuiznWorkbook, buildWorksheetPdf, recordQuizVideo } from './quiz-export'
+import {
+  buildBlooketWorkbook,
+  buildQuiznWorkbook,
+  buildWorksheetPdf,
+  recordQuizVideo,
+} from './quiz-export'
 import { QuizWordSearch, type SaveActions } from './QuizWordSearch'
 
 /** questions asked of the built-in AI at once: two with explanations fit its answer */
@@ -814,7 +818,18 @@ export function QuizGenerator({
     const n = shown.questions.filter((q) => q.type === 'multiple-choice' || q.type === 'ox').length
     if (n === 0) return say('블루킷은 선택형과 OX형 문제만 받아요.', true)
     setDialog(null)
-    await save(new TextEncoder().encode(blooketCsv(shown)), 'blooket_quiz_import.csv', 'CSV', 'csv')
+    try {
+      const template = await window.aiOffice.readFeatureAsset('blooket-template.xlsx')
+      if (!template) throw new Error('블루킷 서식을 찾을 수 없어요.')
+      await save(
+        await buildBlooketWorkbook(template, shown),
+        'Blooket_Upload_File.xlsx',
+        '엑셀',
+        'xlsx',
+      )
+    } catch (e) {
+      say(e instanceof Error ? e.message : '블루킷 엑셀 파일을 만들지 못했어요.', true)
+    }
   }
 
   const exportQuizn = async () => {
@@ -1312,7 +1327,7 @@ export function QuizGenerator({
           <p className="sf-box-sub">퀴즈를 내보낼 형식을 선택하세요.</p>
           <div className="qz-export">
             <button type="button" className="sf-secondary" onClick={() => void exportBlooket()}>
-              블루킷 (CSV)
+              블루킷 (XLSX)
             </button>
             <button
               type="button"

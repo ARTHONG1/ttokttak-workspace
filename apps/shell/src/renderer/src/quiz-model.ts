@@ -541,6 +541,111 @@ export function fillQuiznWorkbookXml(
 }
 
 /**
+ * One row of Blooket's Blooket_Spreadsheet_Import_Template.xlsx (columns B to H from row 3):
+ * Question Text, Answer 1..4, Time Limit (20), Correct Answer # (1..4).
+ */
+export function blooketRow(q: Question): (string | number)[] {
+  const rawOpts =
+    q.type === 'ox' ? ['O', 'X'] : (q.options ?? []).slice(0, 4).map((o) => cleanExcelText(o))
+  const rawAns = cleanExcelText(q.answer)
+  let at = rawOpts.findIndex((o) => o === rawAns)
+  if (at < 0) at = rawOpts.findIndex((o) => o.toLowerCase() === rawAns.toLowerCase())
+  if (at < 0 && q.type === 'multiple-choice' && /^[1-4]$/.test(rawAns)) at = Number(rawAns) - 1
+  if (at < 0 && q.type === 'ox') {
+    const u = rawAns.toUpperCase()
+    if (u.startsWith('O') || u === '참' || u === 'TRUE' || u === '1' || rawAns === '○') at = 0
+    else if (u.startsWith('X') || u === '거짓' || u === 'FALSE' || rawAns === '×') at = 1
+  }
+  const answerNum = at >= 0 && at < rawOpts.length ? at + 1 : ''
+  return [
+    cleanExcelText(q.question),
+    rawOpts[0] ?? '',
+    rawOpts[1] ?? '',
+    rawOpts[2] ?? '',
+    rawOpts[3] ?? '',
+    20,
+    answerNum,
+  ]
+}
+
+/**
+ * Fill Blooket's official spreadsheet template (sheet1.xml + sharedStrings.xml) from row 3
+ * using Excel-standard shared strings (t="s") and numeric cells. Sample rows 3 and 4 are
+ * always overwritten or cleared so leftover sample questions are never exported.
+ */
+export function fillBlooketWorkbookXml(
+  sheetXml: string,
+  sharedStringsXml: string,
+  data: QuizData,
+): { sheetXml: string; sharedStringsXml: string } {
+  const existingEntries = [...sharedStringsXml.matchAll(/<si>[\s\S]*?<\/si>/g)]
+  const indexByText = new Map<string, number>()
+  existingEntries.forEach((m, idx) => {
+    const plain = /^<si><t(?:\s+[^>]*)?>([\s\S]*?)<\/t>(?:<phoneticPr[^>]*\/>)?<\/si>$/.exec(m[0])
+    if (plain) {
+      const text = xmlUnescape(plain[1])
+      if (!indexByText.has(text)) indexByText.set(text, idx)
+    }
+  })
+
+  let nextIdx = existingEntries.length
+  const appended: string[] = []
+  let addedUses = 0
+
+  const intern = (text: string): number => {
+    addedUses++
+    const found = indexByText.get(text)
+    if (found !== undefined) return found
+    const idx = nextIdx++
+    indexByText.set(text, idx)
+    appended.push('<si><t xml:space="preserve">' + xmlEscape(text) + '</t></si>')
+    return idx
+  }
+
+  const eligible = data.questions
+    .filter((q) => q.type === 'multiple-choice' || q.type === 'ox')
+    .slice(0, 1000)
+  const cols = 'BCDEFGH'
+  let xml = sheetXml
+  const totalRowsToTouch = Math.max(eligible.length, 2)
+
+  for (let i = 0; i < totalRowsToTouch; i++) {
+    const r = 3 + i
+    const values = i < eligible.length ? blooketRow(eligible[i]) : ['', '', '', '', '', '', '']
+    values.forEach((value, c) => {
+      const ref = cols[c] + r
+      const cell = new RegExp('<c r="' + ref + '"([^>]*?)(?:/>|>[\\s\\S]*?</c>)')
+      const m = xml.match(cell)
+      if (!m) return
+      const style = (m[1].match(/ s="\d+"/) ?? [''])[0]
+      let out: string
+      if (typeof value === 'number') {
+        out = '<c r="' + ref + '"' + style + '><v>' + value + '</v></c>'
+      } else if (value === '') {
+        out = '<c r="' + ref + '"' + style + '/>'
+      } else {
+        const sstIdx = intern(value)
+        out = '<c r="' + ref + '"' + style + ' t="s"><v>' + sstIdx + '</v></c>'
+      }
+      xml = xml.replace(m[0], out)
+    })
+  }
+
+  let sst = sharedStringsXml
+  if (appended.length > 0) {
+    sst = sst.replace('</sst>', appended.join('') + '</sst>')
+  }
+  const prevCount = Number(/count="(\d+)"/.exec(sst)?.[1] ?? existingEntries.length)
+  const newCount = prevCount + addedUses
+  const newUnique = nextIdx
+  sst = sst
+    .replace(/count="\d+"/, 'count="' + newCount + '"')
+    .replace(/uniqueCount="\d+"/, 'uniqueCount="' + newUnique + '"')
+
+  return { sheetXml: xml, sharedStringsXml: sst }
+}
+
+/**
  * The counts in parts of at most `per` questions, each type's count kept. The built-in AI
  * answers at most about 1,000 tokens: five questions with explanations in one JSON reply were
  * cut off and could not be read, so on it a quiz is asked for a few questions at a time.

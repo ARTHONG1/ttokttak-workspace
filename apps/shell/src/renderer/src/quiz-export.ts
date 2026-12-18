@@ -2,6 +2,7 @@ import JSZip from 'jszip'
 import { PDFDocument } from 'pdf-lib'
 import {
   answerText,
+  fillBlooketWorkbookXml,
   fillQuiznSheet,
   fillQuiznWorkbookXml,
   type Question,
@@ -189,6 +190,22 @@ export async function buildQuiznWorkbook(
   } else {
     zip.file(sheetPath, fillQuiznSheet(sheet, data))
   }
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+}
+
+export async function buildBlooketWorkbook(
+  template: Uint8Array,
+  data: QuizData,
+): Promise<Uint8Array> {
+  const zip = await JSZip.loadAsync(template)
+  const sheetPath = 'xl/worksheets/sheet1.xml'
+  const sstPath = 'xl/sharedStrings.xml'
+  const sheet = await zip.file(sheetPath)?.async('string')
+  const sst = await zip.file(sstPath)?.async('string')
+  if (!sheet || !sst) throw new Error('블루킷 서식에서 시트를 찾을 수 없어요.')
+  const filled = fillBlooketWorkbookXml(sheet, sst, data)
+  zip.file(sheetPath, filled.sheetXml)
+  zip.file(sstPath, filled.sharedStringsXml)
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
 }
 

@@ -12,6 +12,7 @@ export const FEATURE_ASSETS = [
   'quiz-worksheet.pdf',
   'quiz-answers.pdf',
   'quizn-template.xlsx',
+  'blooket-template.xlsx',
   'quiz-bgm.mp3',
 ] as const
 export type FeatureAsset = (typeof FEATURE_ASSETS)[number]
