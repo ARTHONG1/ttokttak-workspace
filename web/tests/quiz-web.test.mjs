@@ -186,3 +186,86 @@ test('readYoutubeTranscript prefers manual Korean track and rejects untrusted ca
   assert.equal(blocked.ok, false)
   assert.equal(fetchedCaption, false)
 })
+
+test('readYoutubeTranscript falls back to oEmbed + Vertex AI fileData when direct player is blocked', async () => {
+  const vertexCalls = []
+  const refused = []
+  const succeeded = []
+  const res = await readYoutubeTranscript(
+    'https://youtu.be/gqiAytNKI_0',
+    async (url, opts) => {
+      if (url.includes('/youtubei/v1/player')) {
+        return Response.json({ playabilityStatus: { status: 'LOGIN_REQUIRED' } })
+      }
+      if (url.includes('/oembed')) {
+        return Response.json({ title: '똑딱품의 사용법 영상' })
+      }
+      if (url.includes(':generateContent')) {
+        const body = JSON.parse(opts.body)
+        vertexCalls.push({ url, body, auth: opts.headers.Authorization })
+        if (vertexCalls.length === 1) return new Response('{}', { status: 429 })
+        return Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: '품의서 생성 방법을 단계별로 안내하는 영상 내용입니다.' }],
+              },
+            },
+          ],
+        })
+      }
+      throw new Error('unexpected url: ' + url)
+    },
+    undefined,
+    {
+      vertex: {
+        baseUrl:
+          'https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google',
+        token: async () => 'tok-1',
+        chain: () => ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
+        onRefused: (m) => refused.push(m),
+        onSuccess: (m) => succeeded.push(m),
+      },
+    },
+  )
+  assert.deepEqual(res, {
+    ok: true,
+    name: '똑딱품의 사용법 영상',
+    text: '품의서 생성 방법을 단계별로 안내하는 영상 내용입니다.',
+    truncated: false,
+  })
+  assert.equal(vertexCalls.length, 2)
+  assert.deepEqual(vertexCalls[0].body.contents[0].parts[0].fileData, {
+    fileUri: 'https://www.youtube.com/watch?v=gqiAytNKI_0',
+    mimeType: 'video/mp4',
+  })
+  assert.deepEqual(refused, ['gemini-3.1-flash-lite'])
+  assert.deepEqual(succeeded, ['gemini-3.5-flash-lite'])
+})
+
+test('readYoutubeTranscript skips Vertex AI when oEmbed reports video is private or missing', async () => {
+  let vertexCalled = false
+  const res = await readYoutubeTranscript(
+    'https://youtu.be/dQw4w9WgXcQ',
+    async (url) => {
+      if (url.includes('/youtubei/v1/player')) {
+        return Response.json({ playabilityStatus: { status: 'LOGIN_REQUIRED' } })
+      }
+      if (url.includes('/oembed')) {
+        return new Response('Unauthorized', { status: 401 })
+      }
+      vertexCalled = true
+      return new Response('{}', { status: 200 })
+    },
+    undefined,
+    {
+      vertex: {
+        baseUrl: 'https://example.org',
+        token: async () => 'tok',
+        chain: () => ['gemini-3.1-flash-lite'],
+      },
+    },
+  )
+  assert.equal(res.ok, false)
+  assert.equal(vertexCalled, false)
+})

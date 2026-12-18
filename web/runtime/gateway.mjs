@@ -633,7 +633,7 @@ const PUMUI_AI_BODY_LIMIT = 8 * 1024 * 1024
 const RENAME_AI_BODY_LIMIT = 64 * 1024
 /** the light 똑딱퀴즈 page sends one YouTube URL to extract captions */
 const QUIZ_YOUTUBE_BODY_LIMIT = 4 * 1024
-const QUIZ_YOUTUBE_TIMEOUT_MS = 15_000
+const QUIZ_YOUTUBE_TIMEOUT_MS = 45_000
 /** static templates and BGM shipped under apps/shell/resources/special-features */
 const QUIZ_ASSETS = {
   'quiz-worksheet.pdf': 'application/pdf',
@@ -822,7 +822,16 @@ async function answerQuizYoutube(req, res) {
     if (!res.writableEnded) controller.abort()
   })
   try {
-    const result = await readYoutubeTranscript(targetUrl, globalThis.fetch, controller.signal)
+    const result = await readYoutubeTranscript(targetUrl, globalThis.fetch, controller.signal, {
+      vertex: {
+        baseUrl: vertexTiers.vertexBaseUrl(),
+        token: vertexTiers.accessToken,
+        onUnauthorized: vertexTiers.clearAccessToken,
+        chain: vertexTiers.basicModelChain,
+        onRefused: vertexTiers.noteRefused,
+        onSuccess: (model) => console.info(JSON.stringify({ provider: 'vertex-youtube', model })),
+      },
+    })
     return json(200, result)
   } finally {
     clearTimeout(timer)
