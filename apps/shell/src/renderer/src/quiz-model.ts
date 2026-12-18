@@ -327,10 +327,7 @@ export function blooketCsv(data: QuizData): string {
   data.questions
     .filter((q) => q.type === 'multiple-choice' || q.type === 'ox')
     .forEach((q, i) => {
-      const opts = [...(q.options ?? (q.type === 'ox' ? ['O', 'X'] : []))]
-      while (opts.length < 4) opts.push('')
-      const at = opts.findIndex((o) => o.trim().toLowerCase() === q.answer.trim().toLowerCase()) + 1
-      rows.push([i + 1, q.question, opts[0], opts[1], opts[2], opts[3], 20, at > 0 ? at : ''])
+      rows.push([i + 1, ...blooketRow(q)])
     })
   return '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\n')
 }
