@@ -605,7 +605,15 @@ function QuizPlay({
 
 /* ------------------------------------------------------------------ page */
 
-export function QuizGenerator({ onBack }: { onBack: () => void }): ReactElement {
+export function QuizGenerator({
+  onBack,
+  backLabel = '똑딱업무',
+  showAiPicker = true,
+}: {
+  onBack: () => void
+  backLabel?: string
+  showAiPicker?: boolean
+}): ReactElement {
   const [mode, setMode] = useState<'quiz' | 'words'>('quiz')
   const wordsSave = useRef<SaveActions | null>(null)
   const [inputType, setInputType] = useState<InputType>('text')
@@ -929,8 +937,8 @@ export function QuizGenerator({ onBack }: { onBack: () => void }): ReactElement 
   return (
     <div className="sf-page qz-page">
       <div className="sf-page-bar">
-        <Back onClick={onBack} label="똑딱업무" />
-        <SpecialAiPicker />
+        <Back onClick={onBack} label={backLabel} />
+        {showAiPicker && <SpecialAiPicker />}
       </div>
       <header className="sf-page-head">
         <span className="sf-card-icon">

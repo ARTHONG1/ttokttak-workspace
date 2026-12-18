@@ -16,6 +16,7 @@ const guides = {
     '창의적 체험활동 특기사항: 선택한 영역에서 개인이 맡은 역할과 참여 행동을 서술하세요. 다른 영역의 활동, 교외 수상, 자격, 기관명과 가정 배경은 넣지 마세요.',
 }
 const ECO_TIMEOUT_MS = 22_000
+const QUIZ_TIMEOUT_MS = 35_000
 const FOREIGN_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Cyrillic}]/u
 const BEHAVIOR_FORBIDDEN = /매사|성취도|성적|교사는|부응|지도함|반장|학부모/u
 const CLICHE_TERMS = /돋보[이인임]|두드러짐|인상적|눈에 띄는|빛을 발함/u
@@ -196,7 +197,7 @@ export function createEco(env, { balance, send, log, timeoutMs }) {
   const key = env.OPENGATEWAY_API_KEY?.trim()
   if (env.OPENGATEWAY_ENABLED !== '1' || !key || !balance) return null
   const expanded = env.OPENGATEWAY_ALL_RECORDS !== '0'
-  const totalTimeoutMs = timeoutMs ?? ECO_TIMEOUT_MS
+  const defaultTimeoutMs = timeoutMs ?? ECO_TIMEOUT_MS
   let nextAllowed = 0
   async function generate(messages, signal, maxTokens = 1200, temperature = 0.75) {
     if (Date.now() < nextAllowed) return null
@@ -260,19 +261,24 @@ export function createEco(env, { balance, send, log, timeoutMs }) {
     signal.throwIfAborted()
     return answer
   }
-  return async function eco(entry, parent, turn) {
-    if (!expanded) {
+  return async function eco(entry, parent, turn, options = {}) {
+    const isQuiz = options.route === 'quiz'
+    if (isQuiz) {
+      if (!turn?.system || !turn?.text) return null
+    } else if (!expanded) {
       if (!entry || !entry.grade || entry.custom) return null
       if (!(entry.kind === 'behavior' && ['medium', 'long'].includes(entry.length))) return null
     } else if ((!entry || entry.custom) && (!turn?.system || !turn?.text)) {
       return null
     }
+    const totalTimeoutMs = options.timeoutMs ?? (isQuiz ? QUIZ_TIMEOUT_MS : defaultTimeoutMs)
     const timeout = AbortSignal.timeout(totalTimeoutMs)
     const signal = parent ? AbortSignal.any([parent, timeout]) : timeout
     const messages = messagesFor(entry, turn)
     try {
       if (!entry) {
-        const raw = await generate(messages, signal, Math.min(4000, turn.maxTokens || 1200))
+        const maxTokens = Math.min(isQuiz ? 12_000 : 4000, turn.maxTokens || (isQuiz ? 8000 : 1200))
+        const raw = await generate(messages, signal, maxTokens, isQuiz ? 0.5 : 0.75)
         return raw || null
       }
       // Attempt 1: initial draft + up to 3 repairs (switching to a fresh retry if repair stalls).

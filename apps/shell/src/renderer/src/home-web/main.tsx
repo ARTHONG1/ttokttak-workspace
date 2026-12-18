@@ -11,7 +11,7 @@ import '../tabbar.css'
 import './home-web.css'
 
 // the light home page at / (gateway.mjs): renders TrialHome, 똑딱업무 list and 똑딱수업 with
-// no work space behind them. Only document editing / conversion / organization / quiz open /app.
+// no work space behind them. Only document editing / conversion / organization open /app.
 // home-web.html names the page HangulAIWorkbench before any script runs, like every window.
 document.title = '똑딱작업실'
 installHomeWebBridge()
@@ -21,6 +21,7 @@ const LIGHT_FEATURE_PATHS: Partial<Record<WorkFeatureId, string>> = {
   proposal: '/ttokpumui',
   sign: '/ttoksign',
   rename: '/ttokrename',
+  quiz: '/ttokquiz',
 }
 
 function openWorkFeatureFromLightHome(id: WorkFeatureId): void {

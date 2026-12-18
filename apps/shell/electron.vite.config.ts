@@ -134,6 +134,8 @@ export default defineConfig({
           'sign-web': resolve(__dirname, 'src/renderer/sign-web.html'),
           // the web edition's light 똑딱파일명 page at /ttokrename (web/runtime/gateway.mjs)
           'rename-web': resolve(__dirname, 'src/renderer/rename-web.html'),
+          // the web edition's light 똑딱퀴즈 page at /ttokquiz (web/runtime/gateway.mjs)
+          'quiz-web': resolve(__dirname, 'src/renderer/quiz-web.html'),
         },
       },
     },

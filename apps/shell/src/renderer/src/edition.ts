@@ -33,7 +33,7 @@ function topLocation(): Location | null {
 
 /**
  * The web addresses that open a page straight away (links shared on Instagram, or handoffs from
- * the light home at /): /saenggibu, /ttokpumui, /ttoksign, /ttokrename, or /app?open=<feature>.
+ * the light home at /): /saenggibu, /ttokpumui, /ttoksign, /ttokrename, /ttokquiz, or /app?open=<feature>.
  * The pages run in frames of the same origin, so the address is the top window's.
  */
 export function webAddressFeature(): WorkFeatureId | null {
@@ -44,6 +44,7 @@ export function webAddressFeature(): WorkFeatureId | null {
   if (/^\/ttokpumui\/?$/.test(loc.pathname)) return 'proposal'
   if (/^\/ttoksign\/?$/.test(loc.pathname)) return 'sign'
   if (/^\/ttokrename\/?$/.test(loc.pathname)) return 'rename'
+  if (/^\/ttokquiz\/?$/.test(loc.pathname)) return 'quiz'
   const open = new URLSearchParams(loc.search).get('open')
   if (open && WORK_FEATURE_IDS.has(open)) return open as WorkFeatureId
   return null

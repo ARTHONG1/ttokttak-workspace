@@ -195,13 +195,14 @@ export function createWorkAi(env = process.env, deps = {}) {
     signal?.throwIfAborted()
     const textOnly = !turn.images?.length
     const active = textOnly && pool?.routes.has(route)
-    const ecoActive = Boolean(eco && route === 'record' && textOnly)
+    const ecoActive = Boolean(eco && (route === 'record' || route === 'quiz') && textOnly)
     const start = now()
 
     async function tryEco() {
       signal?.throwIfAborted()
-      const ecoTurn = entry ? forProvider('opengateway') : legacyMediumRecord(turn)
-      const text = await eco(entry, signal, ecoTurn)
+      const ecoTurn =
+        route === 'record' ? (entry ? forProvider('opengateway') : legacyMediumRecord(turn)) : turn
+      const text = await eco(entry, signal, ecoTurn, { route })
       signal?.throwIfAborted()
       if (text) {
         success({ provider: 'opengateway', model: ECO_MODEL })
@@ -226,7 +227,9 @@ export function createWorkAi(env = process.env, deps = {}) {
             : RECORD_SAMPLING
       const tried = new Set()
       const deadline =
-        ecoActive && ecoFirst ? Math.min(start + 40_000, now() + 15_000) : start + 15_000
+        ecoActive && ecoFirst
+          ? Math.min(start + (route === 'quiz' ? 55_000 : 40_000), now() + 15_000)
+          : start + 15_000
       while (now() < deadline) {
         signal?.throwIfAborted()
         const slot = pool.take(tried)
@@ -257,7 +260,9 @@ export function createWorkAi(env = process.env, deps = {}) {
       if (text) return text
     }
     if (key && url && textOnly && now() >= bedrockBlockedUntil) {
-      const deadline = active || entry ? Math.min(start + 55_000, now() + 40_000) : Infinity
+      const phaseCap = route === 'quiz' ? 60_000 : 55_000
+      const deadline =
+        active || entry || ecoActive ? Math.min(start + phaseCap, now() + 40_000) : Infinity
       for (const model of MODELS) {
         signal?.throwIfAborted()
         const result = await checkedDraft(entry, forProvider('bedrock'), (draft) => {

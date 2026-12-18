@@ -26,6 +26,7 @@ import {
   parseRecordAiRequest,
 } from './record-ai.mjs'
 import { parseRenameAiRequest } from './rename-ai.mjs'
+import { readYoutubeTranscript } from './quiz-youtube.mjs'
 import { createEcoBalance } from './eco-balance.mjs'
 import { createWorkAi } from './bedrock-ai.mjs'
 import zlib from 'node:zlib'
@@ -630,6 +631,16 @@ const RECORD_AI_BODY_LIMIT = 256 * 1024
 const PUMUI_AI_BODY_LIMIT = 8 * 1024 * 1024
 /** the light 똑딱파일명 page sends a request and at most 100 masked file names (rename-ai.mjs) */
 const RENAME_AI_BODY_LIMIT = 64 * 1024
+/** the light 똑딱퀴즈 page sends one YouTube URL to extract captions */
+const QUIZ_YOUTUBE_BODY_LIMIT = 4 * 1024
+const QUIZ_YOUTUBE_TIMEOUT_MS = 15_000
+/** static templates and BGM shipped under apps/shell/resources/special-features */
+const QUIZ_ASSETS = {
+  'quiz-worksheet.pdf': 'application/pdf',
+  'quiz-answers.pdf': 'application/pdf',
+  'quizn-template.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'quiz-bgm.mp3': 'audio/mpeg',
+}
 
 function ensureRecordCookieHeader(req) {
   const headers = {}
@@ -763,6 +774,75 @@ function answerRenameAi(req, res) {
   })
 }
 
+function answerQuizAi(req, res) {
+  const sid = sessionFromCookie(req)
+  const browser = recordBrowser(req) ?? (sid && sessions.has(sid) ? 'quiz:' + sid : null)
+  return answerLightAi(req, res, {
+    route: 'quiz',
+    screenName: '똑딱퀴즈',
+    bodyLimit: RECORD_AI_BODY_LIMIT,
+    parse: parseQuizAiRequest,
+    browser,
+  })
+}
+
+async function answerQuizYoutube(req, res) {
+  const json = (status, body, headers = {}) =>
+    send(res, status, JSON.stringify(body), {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...headers,
+    })
+  if (req.method !== 'POST') return json(405, { ok: false, error: '요청을 읽지 못했어요.' })
+  const fetchSite = req.headers['sec-fetch-site']
+  if (!sameOrigin(req) || (fetchSite && fetchSite !== 'same-origin') || isAutomated(req))
+    return json(403, { ok: false, error: '똑딱작업실 똑딱퀴즈 화면에서만 쓸 수 있어요.' })
+  let targetUrl = ''
+  try {
+    const raw = await readBody(req, QUIZ_YOUTUBE_BODY_LIMIT)
+    const body = JSON.parse(raw.toString('utf8'))
+    if (typeof body?.url === 'string') targetUrl = body.url.trim()
+  } catch {
+    return json(400, { ok: false, error: '유튜브 주소를 확인해 주세요.' })
+  }
+  if (!targetUrl) return json(400, { ok: false, error: '유튜브 주소를 확인해 주세요.' })
+  const turn = recordAiLimiter.take({
+    browser: recordBrowser(req),
+    address: clientIp(req),
+  })
+  if (!turn.ok)
+    return json(
+      turn.busy ? 503 : 429,
+      { ok: false, error: '잠시 후 다시 시도해 주세요.' },
+      { 'Retry-After': String(turn.retryAfter) },
+    )
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), QUIZ_YOUTUBE_TIMEOUT_MS)
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort()
+  })
+  try {
+    const result = await readYoutubeTranscript(targetUrl, globalThis.fetch, controller.signal)
+    return json(200, result)
+  } finally {
+    clearTimeout(timer)
+    turn.release()
+  }
+}
+
+async function serveQuizAsset(req, res, name) {
+  if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, '', { Allow: 'GET, HEAD' })
+  if (!Object.hasOwn(QUIZ_ASSETS, name)) return send(res, 404, 'not found')
+  const file = path.join(APP_ROOT, 'apps', 'shell', 'resources', 'special-features', name)
+  const bytes = await fsp.readFile(file).catch(() => null)
+  if (!bytes) return send(res, 404, 'not found')
+  return send(res, 200, req.method === 'HEAD' ? '' : bytes, {
+    'Content-Type': QUIZ_ASSETS[name],
+    'Cache-Control': 'public, max-age=3600',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'X-Content-Type-Options': 'nosniff',
+  })
+}
+
 async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://localhost')
   const p = url.pathname
@@ -853,8 +933,19 @@ async function handleHttp(req, res) {
     return sendLightPage(res, 'rename-web.html', '똑딱파일명', ensureRecordCookieHeader(req))
   }
   if (p === '/__web/rename-ai') return answerRenameAi(req, res)
+  // /ttokquiz is the light 똑딱퀴즈 page: PDF and Hangul sources are parsed in the browser,
+  // YouTube captions use /__web/quiz-youtube, templates load from /__web/quiz-asset/, and AI
+  // requests go to /__web/quiz-ai with no work space behind it. WEB_QUIZ_LIGHT=0 restores /app.
+  const quizLight = process.env.WEB_QUIZ_LIGHT !== '0'
+  if (quizLight && (p === '/ttokquiz' || p === '/ttokquiz/')) {
+    return sendLightPage(res, 'quiz-web.html', '똑딱퀴즈', ensureRecordCookieHeader(req))
+  }
+  if (p === '/__web/quiz-ai') return answerQuizAi(req, res)
+  if (p === '/__web/quiz-youtube') return answerQuizYoutube(req, res)
+  if (p.startsWith('/__web/quiz-asset/'))
+    return serveQuizAsset(req, res, p.slice('/__web/quiz-asset/'.length))
   // / is the light home hub page: renders TrialHome, 똑딱업무 list and 똑딱수업 with no work
-  // space behind them; only document editing/conversion/organization/quiz hand off to /app.
+  // space behind them; only document editing/conversion/organization hand off to /app.
   // WEB_HOME_LIGHT=0 puts / back on the full work space.
   const homeLight = process.env.WEB_HOME_LIGHT !== '0'
   if (homeLight && (p === '/' || p === '/index.html')) {
@@ -865,7 +956,8 @@ async function handleHttp(req, res) {
     p === '/app' ||
     p === '/app/' ||
     (!pumuiLight && (p === '/ttokpumui' || p === '/ttokpumui/')) ||
-    (!signLight && (p === '/ttoksign' || p === '/ttoksign/'))
+    (!signLight && (p === '/ttoksign' || p === '/ttoksign/')) ||
+    (!quizLight && (p === '/ttokquiz' || p === '/ttokquiz/'))
   ) {
     // an address blocked for opening too many work spaces is told so at the door
     if (guard.bannedUntil(clientIp(req))) {
@@ -971,16 +1063,6 @@ async function handleHttp(req, res) {
   const session = sid ? sessions.get(sid) : null
   if (!session || !session.child) return send(res, 409, 'no session')
 
-  // A quiz runs only in a live work space. Count by session, not the school's shared IP.
-  if (p === '/__web/quiz-ai') {
-    return answerLightAi(req, res, {
-      route: 'quiz',
-      screenName: '똑딱퀴즈',
-      bodyLimit: RECORD_AI_BODY_LIMIT,
-      parse: parseQuizAiRequest,
-      browser: 'quiz:' + sid,
-    })
-  }
   if (p === '/__web/preload.js') {
     const reply = await session.requestChild({
       t: 'preload-of',
