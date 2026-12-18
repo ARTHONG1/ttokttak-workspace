@@ -7,6 +7,7 @@ import {
   blooketCsv,
   chosungOf,
   fillQuiznSheet,
+  fillQuiznWorkbookXml,
   generationPrompt,
   isCorrect,
   joinQuizParts,
@@ -211,6 +212,64 @@ describe('the exports', () => {
     expect(filled.slice(0, filled.indexOf('<row r="22"'))).toBe(
       sheet.slice(0, sheet.indexOf('<row r="22"')),
     )
+  })
+
+  it('fills Sample_makeshow_ko template with Excel sharedStrings (no inlineStr) and enforces QuizN limits', async () => {
+    const bytes = readFileSync(join(__dirname, '../resources/special-features/quizn-template.xlsx'))
+    const zip = await JSZip.loadAsync(bytes)
+    const sheet = await zip.file('xl/worksheets/sheet1.xml')!.async('string')
+    const sst = await zip.file('xl/sharedStrings.xml')!.async('string')
+
+    const longQuiz = {
+      questions: [
+        ...quiz.questions,
+        {
+          id: 'edge-1',
+          type: 'multiple-choice' as const,
+          question: '가'.repeat(180),
+          options: ['보'.repeat(40), '둘', '셋', '넷'],
+          answer: '1',
+        },
+        {
+          id: 'edge-2',
+          type: 'ordering' as const,
+          question: '순서\n맞추기',
+          options: ['가나다라마바사아자차카타파하거너더', '둘째', '셋째', '넷째'],
+          answer: '4, 2, 1, 3',
+        },
+        {
+          id: 'edge-3',
+          type: 'initial-consonant' as const,
+          question: '초성 문제',
+          answer: '가나다라마바사아자차카타파하거너',
+        },
+      ],
+    }
+
+    const { sheetXml, sharedStringsXml } = fillQuiznWorkbookXml(sheet, sst, longQuiz)
+    expect(sheetXml).not.toContain('inlineStr')
+    // Header, instructions, and example rows (1..21) are byte-identical
+    expect(sheetXml.slice(0, sheetXml.indexOf('<row r="22"'))).toBe(
+      sheet.slice(0, sheet.indexOf('<row r="22"')),
+    )
+    // Multiple-choice answer cell I22 is stored as numeric 3 (matching Excel user input)
+    expect(sheetXml).toContain('<c r="I22" s="28"><v>3</v></c>')
+    // Shared strings uniqueCount matches actual <si> element count
+    const siMatches = [...sharedStringsXml.matchAll(/<si>[\s\S]*?<\/si>/g)]
+    const uniqueCount = Number(/uniqueCount="(\d+)"/.exec(sharedStringsXml)?.[1])
+    expect(uniqueCount).toBe(siMatches.length)
+    // Length limits from Sample_makeshow_ko.xlsx conditional formatting are enforced
+    const edgeMc = quiznRow(longQuiz.questions[5])
+    expect([...String(edgeMc[1])].length).toBeLessThanOrEqual(150)
+    expect([...String(edgeMc[2])].length).toBeLessThanOrEqual(30)
+    expect(edgeMc[7]).toBe('1')
+    const edgeOrd = quiznRow(longQuiz.questions[6])
+    expect([...String(edgeOrd[2])].length).toBeLessThanOrEqual(15)
+    expect(edgeOrd[7]).toBe('4,2,1,3')
+    const edgeInit = quiznRow(longQuiz.questions[7])
+    expect([...String(edgeInit[2])].length).toBeLessThanOrEqual(15)
+    expect([...String(edgeInit[7])].length).toBeLessThanOrEqual(15)
+    expect(edgeInit[2]).toBe(chosungOf(String(edgeInit[7])))
   })
 })
 

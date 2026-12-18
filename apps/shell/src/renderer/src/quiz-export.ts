@@ -1,6 +1,12 @@
 import JSZip from 'jszip'
 import { PDFDocument } from 'pdf-lib'
-import { answerText, fillQuiznSheet, type Question, type QuizData } from './quiz-model'
+import {
+  answerText,
+  fillQuiznSheet,
+  fillQuiznWorkbookXml,
+  type Question,
+  type QuizData,
+} from './quiz-model'
 
 /**
  * The quiz generator's files, made as the ACE QUIZ LAB makes them: the 문제지·정답지 are
@@ -171,10 +177,18 @@ export async function buildQuiznWorkbook(
   data: QuizData,
 ): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(template)
-  const path = 'xl/worksheets/sheet1.xml'
-  const sheet = await zip.file(path)?.async('string')
+  const sheetPath = 'xl/worksheets/sheet1.xml'
+  const sstPath = 'xl/sharedStrings.xml'
+  const sheet = await zip.file(sheetPath)?.async('string')
   if (!sheet) throw new Error('퀴즈앤 서식에서 시트를 찾을 수 없어요.')
-  zip.file(path, fillQuiznSheet(sheet, data))
+  const sst = await zip.file(sstPath)?.async('string')
+  if (sst) {
+    const filled = fillQuiznWorkbookXml(sheet, sst, data)
+    zip.file(sheetPath, filled.sheetXml)
+    zip.file(sstPath, filled.sharedStringsXml)
+  } else {
+    zip.file(sheetPath, fillQuiznSheet(sheet, data))
+  }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
 }
 

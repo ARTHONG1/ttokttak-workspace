@@ -221,12 +221,13 @@ export function generationPrompt(counts: QuizCounts, difficulty: Difficulty): st
     want,
     '난이도 ' + DIFFICULTY_TEXT[difficulty],
     '형식: {"questions":[{"type":"유형","question":"질문","options":["..."],"answer":"정답","explanation":"해설"}]}',
-    '유형별 규칙:',
-    '- multiple-choice: options는 보기 4개. answer는 정답 보기의 글자 그대로.',
+    '유형별 규칙(퀴즈앤 엑셀 업로드 규격 준수):',
+    '- 모든 question은 공백 포함 150자 이내로 간결하게 쓴다.',
+    '- multiple-choice: options는 보기 4개(각 30자 이내). answer는 정답 보기의 글자 그대로.',
     '- ox: options는 ["O","X"]. question은 참이나 거짓을 판단할 문장. answer는 "O" 또는 "X".',
-    '- short-answer: options를 넣지 않는다. answer는 한두 낱말의 짧은 답.',
-    '- ordering: options는 순서를 맞출 항목 3~5개를 섞은 순서로 넣는다. answer는 올바른 순서대로 options의 번호(1부터)를 쉼표로 잇는다. 예: "2,4,1,3".',
-    '- initial-consonant: answer는 본문에 나온 한글 낱말 하나. options에는 그 낱말의 초성을 하나 넣는다(예: 엽록소 → ["ㅇㄹㅅ"]). question은 그 낱말을 설명한다.',
+    '- short-answer: options를 넣지 않는다. answer는 15자 이내의 한두 낱말.',
+    '- ordering: options는 순서를 맞출 항목 정확히 4개(각 15자 이내)를 섞은 순서로 넣는다. answer는 올바른 순서대로 options의 번호(1~4)를 쉼표로 잇는다. 예: "2,4,1,3".',
+    '- initial-consonant: answer는 본문에 나온 15자 이내 한글 낱말 하나. options에는 그 낱말의 초성을 하나 넣는다(예: 엽록소 → ["ㅇㄹㅅ"]). question은 그 낱말을 설명한다.',
     '모든 문제에 한두 문장의 explanation을 쓴다. 같은 내용을 두 번 묻지 않는다.',
     '자료가 한국어가 아니어도 문제는 한국어로 쓴다.',
     '설명, 머리말, 코드 블록 없이 JSON만 출력한다.',
@@ -334,17 +335,82 @@ export function blooketCsv(data: QuizData): string {
   return '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\n')
 }
 
-/** one row of QuizN's upload template (columns B to K from row 22), as the original fills it */
+/** Strip XML-illegal control characters and flatten newlines for single-cell Excel values. */
+function cleanExcelText(text: string): string {
+  let out = ''
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0
+    if (code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d) out += ch
+  }
+  return out
+    .replace(/\r?\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function fitLength(text: string, maxChars: number): string {
+  const cleaned = cleanExcelText(text)
+  const chars = [...cleaned]
+  return chars.length > maxChars ? chars.slice(0, maxChars).join('').trimEnd() : cleaned
+}
+
+/**
+ * One row of QuizN's Sample_makeshow_ko.xlsx upload template (columns B to K from row 22):
+ * question <= 150 chars, multiple-choice options <= 30 chars, ordering options <= 15 chars,
+ * short-answer / initial-consonant hint & answer <= 15 chars.
+ */
 export function quiznRow(q: Question): (string | number)[] {
-  const opts = q.options ? [...q.options] : q.type === 'ox' ? ['O', 'X'] : []
-  let answer = q.answer
-  if (q.type === 'multiple-choice' && q.options) {
-    const at = q.options.findIndex((o) => o.trim() === q.answer.trim())
-    answer = at >= 0 ? String(at + 1) : ''
+  const question = fitLength(q.question, 150)
+  let opts: string[] = []
+  let answer = cleanExcelText(q.answer)
+  switch (q.type) {
+    case 'multiple-choice': {
+      const rawOpts = (q.options ?? []).slice(0, 4).map((o) => cleanExcelText(o))
+      const rawAns = cleanExcelText(q.answer)
+      let at = rawOpts.findIndex((o) => o === rawAns)
+      if (at < 0) at = rawOpts.findIndex((o) => o.toLowerCase() === rawAns.toLowerCase())
+      if (at < 0 && /^[1-4]$/.test(rawAns)) at = Number(rawAns) - 1
+      opts = rawOpts.map((o) => fitLength(o, 30))
+      answer = at >= 0 && at < opts.length ? String(at + 1) : ''
+      break
+    }
+    case 'ox': {
+      opts = ['O', 'X']
+      const upper = answer.toUpperCase()
+      answer =
+        upper.startsWith('O') ||
+        upper === '참' ||
+        upper === 'TRUE' ||
+        upper === '1' ||
+        answer === '○'
+          ? 'O'
+          : upper.startsWith('X') || upper === '거짓' || upper === 'FALSE' || answer === '×'
+            ? 'X'
+            : ''
+      break
+    }
+    case 'short-answer': {
+      opts = []
+      answer = fitLength(answer, 15)
+      break
+    }
+    case 'ordering': {
+      const rawOpts = (q.options ?? []).slice(0, 4)
+      opts = rawOpts.map((o) => fitLength(o, 15))
+      const order = orderOf(answer, opts.length)
+      answer = order ? order.join(',') : answer.replace(/\s+/g, '')
+      break
+    }
+    case 'initial-consonant': {
+      answer = fitLength(answer, 15)
+      const hint = q.options?.[0] ? cleanExcelText(q.options[0]) : chosungOf(answer)
+      opts = [fitLength(hint || chosungOf(answer), 15)]
+      break
+    }
   }
   return [
     QUIZN_TYPE[q.type],
-    q.question,
+    question,
     opts[0] ?? '',
     opts[1] ?? '',
     opts[2] ?? '',
@@ -359,9 +425,17 @@ export function quiznRow(q: Question): (string | number)[] {
 const xmlEscape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+const xmlUnescape = (s: string) =>
+  s
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&amp;/g, '&')
+
 /**
- * The template's sheet XML with the questions written into rows 22 on. Each cell keeps
- * its style attribute, so the template's look, checks and pictures stay as they are.
+ * The template's sheet XML with the questions written into rows 22 on (inlineStr fallback).
+ * Each cell keeps its style attribute, so the template's look, checks and pictures stay intact.
  */
 export function fillQuiznSheet(sheetXml: string, data: QuizData): string {
   const cols = 'BCDEFGHIJK'
@@ -390,6 +464,80 @@ export function fillQuiznSheet(sheetXml: string, data: QuizData): string {
     })
   })
   return xml
+}
+
+/**
+ * Fill QuizN's sheet1.xml and sharedStrings.xml using Excel-standard shared strings (t="s")
+ * and numeric cells (<v>N</v>), matching Sample_makeshow_ko.xlsx byte-for-byte above row 22.
+ */
+export function fillQuiznWorkbookXml(
+  sheetXml: string,
+  sharedStringsXml: string,
+  data: QuizData,
+): { sheetXml: string; sharedStringsXml: string } {
+  const existingEntries = [...sharedStringsXml.matchAll(/<si>[\s\S]*?<\/si>/g)]
+  const indexByText = new Map<string, number>()
+  existingEntries.forEach((m, idx) => {
+    // Only reuse plain single-<t> entries (skip rich-text <r> entries).
+    const plain = /^<si><t(?:\s+[^>]*)?>([\s\S]*?)<\/t>(?:<phoneticPr[^>]*\/>)?<\/si>$/.exec(m[0])
+    if (plain) {
+      const text = xmlUnescape(plain[1])
+      if (!indexByText.has(text)) indexByText.set(text, idx)
+    }
+  })
+
+  let nextIdx = existingEntries.length
+  const appended: string[] = []
+  let addedUses = 0
+
+  const intern = (text: string): number => {
+    addedUses++
+    const found = indexByText.get(text)
+    if (found !== undefined) return found
+    const idx = nextIdx++
+    indexByText.set(text, idx)
+    appended.push('<si><t xml:space="preserve">' + xmlEscape(text) + '</t></si>')
+    return idx
+  }
+
+  const cols = 'BCDEFGHIJK'
+  let xml = sheetXml
+  data.questions.slice(0, 100).forEach((q, i) => {
+    const r = 22 + i
+    quiznRow(q).forEach((value, c) => {
+      const ref = cols[c] + r
+      const cell = new RegExp('<c r="' + ref + '"([^>]*?)(?:/>|>[\\s\\S]*?</c>)')
+      const m = xml.match(cell)
+      if (!m) return
+      const style = (m[1].match(/ s="\d+"/) ?? [''])[0]
+      let out: string
+      if (typeof value === 'number') {
+        out = '<c r="' + ref + '"' + style + '><v>' + value + '</v></c>'
+      } else if (value === '') {
+        out = '<c r="' + ref + '"' + style + '/>'
+      } else if (c === 7 && q.type === 'multiple-choice' && /^[1-4]$/.test(value)) {
+        // Store single-choice answer index (1..4) as numeric cell, matching Excel input.
+        out = '<c r="' + ref + '"' + style + '><v>' + value + '</v></c>'
+      } else {
+        const sstIdx = intern(value)
+        out = '<c r="' + ref + '"' + style + ' t="s"><v>' + sstIdx + '</v></c>'
+      }
+      xml = xml.replace(m[0], out)
+    })
+  })
+
+  let sst = sharedStringsXml
+  if (appended.length > 0) {
+    sst = sst.replace('</sst>', appended.join('') + '</sst>')
+  }
+  const prevCount = Number(/count="(\d+)"/.exec(sst)?.[1] ?? existingEntries.length)
+  const newCount = prevCount + addedUses
+  const newUnique = nextIdx
+  sst = sst
+    .replace(/count="\d+"/, 'count="' + newCount + '"')
+    .replace(/uniqueCount="\d+"/, 'uniqueCount="' + newUnique + '"')
+
+  return { sheetXml: xml, sharedStringsXml: sst }
 }
 
 /**
