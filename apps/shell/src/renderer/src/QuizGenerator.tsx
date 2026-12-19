@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactElement } from 'react'
+import type { ComponentType, ReactElement } from 'react'
 import {
   Back,
   Modal,
@@ -609,7 +609,9 @@ export function QuizGenerator({
   onBack,
   backLabel = '똑딱업무',
   showAiPicker = true,
+  Worksheet,
 }: {
+  Worksheet?: ComponentType<{ questions: Question[]; language: string; onClose: () => void }>
   onBack: () => void
   backLabel?: string
   showAiPicker?: boolean
@@ -1293,7 +1295,14 @@ export function QuizGenerator({
         </div>
       )}
 
-      {dialog === 'worksheet' && (
+      {dialog === 'worksheet' && Worksheet && shown && (
+        <Worksheet
+          questions={shown.questions}
+          language={language}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'worksheet' && !Worksheet && (
         <Modal title="학습지 종류 선택" onClose={() => setDialog(null)}>
           <div className="qz-pick">
             <button type="button" className="qz-action" onClick={() => void makeWorksheet(false)}>

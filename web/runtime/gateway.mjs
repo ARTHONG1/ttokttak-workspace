@@ -853,6 +853,24 @@ async function serveQuizAsset(req, res, name) {
   })
 }
 
+// the two OFL template fonts the 똑딱퀴즈 worksheet PDF draws with, fetched only when a PDF
+// is made so the page script stays small (packages/ui/template-fonts, copied by web/build.mjs)
+const QUIZ_FONTS = new Set(['Pretendard-Regular.otf', 'Pretendard-Bold.otf'])
+
+async function serveQuizFont(req, res, name) {
+  if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, '', { Allow: 'GET, HEAD' })
+  if (!QUIZ_FONTS.has(name)) return send(res, 404, 'not found')
+  const file = path.join(APP_ROOT, 'packages', 'ui', 'template-fonts', name)
+  const bytes = await fsp.readFile(file).catch(() => null)
+  if (!bytes) return send(res, 404, 'not found')
+  return send(res, 200, req.method === 'HEAD' ? '' : bytes, {
+    'Content-Type': 'font/otf',
+    'Cache-Control': 'public, max-age=86400',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'X-Content-Type-Options': 'nosniff',
+  })
+}
+
 async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://localhost')
   const p = url.pathname
@@ -954,6 +972,8 @@ async function handleHttp(req, res) {
   if (p === '/__web/quiz-youtube') return answerQuizYoutube(req, res)
   if (p.startsWith('/__web/quiz-asset/'))
     return serveQuizAsset(req, res, p.slice('/__web/quiz-asset/'.length))
+  if (p.startsWith('/__web/quiz-font/'))
+    return serveQuizFont(req, res, p.slice('/__web/quiz-font/'.length))
   // / is the light home hub page: renders TrialHome, 똑딱업무 list and 똑딱수업 with no work
   // space behind them; only document editing/conversion/organization hand off to /app.
   // WEB_HOME_LIGHT=0 puts / back on the full work space.
