@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { aiPayload } from '../src/renderer/src/rename-web/rename-ai'
-import { newMaskTable, parseAiAnswer } from '../src/renderer/src/rename-web/rename-core'
+import { newMaskTable, parseAiAnswer, splitName } from '../src/renderer/src/rename-web/rename-core'
 import {
   bindExamples,
   prepare,
@@ -8,6 +8,7 @@ import {
   applyBatchAnswer,
   markInterruptedBatches,
   finalNames,
+  type Row,
 } from '../src/renderer/src/rename-web/rename-review'
 
 function rows(n: number) {
@@ -109,6 +110,25 @@ it('uses one reviewed name for corrected and duplicate outputs and blocks empty 
   expect(finals.get('1')).toMatchObject({ name: 'a_b (2).pdf', numbered: true })
   expect(finals.get('2')?.review).toBe(true)
   expect(finals.get('3')?.name).toBe('원본.pdf')
+})
+
+it('saves unresolved review rows under their original names and edited rows as typed', () => {
+  const input = rows(3).map((r, i) => ({
+    ...r,
+    planned: ['same', null, 'x'][i],
+    manual: [null, null, 'edited'][i],
+    reason: [undefined, 'failed', 'format'][i] as Row['reason'],
+  }))
+  const finals = finalNames(input)
+  expect(finals.get('1')).toMatchObject({
+    review: true,
+    reason: 'failed',
+    name: input[1].file.name,
+  })
+  expect(finals.get('2')).toMatchObject({ review: false, name: 'edited.pdf' })
+  expect(finals.get('0')).toMatchObject({ review: false, name: 'same.pdf' })
+  const clash = finalNames([{ ...input[0], planned: splitName(input[1].file.name).stem }, input[1]])
+  expect(new Set([...clash.values()].map((f) => f.name)).size).toBe(2)
 })
 
 it('retries only seven of 300 without renumbering any of the other 293 results', () => {

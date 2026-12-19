@@ -586,23 +586,44 @@ export function finalNames(included: Row[]) {
       return value.trim().slice(0, -row.ext.length)
     return value
   })
+  const resolve = (wanted: string[]) => {
+    const occupied = included.flatMap((row) => (row.locked ? [row.locked.name] : []))
+    const { names, renamed } = resolveDuplicates(
+      wanted.filter((_, i) => !included[i].locked),
+      occupied,
+    )
+    let next = 0
+    return included.map((row) => {
+      const out = row.locked ?? { name: names[next], numbered: renamed[next] }
+      if (!row.locked) next++
+      return out
+    })
+  }
   const wanted = stems.map((stem, i) => sanitizeStem(stem) + included[i].ext)
-  const occupied = included.flatMap((row) => (row.locked ? [row.locked.name] : []))
-  const { names, renamed } = resolveDuplicates(
-    wanted.filter((_, i) => !included[i].locked),
-    occupied,
-  )
-  let next = 0
+  const first = resolve(wanted)
+  const reasons = included.map((row, i): Reason | undefined => {
+    const { name } = first[i]
+    const unsafe = !usable(stems[i]) || !safeName(name) || splitName(name).ext !== row.ext
+    const issue = row.manual === null ? row.reason : undefined
+    return (
+      issue ?? (unsafe ? (row.manual === null && !row.planned ? 'missing' : 'invalid') : undefined)
+    )
+  })
+  // A name still waiting for review is saved under its original name, so the download never
+  // waits on review and never carries a name nobody accepted. Edits replace it as usual.
+  const saved = reasons.some(Boolean)
+    ? wanted.map((name, i) =>
+        reasons[i] ? sanitizeStem(included[i].stem) + included[i].ext : name,
+      )
+    : wanted
+  const resolved = saved === wanted ? first : resolve(saved)
   return new Map(
     included.map((row, i) => {
-      const { name, numbered } = row.locked ?? { name: names[next], numbered: renamed[next] }
-      if (!row.locked) next++
-      const unsafe = !usable(stems[i]) || !safeName(name) || splitName(name).ext !== row.ext
-      const issue = row.manual === null ? row.reason : undefined
-      const reason =
-        issue ??
-        (unsafe ? (row.manual === null && !row.planned ? 'missing' : 'invalid') : undefined)
-      const adjusted = stems[i] + row.ext !== wanted[i] || (!numbered && name !== wanted[i])
+      const { name, numbered } = resolved[i]
+      const reason = reasons[i]
+      const adjusted = reason
+        ? !numbered && name !== row.file.name
+        : stems[i] + row.ext !== wanted[i] || (!numbered && name !== wanted[i])
       return [row.id, { name, review: !!reason, reason, adjusted, numbered }]
     }),
   )

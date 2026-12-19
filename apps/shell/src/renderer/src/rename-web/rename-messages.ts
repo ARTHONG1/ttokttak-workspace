@@ -14,7 +14,7 @@ export const messages = {
   changed: '변경',
   csv: '변경 목록 받기 (CSV)',
   invalid: '이름을 확인해 주세요.',
-  incomplete: '직접 이름을 입력하거나 원래 이름을 선택해 주세요.',
+  incomplete: '확인 필요한 파일은 원래 이름으로 저장돼요. 이름을 고치면 고친 이름으로 저장돼요.',
   importFailed:
     '이번에 선택한 파일은 하나도 추가하지 않았어요. 파일과 개수(최대 1,000개)를 확인해 주세요.',
   saveFailed: '파일 수나 이름, 내용을 확인할 수 없어 저장하지 않았어요.',
@@ -63,7 +63,7 @@ const zh = {
   changed: '已更改',
   csv: '下载更改列表 (CSV)',
   invalid: '请检查文件名。',
-  incomplete: '请输入文件名或选择使用原名。',
+  incomplete: '待确认的文件将以原名保存。修改名称后将以修改后的名称保存。',
   importFailed: '本次所选文件均未添加。请检查文件和数量（最多 1,000 个）。',
   saveFailed: '无法核实文件数量、名称或内容，未保存文件。',
   privacy: '不会发送文件内容。只会将文件名、示例和请求文本发送给 AI。',
@@ -114,7 +114,8 @@ export const renameMessages = {
     changed: 'Changed',
     csv: 'Download changes (CSV)',
     invalid: 'Check the file name.',
-    incomplete: 'Enter a name or choose the original name.',
+    incomplete:
+      'Files that need review are saved with their original names. Edit a name to save it that way.',
     importFailed:
       'None of the selected files were added. Check the files and the file count (up to 1,000).',
     saveFailed:
@@ -164,7 +165,8 @@ export const renameMessages = {
     changed: '変更',
     csv: '変更一覧をダウンロード（CSV）',
     invalid: 'ファイル名を確認してください。',
-    incomplete: '名前を入力するか、元の名前を選んでください。',
+    incomplete:
+      '確認が必要なファイルは元の名前で保存されます。名前を直すと直した名前で保存されます。',
     importFailed:
       '今回選んだファイルはどれも追加されませんでした。ファイルと件数（最大1,000件）を確認してください。',
     saveFailed: 'ファイル数、名前、内容のいずれかを確認できなかったため、保存しませんでした。',
@@ -212,7 +214,8 @@ export const renameMessages = {
     changed: 'Modifiés',
     csv: 'Télécharger les modifications (CSV)',
     invalid: 'Vérifiez le nom du fichier.',
-    incomplete: 'Saisissez un nom ou choisissez le nom d’origine.',
+    incomplete:
+      'Les fichiers à vérifier sont enregistrés sous leur nom d’origine. Modifiez un nom pour l’enregistrer ainsi.',
     importFailed:
       'Aucun fichier sélectionné n’a été ajouté. Vérifiez les fichiers et leur nombre (1 000 maximum).',
     saveFailed:
@@ -263,7 +266,8 @@ export const renameMessages = {
     changed: 'Geändert',
     csv: 'Änderungen herunterladen (CSV)',
     invalid: 'Prüfen Sie den Dateinamen.',
-    incomplete: 'Geben Sie einen Namen ein oder wählen Sie den Originalnamen.',
+    incomplete:
+      'Zu prüfende Dateien werden unter ihrem Originalnamen gespeichert. Geänderte Namen werden übernommen.',
     importFailed:
       'Keine der ausgewählten Dateien wurde hinzugefügt. Prüfen Sie die Dateien und ihre Anzahl (maximal 1.000).',
     saveFailed:
@@ -314,7 +318,8 @@ export const renameMessages = {
     changed: 'Modificados',
     csv: 'Descargar cambios (CSV)',
     invalid: 'Comprueba el nombre del archivo.',
-    incomplete: 'Escribe un nombre o elige el original.',
+    incomplete:
+      'Los archivos por revisar se guardan con su nombre original. Si editas un nombre, se guarda así.',
     importFailed:
       'No se añadió ninguno de los archivos seleccionados. Comprueba los archivos y la cantidad (máximo 1000).',
     saveFailed:
@@ -364,7 +369,7 @@ export const renameMessages = {
     changed: 'เปลี่ยนแล้ว',
     csv: 'ดาวน์โหลดรายการเปลี่ยนแปลง (CSV)',
     invalid: 'โปรดตรวจสอบชื่อไฟล์',
-    incomplete: 'ป้อนชื่อเองหรือเลือกใช้ชื่อเดิม',
+    incomplete: 'ไฟล์ที่ต้องตรวจสอบจะบันทึกด้วยชื่อเดิม หากแก้ชื่อ จะบันทึกด้วยชื่อที่แก้',
     importFailed:
       'ไม่ได้เพิ่มไฟล์ที่เลือกในครั้งนี้เลย โปรดตรวจสอบไฟล์และจำนวนไฟล์ (ไม่เกิน 1,000 ไฟล์)',
     saveFailed: 'ไม่ได้บันทึกเพราะตรวจสอบจำนวน ชื่อ หรือเนื้อหาของไฟล์ไม่ได้',
@@ -413,7 +418,8 @@ export const renameMessages = {
     changed: 'Diubah',
     csv: 'Unduh daftar perubahan (CSV)',
     invalid: 'Periksa nama file.',
-    incomplete: 'Masukkan nama atau pilih nama asli.',
+    incomplete:
+      'File yang perlu diperiksa disimpan dengan nama aslinya. Jika Anda mengubah nama, nama itu yang disimpan.',
     importFailed:
       'Tidak ada file terpilih yang ditambahkan. Periksa file dan jumlahnya (maksimal 1.000).',
     saveFailed:
@@ -463,7 +469,8 @@ export const renameMessages = {
     changed: 'Изменено',
     csv: 'Скачать список изменений (CSV)',
     invalid: 'Проверьте имя файла.',
-    incomplete: 'Введите имя или выберите исходное.',
+    incomplete:
+      'Файлы, требующие проверки, сохраняются под исходными именами. Если изменить имя, сохранится новое.',
     importFailed:
       'Ни один из выбранных файлов не добавлен. Проверьте файлы и их количество (не более 1 000).',
     saveFailed:
@@ -513,7 +520,8 @@ export const renameMessages = {
     changed: 'تم التغيير',
     csv: 'تنزيل قائمة التغييرات (CSV)',
     invalid: 'تحقق من اسم الملف.',
-    incomplete: 'أدخل اسمًا أو اختر الاسم الأصلي.',
+    incomplete:
+      'تُحفظ الملفات التي تحتاج إلى مراجعة بأسمائها الأصلية. إذا عدّلت الاسم فسيُحفظ بالاسم المعدّل.',
     importFailed:
       'لم تتم إضافة أي من الملفات المحددة هذه المرة. تحقق من الملفات وعددها (بحد أقصى ١٬٠٠٠ ملف).',
     saveFailed: 'لم يتم حفظ أي ملف لتعذر التحقق من عدد الملفات أو أسمائها أو محتواها.',
@@ -562,7 +570,8 @@ export const renameMessages = {
     changed: 'Alterados',
     csv: 'Baixar lista de alterações (CSV)',
     invalid: 'Confira o nome do arquivo.',
-    incomplete: 'Digite um nome ou escolha o original.',
+    incomplete:
+      'Os arquivos a revisar são salvos com o nome original. Se você editar um nome, ele será salvo assim.',
     importFailed:
       'Nenhum dos arquivos selecionados foi adicionado. Confira os arquivos e a quantidade (até 1.000).',
     saveFailed:
@@ -612,7 +621,8 @@ export const renameMessages = {
     changed: 'Modificati',
     csv: 'Scarica elenco modifiche (CSV)',
     invalid: 'Controlla il nome del file.',
-    incomplete: 'Inserisci un nome o scegli quello originale.',
+    incomplete:
+      'I file da verificare vengono salvati con il nome originale. Se modifichi un nome, viene salvato così.',
     importFailed:
       'Nessuno dei file selezionati è stato aggiunto. Controlla i file e il loro numero (massimo 1.000).',
     saveFailed:
@@ -662,7 +672,8 @@ export const renameMessages = {
     changed: 'Zmienione',
     csv: 'Pobierz listę zmian (CSV)',
     invalid: 'Sprawdź nazwę pliku.',
-    incomplete: 'Wpisz nazwę lub wybierz pierwotną.',
+    incomplete:
+      'Pliki do sprawdzenia zostaną zapisane pod pierwotnymi nazwami. Zmieniona nazwa zostanie zapisana.',
     importFailed:
       'Nie dodano żadnego z wybranych plików. Sprawdź pliki i ich liczbę (maksymalnie 1000).',
     saveFailed: 'Nic nie zapisano, bo nie udało się sprawdzić liczby, nazw lub zawartości plików.',
@@ -711,7 +722,7 @@ export const renameMessages = {
     changed: 'Změněno',
     csv: 'Stáhnout seznam změn (CSV)',
     invalid: 'Zkontrolujte název souboru.',
-    incomplete: 'Zadejte název nebo vyberte původní.',
+    incomplete: 'Soubory ke kontrole se uloží s původním názvem. Upravený název se uloží.',
     importFailed:
       'Žádný z vybraných souborů nebyl přidán. Zkontrolujte soubory a jejich počet (nejvýše 1 000).',
     saveFailed: 'Nic se neuložilo, protože se nepodařilo ověřit počet, názvy nebo obsah souborů.',
@@ -759,7 +770,8 @@ export const renameMessages = {
     changed: 'Gewijzigd',
     csv: 'Wijzigingen downloaden (CSV)',
     invalid: 'Controleer de bestandsnaam.',
-    incomplete: 'Voer een naam in of kies de oorspronkelijke naam.',
+    incomplete:
+      'Bestanden die controle nodig hebben, worden met hun oorspronkelijke naam opgeslagen. Een aangepaste naam wordt overgenomen.',
     importFailed:
       'Geen van de geselecteerde bestanden is toegevoegd. Controleer de bestanden en het aantal (maximaal 1.000).',
     saveFailed:
@@ -809,7 +821,8 @@ export const renameMessages = {
     changed: 'Diubah',
     csv: 'Muat turun senarai perubahan (CSV)',
     invalid: 'Semak nama fail.',
-    incomplete: 'Masukkan nama atau pilih nama asal.',
+    incomplete:
+      'Fail yang perlu disemak disimpan dengan nama asal. Jika anda mengubah nama, nama itu yang disimpan.',
     importFailed:
       'Tiada fail yang dipilih kali ini ditambahkan. Semak fail dan bilangannya (maksimum 1,000).',
     saveFailed:
@@ -860,7 +873,7 @@ export const renameMessages = {
     changed: 'שונו',
     csv: 'הורדת רשימת השינויים (CSV)',
     invalid: 'יש לבדוק את שם הקובץ.',
-    incomplete: 'יש להזין שם או לבחור בשם המקורי.',
+    incomplete: 'קבצים שדורשים בדיקה נשמרים בשמם המקורי. שם שתערכו יישמר כפי שערכתם.',
     importFailed: 'אף אחד מהקבצים שנבחרו הפעם לא נוסף. יש לבדוק את הקבצים ואת מספרם (עד 1,000).',
     saveFailed: 'לא נשמרו קבצים כי לא ניתן היה לאמת את מספר הקבצים, את שמותיהם או את תוכנם.',
     privacy: 'תוכן הקבצים לא נשלח. רק שמות הקבצים, הדוגמאות וטקסט הבקשה נשלחים לבינה המלאכותית.',
@@ -907,7 +920,8 @@ export const renameMessages = {
     changed: 'बदले गए',
     csv: 'बदलावों की सूची डाउनलोड करें (CSV)',
     invalid: 'फ़ाइल का नाम जाँचें।',
-    incomplete: 'नाम दर्ज करें या मूल नाम चुनें।',
+    incomplete:
+      'जाँच वाली फ़ाइलें मूल नाम से सहेजी जाती हैं। नाम बदलने पर बदला हुआ नाम सहेजा जाता है।',
     importFailed:
       'इस बार चुनी गई कोई भी फ़ाइल नहीं जोड़ी गई। फ़ाइलें और उनकी संख्या जाँचें (अधिकतम 1,000)।',
     saveFailed:
@@ -957,7 +971,7 @@ export const renameMessages = {
     changed: '已變更',
     csv: '下載變更清單 (CSV)',
     invalid: '請檢查檔名。',
-    incomplete: '請輸入檔名或選擇使用原檔名。',
+    incomplete: '待確認的檔案會以原檔名儲存。修改名稱後會以修改後的名稱儲存。',
     importFailed: '這次選取的檔案都未加入。請檢查檔案和數量（最多 1,000 個）。',
     saveFailed: '無法核對檔案數量、名稱或內容，因此未儲存。',
     privacy: '不會傳送檔案內容。只會將檔名、範例和要求文字傳送給 AI。',
@@ -1004,7 +1018,8 @@ export const renameMessages = {
     changed: 'Đã đổi',
     csv: 'Tải danh sách thay đổi (CSV)',
     invalid: 'Hãy kiểm tra tên tệp.',
-    incomplete: 'Hãy nhập tên hoặc chọn tên gốc.',
+    incomplete:
+      'Các tệp cần kiểm tra sẽ được lưu bằng tên gốc. Nếu bạn sửa tên, tên đã sửa sẽ được lưu.',
     importFailed:
       'Không có tệp nào bạn vừa chọn được thêm vào. Hãy kiểm tra các tệp và số lượng (tối đa 1.000 tệp).',
     saveFailed: 'Không có tệp nào được lưu vì không thể xác minh số lượng, tên hoặc nội dung tệp.',

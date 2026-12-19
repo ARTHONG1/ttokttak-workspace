@@ -49,7 +49,7 @@ it('imports whole selections only, keeping equal basenames and explicit user fil
   expect((await Promise.all(files.map((f) => f.text()))).sort()).toEqual(['1', '2', '3'])
 })
 
-it('verifies a single direct download; rejects missing, duplicate, unsafe and unreviewed results', () => {
+it('verifies a single direct download; rejects missing, duplicate and unsafe results', () => {
   const { rows, finals } = sample(1)
   expect(checkedItems(rows, finals)[0].file).toBe(rows[0].file)
   expect(() => checkedItems(rows, new Map())).toThrow()
@@ -57,7 +57,7 @@ it('verifies a single direct download; rejects missing, duplicate, unsafe and un
     expect(() => checkedItems(rows, new Map([['0', { name, review: false }]]))).toThrow()
   }
   finals.get('0')!.review = true
-  expect(() => checkedItems(rows, finals)).toThrow()
+  expect(checkedItems(rows, finals)[0].name).toBe(finals.get('0')!.name)
   const two = sample(3)
   two.finals.get('2')!.name = '문서.PDF'
   expect(() => checkedItems(two.rows, two.finals)).toThrow()

@@ -280,12 +280,7 @@ export function TtokRename({
     setSelected(pending[(index + delta + pending.length) % pending.length].id)
   }
   const canSave =
-    hasResult &&
-    !dirty &&
-    !busy &&
-    included.length > 0 &&
-    !reviewCount &&
-    finals.size === included.length
+    hasResult && !dirty && !busy && included.length > 0 && finals.size === included.length
 
   /** files, folders' files and what is inside ZIPs (opened here in the browser) */
   async function addFiles(list: FileList | Promise<File[]>): Promise<void> {
@@ -1149,6 +1144,9 @@ export function TtokRename({
                           >
                             {msg.keep}
                           </button>
+                          <span className="tr-name" title={final.name}>
+                            {msg.savedAs}: {final.name}
+                          </span>
                         </>
                       ) : (
                         <>

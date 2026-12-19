@@ -17,7 +17,10 @@ export interface SaveItem extends Source {
   name: string
 }
 
-/** Resolve by source ID, never by position in a filtered or sorted list. */
+/**
+ * Resolve by source ID, never by position in a filtered or sorted list. A row still waiting for
+ * review is allowed: `finalNames` already gives it the original name, and this checks it the same.
+ */
 export function checkedItems(
   rows: Source[],
   finals: ReadonlyMap<string, { name: string; review: boolean }>,
@@ -31,7 +34,6 @@ export function checkedItems(
       !id ||
       ids.has(id) ||
       !final ||
-      final.review ||
       !safeName(final.name) ||
       names.has(nameKey(final.name)) ||
       splitName(final.name).ext !== splitName(file.name).ext

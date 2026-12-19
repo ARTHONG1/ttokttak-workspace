@@ -70,7 +70,7 @@ async function mount(count: number, stems?: string[]) {
     },
   }
 }
-it('prevents saving incomplete results, keeps edits on retry and resets switched examples', async () => {
+it('saves review rows under their original names, keeps edits on retry and resets switched examples', async () => {
   const { host, get, type, click, close } = await mount(4)
   try {
     const first = get('.tr-answer input')
@@ -89,12 +89,23 @@ it('prevents saving incomplete results, keeps edits on retry and resets switched
     vi.mocked(askRenameAi).mockResolvedValue({ mode: 'mapping', summary: '', items: [] })
     await click('.tr-ask-foot .tr-btn')
     const save = get('.is-after .tr-btn')
-    expect(save.disabled).toBe(true)
+    expect(save.disabled).toBe(false)
+    expect(get('.tr-msg.is-need').textContent).toContain('원래 이름으로 저장')
+    vi.mocked(buildZip).mockResolvedValue(new Blob())
+    await click('.is-after .tr-btn')
+    const names = () =>
+      vi
+        .mocked(buildZip)
+        .mock.calls.at(-1)![0]
+        .map((item) => item.name)
+    expect(names()).toEqual(['1.pdf', 'second.pdf', 'again.pdf'])
     await click('.tr-filter')
     expect(host.querySelectorAll('.is-before li')).toHaveLength(1)
     await click('.tr-keep')
     expect(save.disabled).toBe(false)
     type(get('.is-after li input'), 'manual')
+    await click('.is-after .tr-btn')
+    expect(names()).toContain('manual.pdf')
     await click('.tr-ask-foot .tr-btn')
     expect(get('.is-after li input').value).toBe('manual')
     expect(save.disabled).toBe(false)
@@ -141,7 +152,7 @@ it('navigates matched pairs, cancels late retries and saves all 97 included rows
     ai.mockRejectedValueOnce(new Error('failed'))
     await click('.tr-retry-one')
     expect(ai.mock.calls.at(-1)![0].names.map((n) => n.stem)).toEqual(['52'])
-    expect(get('.is-after .tr-btn').disabled).toBe(true)
+    expect(get('.is-after .tr-btn').disabled).toBe(false)
     let finish!: () => void
     ai.mockImplementationOnce(
       ({ names }) =>
