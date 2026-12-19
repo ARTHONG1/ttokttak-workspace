@@ -23,4 +23,5 @@ if (!process.env.VERTEX_ACCESS_TOKEN) process.env.VERTEX_GCLOUD ||= 'gcloud'
 // each session runs with its own HOME, so point gcloud at the real account's config
 process.env.CLOUDSDK_CONFIG ||= join(homedir(), '.config', 'gcloud')
 
+await import('./build-convert.mjs')
 await import('../runtime/gateway.mjs')

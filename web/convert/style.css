@@ -1,0 +1,58 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  min-height: 100vh;
+}
+.sf-web {
+  min-height: 100vh;
+}
+a {
+  text-decoration: none;
+}
+.privacy {
+  color: var(--sf-ink-2);
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 18px 0;
+}
+.tc-card-flow {
+  color: var(--sf-ink-2);
+}
+.tc-card strong {
+  font-size: 13px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+.local {
+  color: var(--sf-accent-2);
+  background: var(--sf-accent-soft);
+}
+.server {
+  color: var(--tc-warn-ink);
+  background: var(--sf-warn-soft);
+}
+.tc-download {
+  display: block;
+  text-align: center;
+}
+.tc-file-name,
+.tc-result-name {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .tc-result,
+  .tc-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tc-preview {
+    min-height: 110px;
+  }
+  .tc-file {
+    flex-wrap: wrap;
+  }
+  .tc-drop {
+    padding: 32px 14px;
+    text-align: center;
+  }
+}

@@ -170,6 +170,7 @@ test('limits the feed to web entry pages and skips promotions during another dia
     '/app?open=organize',
     '/app?open=convert',
     '/ttokrename/',
+    '/ttokconvert/',
     '/ttokpumui',
     '/ttoksign',
   ]) {

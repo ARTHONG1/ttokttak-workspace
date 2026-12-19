@@ -359,7 +359,11 @@ function waitForOpening() {
 
 function promoPage(path, params) {
   if (params.has('new') || params.has('openPendingFile')) return false
-  if (!['', '/index.html', '/app', '/ttokpumui', '/ttoksign', '/ttokrename'].includes(path))
+  if (
+    !['', '/index.html', '/app', '/ttokpumui', '/ttoksign', '/ttokrename', '/ttokconvert'].includes(
+      path,
+    )
+  )
     return false
   return (
     !params.has('open') ||

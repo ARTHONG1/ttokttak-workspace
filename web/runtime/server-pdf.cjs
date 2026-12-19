@@ -11,6 +11,19 @@ const IDLE_MS = 60_000
 
 let launching = null
 let idleTimer = null
+let workerPage = null
+
+// Only the single-job worker supplies a local-only page loader.
+function useWorkerPages(loader) {
+  workerPage = loader
+}
+
+async function closeBrowser() {
+  clearTimeout(idleTimer)
+  const pending = launching
+  launching = null
+  if (pending) await (await pending).close()
+}
 
 function chromium() {
   if (!launching) {
@@ -18,7 +31,14 @@ function chromium() {
     launching = pw
       .launch({
         executablePath: process.env.WEB_PDF_CHROMIUM,
-        args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+        args: [
+          '--no-sandbox',
+          '--disable-gpu',
+          '--disable-dev-shm-usage',
+          ...(workerPage
+            ? ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking']
+            : []),
+        ],
       })
       .catch((err) => {
         launching = null
@@ -31,9 +51,7 @@ function chromium() {
 function closeLater() {
   clearTimeout(idleTimer)
   idleTimer = setTimeout(() => {
-    const was = launching
-    launching = null
-    if (was) was.then((b) => b.close()).catch(() => {})
+    closeBrowser().catch(() => {})
   }, IDLE_MS)
   idleTimer.unref?.()
 }
@@ -55,7 +73,8 @@ async function printFileToPdf(url, options = {}) {
   const context = await browser.newContext({ javaScriptEnabled: false })
   try {
     const page = await context.newPage()
-    await page.goto(url, { waitUntil: 'load', timeout: 60_000 })
+    if (workerPage) await workerPage(page, url)
+    else await page.goto(url, { waitUntil: 'load', timeout: 60_000 })
     const m = options.margins || {}
     const pdf = await page.pdf({
       preferCSSPageSize: options.preferCSSPageSize !== false,
@@ -76,4 +95,4 @@ async function printFileToPdf(url, options = {}) {
   }
 }
 
-module.exports = { printsHere, printFileToPdf }
+module.exports = { printsHere, printFileToPdf, chromium, closeBrowser, useWorkerPages }

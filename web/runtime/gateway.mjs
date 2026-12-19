@@ -3,6 +3,7 @@
  * session (session-host.cjs on the fake 'electron'), the browser host page, and the
  * HTTP routes the session's frames need.
  */
+import { createConversionHandler } from './convert.mjs'
 import { createServer } from 'node:http'
 import { fork } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -79,6 +80,19 @@ const MAX_UPLOAD = 200 * 1024 * 1024
 const DOC_EXT =
   /\.(hwp|hwpx|docx|doc|xlsx|xls|xlsm|csv|pptx|ppt|pdf|md|markdown|html|htm|epub|xmind|txt|odt|rtf|png|jpg|jpeg|zip)$/i
 fs.mkdirSync(SESSIONS_ROOT, { recursive: true })
+
+const conversionCatalog = await fsp
+  .readFile(path.join(CLIENT, 'convert/out/catalog.json'), 'utf8')
+  .catch((err) => {
+    if (err.code !== 'ENOENT' || process.env.K_SERVICE) throw err
+    return '{}'
+  })
+const answerConvert = await createConversionHandler({
+  root: path.resolve(SESSIONS_ROOT + '-convert'),
+  appRoot: APP_ROOT,
+  catalog: JSON.parse(conversionCatalog),
+  sameOrigin,
+})
 
 // ---------------------------------------------------------------- codec (browser ⇄ gateway)
 function encode(value) {
@@ -428,6 +442,7 @@ const behaviorMeta =
   Math.min(recordLimits.inFlight, recordLimits.totalInFlight) >= 24
     ? '<meta name="web-behavior-parallel" content="24">'
     : ''
+const convertLink = '<script defer src="/__web/convert-link.js"></script>'
 const FRAME_SCRIPT =
   behaviorMeta +
   '<script src="/__web/frame.js' +
@@ -453,7 +468,7 @@ function relaxCsp(csp) {
     .trim()
 }
 
-function injectFrame(html) {
+function injectFrame(html, home = false) {
   let text = Buffer.from(html).toString('utf8')
   text = text.replace(
     /(<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=")([^"]*)(")/gi,
@@ -465,6 +480,7 @@ function injectFrame(html) {
     return (
       text.slice(0, head.index + head[0].length) +
       FRAME_SCRIPT +
+      (home ? convertLink : '') +
       text.slice(head.index + head[0].length)
     )
   return FRAME_SCRIPT + text
@@ -547,7 +563,8 @@ async function serveFile(res, file, { inject = false, req = null } = {}) {
     return send(res, 404, 'not found')
   }
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream'
-  if (inject && type.startsWith('text/html')) body = Buffer.from(injectFrame(body))
+  if (inject && type.startsWith('text/html'))
+    body = Buffer.from(injectFrame(body, file === path.join(RECORD_PAGE_DIR, 'index.html')))
   const immutable = HASHED.test(file) && !type.startsWith('text/html')
   // app files are the same for every session: compress them once. Only a hashed name keeps
   // its content; index.html changes with every build, and a copy kept from before a rebuild
@@ -665,6 +682,7 @@ async function sendLightPage(res, file, title, headers, req) {
   const page = await fsp.readFile(path.join(RECORD_PAGE_DIR, file), 'utf8').catch(() => null)
   if (!page) return send(res, 503, title + ' 화면을 준비하고 있어요. 잠시 뒤 다시 열어 주세요.')
   const head =
+    (file === 'home-web.html' ? convertLink : '') +
     (file === 'record-web.html' ? behaviorMeta : '') +
     '<base href="/__file' +
     encodeURI(RECORD_PAGE_DIR) +
@@ -874,6 +892,7 @@ async function serveQuizFont(req, res, name) {
 async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://localhost')
   const p = url.pathname
+  if (p === '/__web/convert') return answerConvert(req, res)
   if (await popupRoutes(req, res, p)) return
   if (p === '/api/health')
     return send(res, 200, '{"ok":true}', { 'Content-Type': 'application/json' })
@@ -954,6 +973,21 @@ async function handleHttp(req, res) {
   if (signLight && (p === '/ttoksign' || p === '/ttoksign/')) {
     return sendLightPage(res, 'sign-web.html', '똑딱서명', {})
   }
+  if ((p === '/app' || p === '/app/') && url.searchParams.get('open') === 'convert') {
+    url.searchParams.delete('open')
+    return send(res, 302, '', { Location: '/ttokconvert' + url.search })
+  }
+  if (p === '/ttokconvert' || p === '/ttokconvert/') {
+    const page = await fsp.readFile(path.join(CLIENT, 'convert/out/index.html'), 'utf8')
+    const base =
+      '<base href="/__file' +
+      encodeURI(RECORD_PAGE_DIR) +
+      '/"><link rel="icon" href="/__web/icon.png">'
+    const html = page
+      .replace('<head>', '<head>' + base)
+      .replace('</body>', '<script type="module" src="/__web/announcements.js"></script></body>')
+    return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8' })
+  }
   // /ttokrename is the light 똑딱파일명 page: the files are picked, renamed and saved in the
   // browser; only their names (numbers masked) and the request come to /__web/rename-ai.
   if (p === '/ttokrename' || p === '/ttokrename/') {
@@ -975,7 +1009,7 @@ async function handleHttp(req, res) {
   if (p.startsWith('/__web/quiz-font/'))
     return serveQuizFont(req, res, p.slice('/__web/quiz-font/'.length))
   // / is the light home hub page: renders TrialHome, 똑딱업무 list and 똑딱수업 with no work
-  // space behind them; only document editing/conversion/organization hand off to /app.
+  // space behind them; only document editing/organization hand off to /app.
   // WEB_HOME_LIGHT=0 puts / back on the full work space.
   const homeLight = process.env.WEB_HOME_LIGHT !== '0'
   if (homeLight && (p === '/' || p === '/index.html')) {
@@ -1214,6 +1248,11 @@ async function handleHttp(req, res) {
 
 const server = createServer((req, res) => {
   handleHttp(req, res).catch((err) => {
+    if (req.url.startsWith('/__web/convert')) {
+      if (!res.headersSent) send(res, 500, '')
+      else res.destroy()
+      return
+    }
     console.error('[gateway]', req.method, req.url, err)
     if (!res.headersSent) send(res, err.status || 500, String(err.message || err))
     else res.end()

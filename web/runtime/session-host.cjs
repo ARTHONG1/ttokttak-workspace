@@ -19,7 +19,7 @@ if (typeof process.resourcesPath !== 'string') {
 }
 
 // development aid: record which files of the app tree the desktop code reads (container layout)
-if (process.env.WEB_TRACE_FS) {
+if (require.main === module && process.env.WEB_TRACE_FS) {
   const seen = new Set()
   const note = (p) => {
     try {
@@ -101,6 +101,17 @@ Module._load = function (request, _parent, _isMain) {
       MacUpdater: class {},
     }
   return originalLoad.apply(this, arguments)
+}
+
+// Importing this module only installs the Electron shim. The conversion worker needs
+// the handlers registered by the main bundle, not app readiness or a gateway session.
+function loadMain() {
+  require(path.join(SHELL_DIR, 'out', 'main', 'index.js'))
+  return web
+}
+if (require.main !== module) {
+  module.exports = { loadMain, ipcEvent }
+  return
 }
 
 const vertex = require('./vertex-auth.cjs')
@@ -390,7 +401,7 @@ web.app.setPath = (name, value) => {
     seedSettings(value)
   }
 }
-require(path.join(SHELL_DIR, 'out', 'main', 'index.js'))
+loadMain()
 setImmediate(() => {
   web.app.ready = true
   web.app.emit('will-finish-launching')

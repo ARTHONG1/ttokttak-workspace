@@ -64,6 +64,7 @@ await copy('vendor/rhwp-core', (src) => !src.includes('/patches'))
 // the XLSX engine is compiled for Linux in the image build
 for (const f of ['Cargo.toml', 'Cargo.lock', 'src'])
   await copy('apps/sheets/native/xlsx-engine/' + f)
+await import('./scripts/build-convert.mjs')
 await copy('web/runtime')
 // the extension download on the intro page: the 0.13.10 ZIP as the user built it (web/extension).
 // web/scripts/edufine-extension-zip.mjs still builds a ZIP from packages/ttokttak-extension.
