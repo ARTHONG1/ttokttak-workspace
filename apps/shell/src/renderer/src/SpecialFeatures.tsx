@@ -1398,12 +1398,36 @@ export function ProposalGenerator({
   )
 }
 
-/** 똑딱파일명 is its own light page (/ttokrename); from the whole web app it opens there */
-function openRenamePage(): void {
+/**
+ * 똑딱파일명 and 똑딱퀴즈 are their own light pages on the web; from the whole web app they open
+ * there, so a shared link and the card show the same screen (the light quiz page alone carries
+ * the worksheet design studio).
+ */
+const WEB_LIGHT_PAGES: Partial<Record<FeatureId, string>> = {
+  rename: '/ttokrename',
+  quiz: '/ttokquiz',
+}
+
+export function webLightPage(id: FeatureId | null): string | null {
+  if (id === null) return null
+  if (id === 'rename') return WEB_LIGHT_PAGES.rename ?? null
+  if (!isWebEdition()) return null
+  const target = WEB_LIGHT_PAGES[id]
+  if (!target) return null
+  // WEB_QUIZ_LIGHT=0 serves the whole app at /ttokquiz; never bounce back to the same address
   try {
-    ;(window.top ?? window).location.assign('/ttokrename')
+    if ((window.top ?? window).location.pathname.replace(/\/$/, '') === target) return null
   } catch {
-    window.location.assign('/ttokrename')
+    // a frame of another origin: the address cannot be read, open the light page anyway
+  }
+  return target
+}
+
+function openLightPage(target: string): void {
+  try {
+    ;(window.top ?? window).location.assign(target)
+  } catch {
+    window.location.assign(target)
   }
 }
 
@@ -1422,14 +1446,19 @@ export function SpecialFeatures({
   const [open, setOpen] = useState<FeatureId | null>(() => {
     if (onSelectFeature) return null
     const fromAddress = webAddressFeature()
-    return fromAddress === 'rename' ? null : fromAddress
+    return webLightPage(fromAddress) ? null : fromAddress
   })
   useEffect(() => {
-    if (!onSelectFeature) clearWebAddressFeature()
+    if (onSelectFeature) return
+    // /app?open=quiz (an old link or handoff) moves on to the light page
+    const target = webLightPage(webAddressFeature())
+    if (target && target !== WEB_LIGHT_PAGES.rename) openLightPage(target)
+    else clearWebAddressFeature()
   }, [onSelectFeature])
   const handleOpen = (id: FeatureId) => {
+    const target = webLightPage(id)
     if (onSelectFeature) onSelectFeature(id)
-    else if (id === 'rename') openRenamePage()
+    else if (target) openLightPage(target)
     else setOpen(id)
   }
   return (
