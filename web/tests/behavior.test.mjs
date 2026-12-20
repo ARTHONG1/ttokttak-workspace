@@ -761,3 +761,35 @@ test('the Vertex deadline leaves the caller signal available to fallback provide
   assert.deepEqual(successes, ['bedrock'])
   assert.equal(text, flower)
 })
+
+test('long subjects and club drafts keep their byte ranges but require exactly one sentence', async () => {
+  for (const [kind, area, min, max] of [
+    ['subject', undefined, 480, 760],
+    ['elementary', undefined, 350, 520],
+    ['activity', '동아리활동', 620, 900],
+    ['activity', '자율·자치활동 및 동아리활동', 620, 900],
+  ]) {
+    const input = request(kind, 'long')
+    if (area) input.draft.area = area
+    assert.deepEqual(target(input.draft), { min, max, from: 1, to: 1 })
+    const one = sized(min, 1)
+    const two = sized(min, 2)
+    assert.equal(fits(input.draft, two), false)
+    const calls = []
+    const ai = createWorkAi({ WEB_RECORD_VERTEX_FIRST: '1' }, { onSuccess: () => {} })
+    const result = await ai.answer('record', input, {
+      vertex: async (_, prompt) => {
+        calls.push(prompt)
+        return calls.length === 1 ? two : one
+      },
+    })
+    assert.equal(result, one)
+    assert.match(calls[0].system, /최종 분량: 1문장/)
+    assert.match(calls[1].text, /직전 초안은 2문장.*1문장/)
+  }
+  for (const area of ['자율·자치활동', '진로활동']) {
+    assert.equal(target({ kind: 'activity', area, length: 'long' }).from, 4)
+  }
+  assert.equal(target({ kind: 'activity', area: '동아리활동', length: 'very-long' }).from, 5)
+  assert.equal(target({ kind: 'behavior', length: 'long' }).from, 4)
+})

@@ -123,7 +123,9 @@ const elementaryGrades = [1, 2, 3, 4, 5, 6]
 
 function draftKey(mode: RecordMode, work: Work): DraftKey {
   const kind = mode === 'subject' && work.info.schoolLevel === 'elementary' ? 'elementary' : mode
-  return { kind, length: work.length }
+  return mode === 'activity'
+    ? { kind, length: work.length, area: areaLabel(work.info) }
+    : { kind, length: work.length }
 }
 
 function webDraft(mode: RecordMode, work: Work, student: Student): WebRecordDraft {

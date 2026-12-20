@@ -6,8 +6,8 @@ const single = {
   medium: range(130, 175, 1),
 }
 const targets = {
-  subject: { ...single, long: range(480, 760, 2, 3), 'very-long': range(850, 1150, 4, 5) },
-  elementary: { ...single, long: range(350, 520, 2), 'very-long': range(580, 800, 3, 4) },
+  subject: { ...single, long: range(480, 760, 1), 'very-long': range(850, 1150, 4, 5) },
+  elementary: { ...single, long: range(350, 520, 1), 'very-long': range(580, 800, 3, 4) },
   activity: { ...single, long: range(620, 900, 4), 'very-long': range(950, 1200, 5) },
   behavior: {
     'very-short': range(180, 290, 1, 2),
@@ -17,7 +17,7 @@ const targets = {
     'very-long': range(1160, 1300, 5, 6),
   },
 }
-export function target({ kind, length }) {
+export function target({ kind, length, area }) {
   if (
     typeof kind !== 'string' ||
     typeof length !== 'string' ||
@@ -25,7 +25,14 @@ export function target({ kind, length }) {
     !Object.hasOwn(targets[kind], length)
   )
     throw new RangeError('Invalid draft target')
-  return targets[kind][length]
+  const rule = targets[kind][length]
+  if (
+    kind === 'activity' &&
+    length === 'long' &&
+    (area === '동아리활동' || area === '자율·자치활동 및 동아리활동')
+  )
+    return range(rule.min, rule.max, 1)
+  return rule
 }
 export function neisBytes(text) {
   let size = 0
