@@ -8,3 +8,45 @@ body {
   background: var(--record-web-bg);
   font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', sans-serif;
 }
+
+/* The standalone page does not load the quiz bundle's dialog styles. */
+.sf-modal-back:has([data-testid='record-csv-pick']) {
+  --csv-backdrop: rgb(15 23 42 / 45%);
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 16px;
+  background: var(--csv-backdrop);
+
+  & .sf-modal {
+    box-sizing: border-box;
+    width: min(440px, 100%);
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 18px 20px 20px;
+    border-radius: 16px;
+    background: var(--sf-card);
+    color: var(--sf-ink);
+  }
+
+  & .sf-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  & h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  & .sr-two {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  }
+}
