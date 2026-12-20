@@ -138,6 +138,7 @@ function setup(responses, config = ecoEnv, list = catalog) {
     statuses,
     successes,
     errors,
+    ai,
     ask: (input = turn) => ai.answer('record', input, { vertex: async () => flower }),
   }
 }
@@ -600,4 +601,163 @@ test('single-sentence medium targets reject multiple sentences, stock praise and
     assert.equal(fits(key, sized(150, 1).replace('함.', '돋보임.')), false)
     assert.equal(fits(key, cleanDraft('1.5배 ' + sized(145, 1))), true)
   }
+})
+
+const vertexFirst = { ...env, ...ecoEnv, WEB_RECORD_VERTEX_FIRST: '1' }
+
+test('Vertex first: validate and repair records before accessing any fallback provider', async () => {
+  for (const input of [turn, request('behavior', 'medium'), { ...turn, behavior: undefined }]) {
+    let attempts = 0,
+      catalogs = 0
+    const { ai, calls, successes } = setup([], vertexFirst, () => {
+      catalogs++
+      return catalog()
+    })
+    const checked = Boolean(input.draft || input.behavior)
+    const text = await ai.answer('record', input, {
+      vertex: async (_, prompt, ok) => {
+        ok(`model-${++attempts}`)
+        if (checked && attempts === 1) return '짧음.'
+        if (checked) assert.match(prompt.text, /직전 초안: 짧음/)
+        return flower
+      },
+    })
+    assert.equal(text, flower)
+    assert.equal(catalogs, 0)
+    assert.equal(calls.length, 0)
+    assert.deepEqual(successes, [{ provider: 'vertex', model: checked ? 'model-2' : 'model-1' }])
+  }
+})
+
+test('Vertex capacity failure during correction falls back with only the original input', async () => {
+  const { ai, calls, successes } = setup([complete(flower)], vertexFirst)
+  let count = 0
+  assert.equal(
+    await ai.answer('record', turn, {
+      vertex: async () => {
+        if (++count === 1) return '짧음.'
+        throw Object.assign(new Error('busy'), { status: 503 })
+      },
+    }),
+    flower,
+  )
+  assert.equal(count, 2)
+  assert.equal(calls.length, 1)
+  assert.doesNotMatch(JSON.stringify(calls[0].body), /짧음/)
+  assert.deepEqual(
+    successes.map((s) => s.provider),
+    ['opengateway'],
+  )
+})
+
+test('Vertex is not tried again after all fallbacks fail', async () => {
+  const busy = Object.assign(new Error('busy'), { status: 429 })
+  let count = 0
+  const { ai, calls } = setup([], { WEB_RECORD_VERTEX_FIRST: '1', AWS_BEDROCK_API_KEY: 'aws' })
+  await assert.rejects(
+    ai.answer('record', turn, {
+      vertex: async () => {
+        count++
+        throw busy
+      },
+    }),
+    busy,
+  )
+  assert.equal(count, 1)
+  assert.ok(calls.length > 0)
+})
+
+test('Vertex first: refusal, empty output and client cancellation stop the chain', async () => {
+  const { ai, calls, successes } = setup([complete(flower)], vertexFirst)
+  const controller = new AbortController()
+  const denied = Object.assign(new Error('refused'), { status: 403 })
+  await assert.rejects(
+    ai.answer('record', turn, {
+      vertex: async () => {
+        throw denied
+      },
+    }),
+    denied,
+  )
+  await assert.rejects(
+    ai.answer('record', turn, { vertex: async () => '' }),
+    /Invalid record draft/,
+  )
+  await assert.rejects(
+    ai.answer('record', turn, {
+      signal: controller.signal,
+      vertex: async () => {
+        controller.abort()
+        throw Object.assign(new Error('busy'), { status: 503 })
+      },
+    }),
+    { name: 'AbortError' },
+  )
+  assert.deepEqual(calls, [])
+  assert.deepEqual(successes, [])
+})
+
+test('the record switch leaves other routes and the disabled order alone', async () => {
+  for (const route of ['quiz', 'pumui', 'rename', 'record']) {
+    const { ai, calls } = setup([complete(flower)], {
+      AWS_BEDROCK_API_KEY: 'aws',
+      WEB_RECORD_VERTEX_FIRST: route === 'record' ? '0' : '1',
+    })
+    assert.equal(
+      await ai.answer(route, turn, { vertex: () => assert.fail('unexpected Vertex') }),
+      flower,
+    )
+    assert.equal(calls.length, 1)
+  }
+})
+
+test('after a failed Vertex repair only the original prompt goes to the fallback', async () => {
+  const { ai, calls, successes } = setup([complete(flower)], vertexFirst)
+  let count = 0
+  assert.equal(
+    await ai.answer('record', turn, {
+      vertex: async () => {
+        count++
+        return '짧음.'
+      },
+    }),
+    flower,
+  )
+  assert.equal(count, 2)
+  assert.doesNotMatch(JSON.stringify(calls[0].body), /짧음/)
+  assert.deepEqual(
+    successes.map((s) => s.provider),
+    ['opengateway'],
+  )
+})
+
+test('the Vertex deadline leaves the caller signal available to fallback providers', async () => {
+  const controller = new AbortController()
+  const successes = []
+  const ai = createWorkAi(
+    { WEB_RECORD_VERTEX_FIRST: '1', AWS_BEDROCK_API_KEY: 'aws' },
+    {
+      vertexTimeoutMs: 2,
+      fetch: async () => complete(flower),
+      onSuccess: (s) => successes.push(s.provider),
+    },
+  )
+  const text = await ai.answer('record', turn, {
+    signal: controller.signal,
+    vertex: (signal) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(flower), 500)
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer)
+            reject(signal.reason)
+          },
+          { once: true },
+        )
+      }),
+  })
+  assert.equal(controller.signal.aborted, false)
+  assert.deepEqual(successes, ['bedrock'])
+  assert.equal(text, flower)
 })

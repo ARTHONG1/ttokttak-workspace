@@ -97,6 +97,8 @@ function retryDelay(header) {
   return Number.isFinite(delay) ? Math.max(0, delay) : 0
 }
 
+class InvalidDraftError extends Error {}
+
 export function createWorkAi(env = process.env, deps = {}) {
   const key = env.AWS_BEDROCK_API_KEY?.trim()
   const url = endpoint(env.AWS_BEDROCK_BASE_URL)
@@ -196,6 +198,43 @@ export function createWorkAi(env = process.env, deps = {}) {
     const textOnly = !turn.images?.length
     const active = textOnly && pool?.routes.has(route)
     const ecoActive = Boolean(eco && (route === 'record' || route === 'quiz') && textOnly)
+
+    async function askVertex(vertexSignal) {
+      if (!entry)
+        return vertex(vertexSignal, turn, (model) => success({ provider: 'vertex', model }))
+      const result = await checkedDraft(entry, forProvider('vertex'), async (draft) => {
+        vertexSignal?.throwIfAborted()
+        let model
+        const text = await vertex(vertexSignal, draft, (id) => {
+          model = id
+        })
+        vertexSignal?.throwIfAborted()
+        return { text, model }
+      })
+      if (result.invalid) throw new InvalidDraftError('Invalid record draft')
+      if (!result.text) throw new Error('Invalid record draft')
+      success({ provider: 'vertex', model: result.model })
+      return result.text
+    }
+
+    // Leave the existing 55s fallback budget within the gateway's 90s limit.
+    let vertexError
+    if (route === 'record' && env.WEB_RECORD_VERTEX_FIRST === '1') {
+      const timeout = AbortSignal.timeout(deps.vertexTimeoutMs ?? 30_000)
+      try {
+        return await askVertex(signal ? AbortSignal.any([signal, timeout]) : timeout)
+      } catch (error) {
+        signal?.throwIfAborted()
+        const canFallback =
+          error instanceof InvalidDraftError ||
+          timeout.aborted ||
+          error?.status === 429 ||
+          error?.status >= 500 ||
+          (error instanceof TypeError && error.cause?.code)
+        if (!canFallback) throw error
+        vertexError = error
+      }
+    }
     const start = now()
 
     async function tryEco() {
@@ -285,19 +324,8 @@ export function createWorkAi(env = process.env, deps = {}) {
       }
     }
     signal?.throwIfAborted()
-    if (!entry) return vertex(signal, turn, (model) => success({ provider: 'vertex', model }))
-    const result = await checkedDraft(entry, forProvider('vertex'), async (draft) => {
-      signal?.throwIfAborted()
-      let model
-      const text = await vertex(signal, draft, (id) => {
-        model = id
-      })
-      signal?.throwIfAborted()
-      return { text, model }
-    })
-    if (!result.text) throw new Error('Invalid record draft')
-    success({ provider: 'vertex', model: result.model })
-    return result.text
+    if (vertexError) throw vertexError
+    return askVertex(signal)
   }
   return { answer }
 }
