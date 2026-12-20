@@ -18,25 +18,92 @@ body {
 }
 
 .home-web-frame {
+  --home-bg: #f4f6fb;
+  --home-ink: #0f172a;
+  --home-blue: #1d4ed8;
+  --home-white: #fff;
   display: flex;
   flex-direction: column;
   height: 100%;
-  min-height: 0;
+  background: var(--home-bg);
+  color: var(--home-ink);
 }
 
 .home-web-content {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+}
+
+/* Keep the header outside the scroll area, but share the hero's colour wash. */
+.home-web-content > .trial {
+  height: 100%;
+  background: transparent;
+}
+
+.home-web-content .trial-glow {
+  position: fixed;
 }
 
 .home-web-bar {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-right: 10px;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 10px clamp(12px, 2.5vw, 40px) 0;
 }
 
-.home-web-bar .tab-item.tab-home {
+.home-web-brand,
+.home-web-intro {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border: 0;
+  font: inherit;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.home-web-brand {
+  padding: 0;
+  gap: 8px;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: clamp(17px, 2vw, 21px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}
+
+.home-web-brand img {
+  border-radius: 25%;
+}
+
+.home-web-brand:hover {
+  color: var(--home-blue);
+}
+
+.home-web-intro {
+  padding: 0 clamp(12px, 2vw, 20px);
+  border-radius: 24px;
+  background: var(--home-ink);
+  color: var(--home-white);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.home-web-intro:hover {
+  background: var(--home-blue);
+}
+
+.home-web-bar :focus-visible {
+  outline: 2px solid var(--home-blue);
+  outline-offset: 3px;
+}
+
+.home-web-content .trial-main {
+  padding-top: clamp(20px, 4vh, 48px);
 }
