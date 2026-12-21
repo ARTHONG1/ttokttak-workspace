@@ -265,9 +265,10 @@ export function createWorkAi(env = process.env, deps = {}) {
             ? HOONIFY_SAMPLING
             : RECORD_SAMPLING
       const tried = new Set()
+      // After a full 40s record attempt, leave up to 10s for Gemma before Bedrock's 55s cutoff.
       const deadline =
         ecoActive && ecoFirst
-          ? Math.min(start + (route === 'quiz' ? 55_000 : 40_000), now() + 15_000)
+          ? Math.min(start + (route === 'quiz' ? 55_000 : 50_000), now() + 15_000)
           : start + 15_000
       while (now() < deadline) {
         signal?.throwIfAborted()

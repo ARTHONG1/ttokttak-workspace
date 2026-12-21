@@ -191,14 +191,15 @@ test('Eco corrects a short answer once with an assistant turn and accepts a four
   assert.deepEqual(first.body, {
     model: 'deepseek/deepseek-v4.1-flash-eco',
     messages: first.body.messages,
-    reasoning_effort: 'none',
+    reasoning_effort: 'high',
     provider: { only: ['sionic-ai'] },
     temperature: 0.75,
-    max_tokens: 1200,
+    max_tokens: 4096,
   })
   assert.match(first.body.messages[1].content, /^초등학교 3학년 행동특성.*'화분 돌보기'/)
   assert.match(first.body.messages[0].content, /3~4문장, 전체 나이스 700~800바이트/)
-  assert.equal(repair.body.max_tokens, 1200)
+  assert.equal(repair.body.max_tokens, 4096)
+  assert.equal(repair.body.reasoning_effort, 'high')
   assert.equal(repair.body.temperature, 0.85)
   assert.deepEqual(repair.body.messages[2], { role: 'assistant', content: '짧음.' })
   assert.equal(repair.body.messages[3].role, 'user')
@@ -216,7 +217,7 @@ test('Eco never sends another provider its rejected draft; correction and regene
   assert.equal(await ask(), flower)
   assert.deepEqual(
     calls.map((c) => c.body.max_tokens),
-    [1200, 1200, 1200, 1200, 4000],
+    [4096, 4096, 4096, 4096, 4000],
   )
   assert.doesNotMatch(JSON.stringify(calls[4]), /매사|분량 규칙|sionic/)
 })
@@ -333,7 +334,8 @@ test('default Eco routes grade-null, custom instructions, and rewrite record req
     const { ask, calls, successes } = setup([complete(flower)])
     assert.equal(await ask({ ...turn, behavior: { ...behavior, grade: null } }), flower)
     assert.equal(calls[0].headers.Authorization, 'Bearer eco')
-    assert.equal(calls[0].body.reasoning_effort, 'none')
+    assert.equal(calls[0].body.reasoning_effort, 'high')
+    assert.equal(calls[0].body.max_tokens, 4096)
     assert.deepEqual(calls[0].body.provider, { only: ['sionic-ai'] })
     assert.equal(successes[0].provider, 'opengateway')
   }
@@ -353,10 +355,36 @@ test('default Eco routes grade-null, custom instructions, and rewrite record req
       '다듬은 문장임.',
     )
     assert.equal(calls[0].headers.Authorization, 'Bearer eco')
-    assert.equal(calls[0].body.reasoning_effort, 'none')
+    assert.equal(calls[0].body.reasoning_effort, 'high')
+    assert.equal(calls[0].body.max_tokens, 4096)
     assert.deepEqual(calls[0].body.provider, { only: ['sionic-ai'] })
     assert.equal(successes[0].provider, 'opengateway')
   }
+})
+
+test('a full 40s Eco record attempt still leaves time for Gemma before AWS', async () => {
+  let elapsed = 0
+  const models = []
+  const ai = createWorkAi(
+    { ...env, ...ecoEnv },
+    {
+      now: () => elapsed,
+      ecoBalance: { take: async () => ({ finish: async () => {} }) },
+      fetch: async (url, opts) => {
+        if (url.endsWith('/models')) return catalog()
+        models.push(JSON.parse(opts.body).model)
+        if (models.length === 1) {
+          elapsed = 40_001
+          return Response.json({}, { status: 408 })
+        }
+        return complete(flower)
+      },
+      log: () => {},
+      onSuccess: () => {},
+    },
+  )
+  assert.equal(await ai.answer('record', turn, {}), flower)
+  assert.deepEqual(models, [ecoListing.id, 'google/gemma-4-31B-it'])
 })
 
 test('Eco first, then Hoonify, then AWS, then Vertex. No repeats on 402, 429 or 5xx.', async () => {
