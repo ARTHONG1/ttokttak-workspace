@@ -107,8 +107,8 @@ function noteRefused(name) {
  * the 기본형 model and its fallbacks in order, without those refused a moment ago; the last
  * model is always kept, so a request is never dropped by the cooldown
  */
-function basicModelChain() {
-  const chain = [BASIC_MODEL, ...FALLBACK_MODELS]
+function basicModelChain(primary = BASIC_MODEL) {
+  const chain = [primary, ...FALLBACK_MODELS]
   return chain.filter((name, index) => index === chain.length - 1 || !recentlyRefused(name))
 }
 
@@ -275,10 +275,11 @@ function install() {
 module.exports = {
   install,
   vertexBaseUrl,
-  // the light 생기부·품의 pages' AI routes (record-ai.mjs, gateway.mjs) ask the same models
+  // Only the school record route can override the primary model; cooldowns stay shared.
   accessToken: () => token(globalThis.fetch),
   clearAccessToken,
   basicModelChain,
+  recordModelChain: () => basicModelChain(process.env.WEB_RECORD_VERTEX_MODEL || BASIC_MODEL),
   noteRefused,
   BASIC_MODEL,
   ADVANCED_MODEL,

@@ -746,7 +746,7 @@ async function answerLightAi(req, res, { route, screenName, bodyLimit, parse, br
           token: vertexTiers.accessToken,
           onUnauthorized: vertexTiers.clearAccessToken,
           baseUrl: vertexTiers.vertexBaseUrl(),
-          chain: vertexTiers.basicModelChain,
+          chain: route === 'record' ? vertexTiers.recordModelChain : vertexTiers.basicModelChain,
           onRefused: vertexTiers.noteRefused,
           onFailure: (model, status) => console.warn(model, status),
           signal,
