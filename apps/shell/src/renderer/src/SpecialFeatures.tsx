@@ -31,9 +31,9 @@ import {
   PUMUI_VIDEO,
   RECORD_DESKTOP_VIDEO,
   RECORD_VIDEO,
+  renameVideo,
   SignVideoPreview,
 } from './sign/sign-video'
-import { RenameIcon } from './rename-web/RenameIcon'
 import { DirectTransferControls, useDirectTransferProgress } from './direct-transfer-controls'
 import './special-features.css'
 import './quiz-generator.css'
@@ -212,13 +212,12 @@ export const FEATURES: Feature[] = [
 
 /** the picture side of a card that has no video: a tilted paper with the tool's stamp */
 const CARD_VISUAL: Record<
-  Exclude<FeatureId, 'sign' | 'record' | 'proposal'>,
+  Exclude<FeatureId, 'sign' | 'record' | 'proposal' | 'rename'>,
   { kicker: string; stamp: string; caption: string }
 > = {
   quiz: { kicker: '학습 자료', stamp: 'Q & A', caption: '자료 하나로 다채로운 퀴즈' },
   convert: { kicker: '형식 바꾸기', stamp: 'HWP→PDF', caption: '올리고, 고르고, 내려받기' },
   organize: { kicker: '문서 정리', stamp: '합치기·나누기', caption: '쪽 지우기와 용량 줄이기까지' },
-  rename: { kicker: '파일 정리', stamp: '이름 맞춤', caption: '제각각 파일 이름을 한 모양으로' },
 }
 
 /** what 임시 저장 keeps, under the original's key and shape */
@@ -481,6 +480,8 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
               <FeatureVideoPreview video={PUMUI_VIDEO} />
             ) : f.id === 'recordDesktop' ? (
               <FeatureVideoPreview video={RECORD_DESKTOP_VIDEO} />
+            ) : f.id === 'rename' ? (
+              <FeatureVideoPreview video={renameVideo('ko')} />
             ) : (
               <button
                 type="button"
@@ -496,8 +497,6 @@ function FeatureList({ onOpen }: { onOpen: (id: FeatureId) => void }): ReactElem
                     <ConvertCardIcon />
                   ) : f.id === 'organize' ? (
                     <OrganizeCardIcon />
-                  ) : f.id === 'rename' ? (
-                    <RenameIcon size={26} />
                   ) : (
                     <ProposalIcon />
                   )}

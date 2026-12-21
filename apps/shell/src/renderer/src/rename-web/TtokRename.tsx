@@ -4,6 +4,7 @@ import { emptyPrivacy, inspectPrivacy } from './rename-privacy'
 import { RenamePrivacy, PayloadPreview } from './RenamePrivacy'
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Back, ToastView, downloadBlob, useToast } from '../special-common'
+import { FeatureVideoButton, renameVideo } from '../sign/sign-video'
 import { RenameIcon } from './RenameIcon'
 import { mappingCsv, nameKey, splitName } from './rename-core'
 import { RenameAiError, askRenameAi, type AiExample } from './rename-ai'
@@ -112,7 +113,9 @@ export function TtokRename({
   onBack: () => void
   backLabel: string
 }): ReactElement {
-  const pm = privacyMessages(useI18n().lang)
+  const { lang } = useI18n()
+  const pm = privacyMessages(lang)
+  const tutorial = renameVideo(lang)
   const [privacyMode, setPrivacyMode] = useState(false)
   const [privacy, setPrivacy] = useState(emptyPrivacy)
   const [draft, setDraft] = useState('')
@@ -598,6 +601,7 @@ export function TtokRename({
           </span>
           똑딱파일명
         </span>
+        <FeatureVideoButton video={tutorial} variant="highlight" label={tutorial.label} />
       </header>
       {pickers}
 

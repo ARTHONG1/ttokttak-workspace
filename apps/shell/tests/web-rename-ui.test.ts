@@ -70,6 +70,25 @@ async function mount(count: number, stems?: string[]) {
     },
   }
 }
+it('opens the tutorial on demand and preserves the current examples on close', async () => {
+  const { host, get, type, click, close } = await mount(3)
+  try {
+    type(get('.tr-answer input'), 'first')
+    expect(host.querySelector('iframe')).toBeNull()
+    await click('[data-testid="rename-video-highlight"]')
+    expect(get('[role="dialog"]').getAttribute('aria-label')).toBe('똑딱파일명 사용법 영상')
+    expect(get('iframe').src).toBe('https://www.youtube.com/embed/BZJ1anI9qkc?rel=0&autoplay=1')
+    expect(get('.ct-video-link').getAttribute('href')).toBe('https://youtu.be/BZJ1anI9qkc')
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(host.querySelector('iframe')).toBeNull()
+    expect(get('.tr-answer input').value).toBe('first')
+    expect(askRenameAi).not.toHaveBeenCalled()
+  } finally {
+    close()
+  }
+})
 it('saves review rows under their original names, keeps edits on retry and resets switched examples', async () => {
   const { host, get, type, click, close } = await mount(4)
   try {

@@ -5,6 +5,8 @@ import { TtokRename } from './TtokRename'
 import '@genoffice/ui/tokens.css'
 import '@genoffice/ui/screentip.css'
 import '../special-features.css'
+// The shared video dialog uses the modal styles defined with the quiz tools.
+import '../quiz-generator.css'
 import './rename-web.css'
 
 // the light 똑딱파일명 page at /ttokrename (gateway.mjs): files are renamed and saved in the

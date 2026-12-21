@@ -1,3 +1,4 @@
+import type { Lang } from '@genoffice/i18n'
 import { useState } from 'react'
 import type { MouseEvent, ReactElement } from 'react'
 import { Modal } from '../special-common'
@@ -9,7 +10,7 @@ export const TTOK_SIGN_EMBED_URL = 'https://www.youtube.com/embed/tLxKYB8qInY?re
 /** a 똑딱업무 card's video: the YouTube id and the FEATURE_LINKS key the desktop opens it by */
 interface FeatureVideo {
   youtubeId: string
-  site: 'ttokSignVideo' | 'recordVideo' | 'pumuiVideo' | 'recordDesktopVideo'
+  site: 'ttokSignVideo' | 'recordVideo' | 'pumuiVideo' | 'recordDesktopVideo' | null
   title: string
   testId: string
   /** where playback starts, in seconds (the shared link's t=) */
@@ -48,6 +49,41 @@ export const RECORD_DESKTOP_VIDEO: FeatureVideo = {
   start: 2,
 }
 
+const renameTutorial = {
+  ko: '사용법 영상',
+  en: 'Video tutorial',
+  zh: '使用教程视频',
+  'zh-TW': '操作教學影片',
+  ja: '使い方動画',
+  fr: 'Tutoriel vidéo',
+  de: 'Videoanleitung',
+  es: 'Vídeo tutorial',
+  th: 'วิดีโอสอนใช้งาน',
+  id: 'Video panduan',
+  ru: 'Видеоинструкция',
+  ar: 'فيديو تعليمي',
+  pt: 'Vídeo explicativo',
+  it: 'Guida video',
+  pl: 'Poradnik wideo',
+  cs: 'Videonávod',
+  nl: 'Video-uitleg',
+  ms: 'Video panduan penggunaan',
+  he: 'סרטון הדרכה',
+  hi: 'वीडियो गाइड',
+  vi: 'Video hướng dẫn',
+} satisfies Record<Lang, string>
+
+// Rename is web-only and needs no desktop link handler.
+export function renameVideo(lang: Lang): FeatureVideo & { label: string } {
+  return {
+    youtubeId: 'BZJ1anI9qkc',
+    site: null,
+    title: `똑딱파일명 ${renameTutorial[lang]}`,
+    label: renameTutorial[lang],
+    testId: 'rename-video',
+  }
+}
+
 const embedUrlOf = (video: FeatureVideo): string =>
   'https://www.youtube.com/embed/' +
   video.youtubeId +
@@ -59,7 +95,7 @@ const watchUrlOf = (video: FeatureVideo): string =>
 
 /** the desktop opens YouTube in the browser through the main process; the web edition follows the link */
 function openOnYouTube(e: MouseEvent<HTMLAnchorElement>, site: FeatureVideo['site']): void {
-  if (document.documentElement.dataset.edition === 'web') return
+  if (!site || document.documentElement.dataset.edition === 'web') return
   if (typeof window.aiOffice?.openFeatureLink === 'function') {
     e.preventDefault()
     void window.aiOffice.openFeatureLink(site)

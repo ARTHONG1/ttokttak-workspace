@@ -79,9 +79,16 @@ body {
   flex: none;
   align-items: center;
   justify-content: space-between;
-  height: 52px;
+  min-height: 52px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.tr-top .sf-video-btn {
+  font-size: 14px;
+  font-weight: 700;
 }
 .tr-brand {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -961,6 +968,14 @@ body {
   .tr-col.is-before,
   .tr-col.is-after {
     height: 520px;
+  }
+}
+@media (max-width: 500px) {
+  .tr-top .sf-back {
+    flex-basis: 100%;
+  }
+  .tr-brand {
+    margin-left: 0;
   }
 }
 @media (max-width: 700px) {
