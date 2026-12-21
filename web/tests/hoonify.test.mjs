@@ -124,6 +124,11 @@ test('all five Hoonify keys use route-appropriate Gemma sampling without changin
     for (const { url, body } of calls.slice(0, 5)) {
       assert.equal(url, endpoint)
       assert.equal(body.model, gemma)
+      assert.deepEqual(
+        body.chat_template_kwargs,
+        route === 'record' ? { enable_thinking: true } : undefined,
+      )
+      assert.equal(body.max_tokens, route === 'record' ? 4096 : input.maxTokens)
       for (const [key, value] of Object.entries(sampling)) assert.equal(body[key], value)
       if (route === 'rename') {
         assert.equal(Object.hasOwn(body, 'presence_penalty'), false)
@@ -131,6 +136,7 @@ test('all five Hoonify keys use route-appropriate Gemma sampling without changin
       }
     }
     for (const request of [...calls.slice(5).map((call) => call.body), ...backups]) {
+      assert.equal(request.chat_template_kwargs, undefined)
       for (const key of Object.keys(defaultSampling))
         assert.equal(Object.hasOwn(request, key), false)
     }
@@ -337,11 +343,49 @@ test('five quick failures, then all four Mantle models, then the actual winning 
   assert.doesNotMatch(JSON.stringify(failures), /private|Bearer|one|two/)
 })
 
-test('15s and 40s phase budgets preserve time for Vertex', async () => {
+test('a rejected thinking option retries the original request once on the same slot', async () => {
+  for (const [status, error] of [
+    [400, { error: { param: 'chat_template_kwargs', type: 'invalid_request' } }],
+    [422, { detail: [{ loc: ['body', 'chat_template_kwargs', 'enable_thinking'] }] }],
+  ]) {
+    const { ask, calls } = setup((_, i) =>
+      i === 1 ? Response.json(error, { status }) : complete('ok'),
+    )
+    assert.equal(await ask(), 'ok')
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].headers.Authorization, calls[0].headers.Authorization)
+    const { chat_template_kwargs: options, ...original } = calls[0].body
+    assert.deepEqual(options, { enable_thinking: true })
+    assert.deepEqual(calls[1].body, { ...original, max_tokens: input.maxTokens })
+  }
+})
+
+test('record thinking does not retry refusals or publish inline thought channels', async () => {
+  const refused = setup(() =>
+    Response.json(
+      { error: { code: 'content_filter', message: 'enable_thinking' } },
+      { status: 400 },
+    ),
+  )
+  await assert.rejects(refused.ask(), /Request refused/)
+  assert.equal(refused.calls.length, 1)
+  for (const content of [
+    '<|channel>thought\nprivate<channel|>draft',
+    '<think>private</think>draft',
+  ]) {
+    const { ask, calls } = setup(({ url }) =>
+      url === endpoint ? complete(content) : complete('aws'),
+    )
+    assert.equal(await ask(), 'aws')
+    assert.equal(calls.length, 2)
+  }
+})
+
+test('20s record phase keeps the 55s cutoff before Vertex', async () => {
   let clock = 0
   const { ask, calls } = setup(
     (_, i) => {
-      clock += [12000, 3000, 15000, 15000, 10000][i - 1]
+      clock += [12000, 8000, 15000, 15000, 5000][i - 1]
       return fail(500)
     },
     {},

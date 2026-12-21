@@ -5,6 +5,7 @@ import { createHoonifyPool } from './hoonify-pool.mjs'
 
 const HOONIFY_URL = 'https://api.hoonify.ai/v1/chat/completions'
 const GEMMA = 'google/gemma-4-31B-it'
+const GEMMA_THINKING = { chat_template_kwargs: { enable_thinking: true } }
 const HOONIFY_SAMPLING = {
   temperature: 0.9,
   top_p: 0.95,
@@ -123,6 +124,7 @@ export function createWorkAi(env = process.env, deps = {}) {
     let status = 0,
       retryAfter = 0,
       refused = false,
+      thinkingRejected = false,
       accountBlocked = false
     try {
       const response = await send(target, {
@@ -152,19 +154,33 @@ export function createWorkAi(env = process.env, deps = {}) {
           choice?.finish_reason !== 'length' &&
           typeof text === 'string' &&
           text.trim()
-        )
+        ) {
+          // Never forward inline thought channels to the record editor or a repair prompt.
+          if (
+            sampling?.chat_template_kwargs &&
+            /<\|channel>|<channel\|>|<\/?think>|<\|think\|>/i.test(text)
+          )
+            return { invalid: true }
           return { text }
+        }
       } else {
         retryAfter = retryDelay(response.headers?.get('Retry-After'))
-        if (model === GEMMA && (status === 403 || status === 400)) {
+        if (model === GEMMA && (status === 403 || status === 400 || status === 422)) {
           // A generic forbidden response is not evidence of a key-specific problem.
           refused = status === 403
-          const error = (await response.json())?.error
+          const { error, detail } = await response.json()
           const code = error?.code ?? error?.type
           refused =
             status === 403
               ? !['key_disabled', 'insufficient_quota', 'insufficient_credits'].includes(code)
               : ['content_filter', 'content_policy_violation'].includes(code)
+          if (sampling?.chat_template_kwargs && !refused && status !== 403 && !retryAfter) {
+            const field = /\b(chat_template_kwargs|enable_thinking)\b/i
+            thinkingRejected =
+              field.test(error?.param) ||
+              field.test(error?.message) ||
+              (Array.isArray(detail) && detail.some((item) => field.test(item?.loc)))
+          }
         } else if (model !== GEMMA && status === 400) {
           // Stop trying the remaining Bedrock models when the AWS account itself is blocked.
           const message = (await response.json())?.error?.message
@@ -183,7 +199,7 @@ export function createWorkAi(env = process.env, deps = {}) {
     signal?.throwIfAborted()
     if (controller.signal.aborted && !refused) status = 0
     log(model, status)
-    return { status, retryAfter, refused, accountBlocked }
+    return { status, retryAfter, refused, accountBlocked, thinkingRejected }
   }
 
   async function answer(route, request, { signal, vertex }) {
@@ -265,22 +281,42 @@ export function createWorkAi(env = process.env, deps = {}) {
             ? HOONIFY_SAMPLING
             : RECORD_SAMPLING
       const tried = new Set()
-      // After a full 40s record attempt, leave up to 10s for Gemma before Bedrock's 55s cutoff.
+      // Allow more thinking time without moving the existing Bedrock and Vertex cutoffs.
+      let thinking = route === 'record'
+      const budget = thinking ? 20_000 : 15_000
       const deadline =
         ecoActive && ecoFirst
-          ? Math.min(start + (route === 'quiz' ? 55_000 : 50_000), now() + 15_000)
-          : start + 15_000
+          ? Math.min(start + (route === 'quiz' ? 55_000 : 50_000), now() + budget)
+          : start + budget
       while (now() < deadline) {
         signal?.throwIfAborted()
         const slot = pool.take(tried)
         if (!slot) break
         let result
         try {
-          result = await checkedDraft(entry, gemmaTurn, (draft) => {
+          const generate = (draft) => {
             signal?.throwIfAborted()
-            const timeout = Math.min(deps.hoonifyTimeoutMs ?? 12_000, deadline - now())
+            const timeout = Math.min(
+              deps.hoonifyTimeoutMs ?? (thinking ? 20_000 : 12_000),
+              deadline - now(),
+            )
             if (timeout <= 0) return { invalid: true }
-            return attempt(HOONIFY_URL, slot.key, GEMMA, draft, signal, timeout, sampling)
+            return attempt(
+              HOONIFY_URL,
+              slot.key,
+              GEMMA,
+              thinking ? { ...draft, maxTokens: 4096 } : draft,
+              signal,
+              timeout,
+              thinking ? { ...sampling, ...GEMMA_THINKING } : sampling,
+            )
+          }
+          result = await checkedDraft(entry, gemmaTurn, async (draft) => {
+            const reply = await generate(draft)
+            if (!reply.thinkingRejected) return reply
+            // Retry only a rejected template option, once on this slot, inside the same deadline.
+            thinking = false
+            return generate(draft)
           })
           signal?.throwIfAborted()
         } finally {
