@@ -2,7 +2,14 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { cleanDraft, fits, neisBytes, sentences, target } from './record-policy.mjs'
 import { correction, goal } from './behavior.mjs'
 
-export const ECO_MODEL = 'deepseek/deepseek-v4.1-flash-eco'
+const ECO_MODEL = 'deepseek/deepseek-v4.1-flash-eco'
+const SANTA_MODEL = 'deepseek/deepseek-v4.1-flash-santa'
+const SANTA_END = Date.parse('2026-12-27T14:55:00.000Z') // 23:55 KST
+
+function modelFor(route) {
+  return route === 'record' && Date.now() < SANTA_END ? SANTA_MODEL : ECO_MODEL
+}
+
 const URL = 'https://apis.opengateway.ai/v1/chat/completions'
 const SYSTEM = `당신은 대한민국 학교 교사입니다. 나이스(NEIS) 학교생활기록부 기재 요령에 따라 담백하고 구체적인 문장으로 작성하세요. 마크다운 기호나 글자 수 표기는 절대 넣지 마세요. 모든 문장은 주어 없이 '~함.', '~임.', '~됨.', '~보임.' 같은 명사형으로 끝내고, '~습니다', '~입니다', '~한다', '~이다', '~기대한다', '~바란다' 같은 서술형 종결은 쓰지 마세요. [어휘 규칙] '돋보임', '돋보인', '돋보이며', '두드러짐', '인상적임', '인상적', '눈에 띄는', '빛을 발함' 같은 상투적인 찬사 표현은 쓰지 마세요. 대신 학생이 무엇을 어떻게 했고 그 결과 무엇이 달라졌는지를 관찰된 행동 사실로 서술하세요. '기록함', '정리함', '설명함', '살핌', '나눔', '이어감', '고쳐 씀'처럼 행동을 가리키는 동사·명사형을 활용하고, 관찰 메모의 어구를 그대로 옮기지 말고 다른 표현으로 바꾸어 쓰세요. 한 문서 안에서 같은 단어나 같은 문장 구조를 반복하지 마세요.`
 const guides = {
@@ -16,7 +23,7 @@ const guides = {
     '창의적 체험활동 특기사항: 선택한 영역에서 개인이 맡은 역할과 참여 행동을 서술하세요. 다른 영역의 활동, 교외 수상, 자격, 기관명과 가정 배경은 넣지 마세요.',
 }
 const RECORD_TIMEOUT_MS = 40_000
-const RECORD_BUDGET = { reasoning_effort: 'high', max_tokens: 4096 }
+const RECORD_BUDGET = { reasoning_effort: 'none', max_tokens: 4096 }
 const QUIZ_TIMEOUT_MS = 35_000
 const FOREIGN_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Cyrillic}]/u
 const BEHAVIOR_FORBIDDEN = /매사|성취도|성적|교사는|부응|지도함|반장|학부모/u
@@ -165,7 +172,7 @@ function byteDistance(entry, text) {
 
 // OpenGateway documents catalog-based routing, not request-level pinning. Fail closed
 // before each POST, including repairs, if the public listing changes or is unavailable.
-async function sionicOnly(send, signal) {
+async function fetchCatalog(send, signal) {
   try {
     const res = await send('https://apis.opengateway.ai/v1/models', {
       redirect: 'error',
@@ -174,24 +181,29 @@ async function sionicOnly(send, signal) {
     })
     if (!res.ok) {
       await res.body?.cancel()
-      return false
+      return null
     }
-    const models = (await res.json()).data.filter((m) => m.id === ECO_MODEL)
-    const model = models[0]
-    return (
-      models.length === 1 &&
-      model.status === 'active' &&
-      Array.isArray(model.endpoints) &&
-      model.endpoints.includes('chat_completions') &&
-      Array.isArray(model.providers) &&
-      model.providers.length === 1 &&
-      model.providers[0].id === 'sionic-ai' &&
-      model.providers[0].region === 'global'
-    )
+    return (await res.json()).data
   } catch {
     signal.throwIfAborted()
-    return false
+    return null
   }
+}
+
+function sionicOnly(catalog, id) {
+  if (!Array.isArray(catalog)) return false
+  const models = catalog.filter((m) => m?.id === id)
+  const model = models[0]
+  return (
+    models.length === 1 &&
+    model.status === 'active' &&
+    Array.isArray(model.endpoints) &&
+    model.endpoints.includes('chat_completions') &&
+    Array.isArray(model.providers) &&
+    model.providers.length === 1 &&
+    model.providers[0].id === 'sionic-ai' &&
+    model.providers[0].region === 'global'
+  )
 }
 
 export function createEco(env, { balance, send, log, timeoutMs }) {
@@ -200,17 +212,21 @@ export function createEco(env, { balance, send, log, timeoutMs }) {
   const expanded = env.OPENGATEWAY_ALL_RECORDS !== '0'
   const defaultTimeoutMs = timeoutMs ?? RECORD_TIMEOUT_MS
   let nextAllowed = 0
-  async function generate(messages, signal, budget, temperature = 0.75) {
+  async function generate(messages, signal, route, budget, temperature = 0.75) {
     if (Date.now() < nextAllowed) return null
     const permit = await balance.take(signal)
     if (!permit) return null
     let status = 0,
       denied = false,
       answer = null,
-      balanceStatus = 0
+      balanceStatus = 0,
+      model
     try {
-      if (!(await sionicOnly(send, signal))) return null
+      const catalog = await fetchCatalog(send, signal)
       signal.throwIfAborted()
+      // Select after all awaits, including on repairs crossing the cutoff.
+      model = modelFor(route)
+      if (!sionicOnly(catalog, model)) return null
       const res = await send(URL, {
         method: 'POST',
         signal,
@@ -221,7 +237,7 @@ export function createEco(env, { balance, send, log, timeoutMs }) {
           'User-Agent': 'Ttokttak-Web/1.0 (server; OpenGateway client)',
         },
         body: JSON.stringify({
-          model: ECO_MODEL,
+          model,
           messages,
           ...budget,
           provider: { only: ['sionic-ai'] },
@@ -256,10 +272,10 @@ export function createEco(env, { balance, send, log, timeoutMs }) {
       await permit.finish(balanceStatus)
     }
     if (denied) throw new Error('Request refused')
-    if (!answer) log(ECO_MODEL, status)
+    if (!answer) log(model, status)
     if (status === 429 || status >= 500) await wait(180, undefined, { signal })
     signal.throwIfAborted()
-    return answer
+    return answer ? { text: answer, model } : null
   }
   return async function eco(entry, parent, turn, options = {}) {
     const isQuiz = options.route === 'quiz'
@@ -278,18 +294,16 @@ export function createEco(env, { balance, send, log, timeoutMs }) {
     const budget = isQuiz
       ? { reasoning_effort: 'none', max_tokens: Math.min(12_000, turn.maxTokens || 8000) }
       : RECORD_BUDGET
+    const request = (input, temperature) =>
+      generate(input, signal, options.route, budget, temperature)
     try {
-      if (!entry) {
-        const raw = await generate(messages, signal, budget, isQuiz ? 0.5 : 0.75)
-        return raw || null
-      }
       // Attempt 1: initial draft + up to 3 repairs (switching to a fresh retry if repair stalls).
-      let raw = await generate(messages, signal, budget)
-      if (!raw) return null
-      let text = cleanDraft(raw)
-      if (validEcoDraft(entry, text)) return text
+      const first = await request(messages, isQuiz ? 0.5 : 0.75)
+      if (!entry || !first) return first
+      const text = cleanDraft(first.text)
+      if (validEcoDraft(entry, text)) return { text, model: first.model }
 
-      let bestRaw = raw
+      let bestRaw = first.text
       let bestText = text
       let bestDist = text ? byteDistance(entry, text) : Infinity
       let stalled = false
@@ -303,13 +317,13 @@ export function createEco(env, { balance, send, log, timeoutMs }) {
               { role: 'assistant', content: bestRaw },
               { role: 'user', content: repairPrompt(entry, bestText) },
             ]
-        const fixed = await generate(nextMessages, signal, budget, useFresh ? 0.75 : 0.85)
+        const fixed = await request(nextMessages, useFresh ? 0.75 : 0.85)
         if (!fixed) return null
-        const candidate = cleanDraft(fixed)
-        if (validEcoDraft(entry, candidate)) return candidate
+        const candidate = cleanDraft(fixed.text)
+        if (validEcoDraft(entry, candidate)) return { text: candidate, model: fixed.model }
         const dist = candidate ? byteDistance(entry, candidate) : Infinity
         if (candidate && (useFresh || dist < bestDist)) {
-          bestRaw = fixed
+          bestRaw = fixed.text
           bestText = candidate
           bestDist = dist
           stalled = false

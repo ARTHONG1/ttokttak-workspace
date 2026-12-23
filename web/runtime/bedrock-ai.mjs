@@ -1,5 +1,5 @@
 /** Server-only text chain. With Hoonify active, reserve at least 30s of 90s for Vertex. */
-import { createEco, ECO_MODEL } from './opengateway.mjs'
+import { createEco } from './opengateway.mjs'
 import { recordTurn, checkedDraft } from './behavior.mjs'
 import { createHoonifyPool } from './hoonify-pool.mjs'
 
@@ -257,11 +257,11 @@ export function createWorkAi(env = process.env, deps = {}) {
       signal?.throwIfAborted()
       const ecoTurn =
         route === 'record' ? (entry ? forProvider('opengateway') : legacyMediumRecord(turn)) : turn
-      const text = await eco(entry, signal, ecoTurn, { route })
+      const result = await eco(entry, signal, ecoTurn, { route })
       signal?.throwIfAborted()
-      if (text) {
-        success({ provider: 'opengateway', model: ECO_MODEL })
-        return text
+      if (result) {
+        success({ provider: 'opengateway', model: result.model })
+        return result.text
       }
       return null
     }

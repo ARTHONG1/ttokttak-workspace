@@ -29,7 +29,8 @@ const fullEnv = {
   AWS_BEDROCK_API_KEY: 'aws-key',
 }
 
-test('quiz route uses OpenGateway Eco primary with sionic-ai, reasoning none, and 12000 max_tokens', async () => {
+test('quiz route uses OpenGateway Eco primary with sionic-ai, reasoning none, and 12000 max_tokens', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-24T00:00:00Z'))
   const calls = [],
     successes = []
   const ai = createWorkAi(

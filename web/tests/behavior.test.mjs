@@ -117,7 +117,9 @@ const ecoListing = {
   endpoints: ['chat_completions'],
   providers: [{ id: 'sionic-ai', region: 'global' }],
 }
-const catalog = () => Response.json({ data: [ecoListing] })
+const santaListing = { ...ecoListing, id: 'deepseek/deepseek-v4.1-flash-santa' }
+const cutoff = Date.parse('2026-12-27T23:55:00+09:00')
+const catalog = () => Response.json({ data: [ecoListing, santaListing] })
 function setup(responses, config = ecoEnv, list = catalog) {
   const calls = [],
     statuses = [],
@@ -143,7 +145,49 @@ function setup(responses, config = ecoEnv, list = catalog) {
   }
 }
 
-test('no Eco prompt if catalog unavailable, ambiguous or not exclusively Sionic', async () => {
+test('record selects at send time, including repairs, and reports the actual model', async (t) => {
+  let now = cutoff - 1
+  t.mock.method(Date, 'now', () => now)
+  const { ask, calls, successes } = setup(
+    [complete(flower), complete('짧음.'), complete(flower), complete(flower)],
+    ecoEnv,
+    () => {
+      if (calls.length === 2) now = cutoff
+      return catalog()
+    },
+  )
+  assert.equal(await ask(), flower)
+  assert.equal(await ask(), flower)
+  now = cutoff + 1
+  assert.equal(await ask(), flower)
+  assert.deepEqual(
+    calls.map(({ body }) => body.model),
+    [santaListing.id, santaListing.id, ecoListing.id, ecoListing.id],
+  )
+  assert.deepEqual(
+    successes.map(({ model }) => model),
+    [santaListing.id, ecoListing.id, ecoListing.id],
+  )
+  for (const { body } of calls) {
+    assert.equal(body.reasoning_effort, 'none')
+    assert.deepEqual(body.provider, { only: ['sionic-ai'] })
+    assert.equal(body.max_tokens, 4096)
+  }
+})
+
+test('do not use the other model listing to authorize a record', async (t) => {
+  let now = cutoff - 1
+  t.mock.method(Date, 'now', () => now)
+  for (const other of [ecoListing, santaListing]) {
+    const { ask, calls } = setup([complete(flower)], ecoEnv, () => Response.json({ data: [other] }))
+    await ask()
+    assert.equal(calls[0].headers.Authorization, 'Bearer aws')
+    now = cutoff
+  }
+})
+
+test('no Eco prompt if catalog unavailable, ambiguous or not exclusively Sionic', async (t) => {
+  t.mock.method(Date, 'now', () => cutoff)
   for (const result of [
     null,
     [],
@@ -179,7 +223,8 @@ test('recheck before a repair without sending key or notes to the model catalog'
   )
 })
 
-test('Eco corrects a short answer once with an assistant turn and accepts a four-sentence paragraph', async () => {
+test('Eco corrects a short answer once with an assistant turn and accepts a four-sentence paragraph', async (t) => {
+  t.mock.method(Date, 'now', () => cutoff)
   const { ask, calls, successes } = setup([complete('짧음.'), complete(flower)])
   assert.equal(await ask(), flower)
   assert.equal(successes[0].provider, 'opengateway')
@@ -191,7 +236,7 @@ test('Eco corrects a short answer once with an assistant turn and accepts a four
   assert.deepEqual(first.body, {
     model: 'deepseek/deepseek-v4.1-flash-eco',
     messages: first.body.messages,
-    reasoning_effort: 'high',
+    reasoning_effort: 'none',
     provider: { only: ['sionic-ai'] },
     temperature: 0.75,
     max_tokens: 4096,
@@ -199,7 +244,7 @@ test('Eco corrects a short answer once with an assistant turn and accepts a four
   assert.match(first.body.messages[1].content, /^초등학교 3학년 행동특성.*'화분 돌보기'/)
   assert.match(first.body.messages[0].content, /3~4문장, 전체 나이스 700~800바이트/)
   assert.equal(repair.body.max_tokens, 4096)
-  assert.equal(repair.body.reasoning_effort, 'high')
+  assert.equal(repair.body.reasoning_effort, 'none')
   assert.equal(repair.body.temperature, 0.85)
   assert.deepEqual(repair.body.messages[2], { role: 'assistant', content: '짧음.' })
   assert.equal(repair.body.messages[3].role, 'user')
@@ -334,7 +379,7 @@ test('default Eco routes grade-null, custom instructions, and rewrite record req
     const { ask, calls, successes } = setup([complete(flower)])
     assert.equal(await ask({ ...turn, behavior: { ...behavior, grade: null } }), flower)
     assert.equal(calls[0].headers.Authorization, 'Bearer eco')
-    assert.equal(calls[0].body.reasoning_effort, 'high')
+    assert.equal(calls[0].body.reasoning_effort, 'none')
     assert.equal(calls[0].body.max_tokens, 4096)
     assert.deepEqual(calls[0].body.provider, { only: ['sionic-ai'] })
     assert.equal(successes[0].provider, 'opengateway')
@@ -355,14 +400,15 @@ test('default Eco routes grade-null, custom instructions, and rewrite record req
       '다듬은 문장임.',
     )
     assert.equal(calls[0].headers.Authorization, 'Bearer eco')
-    assert.equal(calls[0].body.reasoning_effort, 'high')
+    assert.equal(calls[0].body.reasoning_effort, 'none')
     assert.equal(calls[0].body.max_tokens, 4096)
     assert.deepEqual(calls[0].body.provider, { only: ['sionic-ai'] })
     assert.equal(successes[0].provider, 'opengateway')
   }
 })
 
-test('a full 40s Eco record attempt still leaves time for Gemma before AWS', async () => {
+test('a full 40s Eco record attempt still leaves time for Gemma before AWS', async (t) => {
+  t.mock.method(Date, 'now', () => cutoff)
   let elapsed = 0
   const models = []
   const ai = createWorkAi(
