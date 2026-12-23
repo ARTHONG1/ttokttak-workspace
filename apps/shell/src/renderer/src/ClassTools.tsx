@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import type { ReactElement } from 'react'
+import { normalizeLang } from '@genoffice/i18n'
+import { acePlanStrings } from './i18n/strings-ace-plan'
 import { Back, Modal } from './special-common'
 import './special-features.css'
 
 /**
  * 똑딱수업: classroom activity tools opened from the home screen (desktop and web).
- * ACE 명화 ("나도 미술가, AI와 함께하는 명화 따라잡기!") and 반짝 은하 (students' self-introduction
- * stars gathered into the class's galaxy) are the live classroom tools, in this order.
+ * The web catalog also includes ACE Plan, which opens directly in the browser.
  */
 
 export const ACE_CANVAS_TITLE = 'ACE 명화'
@@ -36,9 +37,10 @@ interface ClassTool {
   badge: string
   tags: readonly string[]
   appUrl: string
-  appSite: ClassLinkSite
+  appSite?: ClassLinkSite
   videoUrl: string
-  videoSite: ClassLinkSite
+  videoSite?: ClassLinkSite
+  videoLabel?: string
   embedUrl: string
   videoTitle: string
   icon: () => ReactElement
@@ -97,6 +99,47 @@ const CLASS_TOOLS: readonly ClassTool[] = [
   },
 ]
 
+function acePlan(): ClassTool {
+  const lang = normalizeLang(document.documentElement.lang || 'ko')
+  const copy = acePlanStrings[lang]
+  const title = lang === 'ko' ? 'ACE 플랜' : 'ACE Plan'
+  const videoId = 'y4rg7b0FZmY'
+  return {
+    id: 'ace-plan',
+    title,
+    subtitle: copy.subtitle,
+    summary: copy.summary,
+    description: [copy.solo, copy.pair, copy.group],
+    badge: copy.badge,
+    tags:
+      lang === 'ko'
+        ? ['2~19단 연습', '숫자 야구', '오목·체스', '3~8인 모둠 게임']
+        : ['3D', '× 2–19', '1:1', '3–8'],
+    appUrl: 'https://arthong1.github.io/rabbit-heaven/',
+    videoUrl: `https://youtu.be/${videoId}`,
+    embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0`,
+    videoTitle: `${title} — ${copy.video}`,
+    videoLabel: copy.video,
+    icon: RabbitIcon,
+  }
+}
+
+function RabbitIcon(): ReactElement {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M7 10C2 0 9-2 11 9h2c2-11 9-9 4 1 6 4 4 12-5 12s-11-8-5-12Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+      <circle cx="9" cy="14.5" r="1" fill="currentColor" />
+      <circle cx="15" cy="14.5" r="1" fill="currentColor" />
+      <path d="M11 17q1 1.5 2 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 const PLANNED = [
   { title: '수업 활동지', sub: '학습 목표에 맞춘 활동지와 정리 학습지' },
   { title: '모둠 활동', sub: '모둠 나누기, 역할 정하기, 발표 순서' },
@@ -147,8 +190,8 @@ function ExternalArrow(): ReactElement {
   )
 }
 
-function openClassLink(e: React.MouseEvent<HTMLAnchorElement>, site: ClassLinkSite): void {
-  if (document.documentElement.dataset.edition === 'web') return
+function openClassLink(e: React.MouseEvent<HTMLAnchorElement>, site?: ClassLinkSite): void {
+  if (!site || document.documentElement.dataset.edition === 'web') return
   if (typeof window.aiOffice?.openFeatureLink === 'function') {
     e.preventDefault()
     void window.aiOffice.openFeatureLink(site)
@@ -167,6 +210,7 @@ export function ClassTools({
   onWork?: () => void
 }): ReactElement {
   const [described, setDescribed] = useState<ClassTool | null>(null)
+  const tools = variant === 'web' ? [...CLASS_TOOLS, acePlan()] : CLASS_TOOLS
 
   return (
     <div className={'sf sf-' + variant} data-testid="class-tools">
@@ -181,7 +225,9 @@ export function ClassTools({
             <span className="sf-eyebrow ct-eyebrow">똑딱수업</span>
             <h1>수업 시간에 바로 쓰는 도구</h1>
             <p>
-              선생님이 열고 학생들이 QR·방 코드로 참여하는 수업 도구예요. 도구는 계속 늘어납니다.
+              {variant === 'web'
+                ? '그림을 글로 표현하고, 우리 반 은하를 만들고, 친구와 수학 게임을 즐겨 보세요.'
+                : '선생님이 열고 학생들이 QR·방 코드로 참여하는 수업 도구예요. 도구는 계속 늘어납니다.'}
             </p>
           </div>
           {onWork && (
@@ -200,7 +246,7 @@ export function ClassTools({
           )}
         </header>
 
-        {CLASS_TOOLS.map((tool) => (
+        {tools.map((tool) => (
           <article
             key={tool.id}
             className="sf-card ct-feature-card"
@@ -312,7 +358,7 @@ export function ClassTools({
                 className="ct-btn-secondary"
                 onClick={(e) => openClassLink(e, described.videoSite)}
               >
-                설명 영상 보기 ↗
+                {described.videoLabel ?? '설명 영상 보기'} ↗
               </a>
               <a
                 href={described.appUrl}

@@ -6,7 +6,12 @@ import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HomeApi } from '../src/shared/home-api'
-import { ClassTools, ACE_CANVAS_APP_URL, ACE_CANVAS_DESCRIPTION, ACE_CANVAS_VIDEO_URL } from '../src/renderer/src/ClassTools'
+import {
+  ClassTools,
+  ACE_CANVAS_APP_URL,
+  ACE_CANVAS_DESCRIPTION,
+  ACE_CANVAS_VIDEO_URL,
+} from '../src/renderer/src/ClassTools'
 import { FEATURE_LINKS } from '../src/main/special-feature-files'
 
 const actEnvironment = globalThis as typeof globalThis & {
@@ -37,6 +42,26 @@ async function click(el: Element | null | undefined): Promise<void> {
     el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
   })
 }
+
+it('offers the ACE Plan game, introduction and video only on the web', async () => {
+  const id = 'class-tool-ace-plan'
+  const game = 'https://arthong1.github.io/rabbit-heaven/'
+  const video = 'https://youtu.be/y4rg7b0FZmY'
+  await act(async () => root.render(createElement(ClassTools, { variant: 'desktop' })))
+  expect(host.querySelector(`[data-testid="${id}"]`)).toBeNull()
+
+  await act(async () => root.render(createElement(ClassTools, { variant: 'web' })))
+  const card = host.querySelector(`[data-testid="${id}"]`)
+  expect(card?.textContent).toContain('ACE 플랜')
+  expect(card?.querySelector('iframe')?.src).toContain('youtube.com/embed/y4rg7b0FZmY')
+  expect(card?.querySelector(`[data-testid="${id}-open"]`)?.getAttribute('href')).toBe(game)
+  expect(card?.querySelector(`[data-testid="${id}-video-link"]`)?.getAttribute('href')).toBe(video)
+  await click(card?.querySelector(`[data-testid="${id}-desc"]`))
+  const dialog = host.querySelector('[role="dialog"]')
+  expect(dialog?.textContent).toContain('숫자 야구')
+  expect(dialog?.querySelector(`a[href="${game}"]`)).toBeTruthy()
+  expect(dialog?.querySelector(`a[href="${video}"]`)).toBeTruthy()
+})
 
 describe('ClassTools — ACE 명화 card', () => {
   it('registers the ACE 명화 app and video URLs in FEATURE_LINKS', () => {

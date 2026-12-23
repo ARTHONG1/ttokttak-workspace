@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react'
+import { isWebEdition } from './edition'
 import './hub-tiles.css'
 
 /**
@@ -137,6 +138,7 @@ export function HubTiles({
   uploadGo?: string
   testIds?: { upload: string; work: string; class: string }
 }): ReactElement {
+  const web = isWebEdition()
   return (
     <div className="hub-wrap">
       <nav className="hub" aria-label="시작하기">
@@ -164,8 +166,12 @@ export function HubTiles({
           hub="class"
           icon={<ClassIcon />}
           title="똑딱수업"
-          sub="AI와 함께 관찰하고 표현하는 참여형 수업 도구예요."
-          list="ACE 명화 · 반짝 은하"
+          sub={
+            web
+              ? '미술·자기소개·수학 게임으로 함께하는 수업이에요.'
+              : 'AI와 함께 관찰하고 표현하는 참여형 수업 도구예요.'
+          }
+          list={web ? 'ACE 명화 · 반짝 은하 · ACE 플랜' : 'ACE 명화 · 반짝 은하'}
           go="수업 도구 열기"
           onClick={() => onOpen('class')}
           testId={testIds.class}
