@@ -2,12 +2,13 @@ import { useState } from 'react'
 import type { ReactElement } from 'react'
 import { normalizeLang } from '@genoffice/i18n'
 import { acePlanStrings } from './i18n/strings-ace-plan'
+import { raceRunStrings } from './i18n/strings-race-run'
 import { Back, Modal } from './special-common'
 import './special-features.css'
 
 /**
  * 똑딱수업: classroom activity tools opened from the home screen (desktop and web).
- * The web catalog also includes ACE Plan, which opens directly in the browser.
+ * ACE Plan and Race Run are web-only and open directly in the browser.
  */
 
 export const ACE_CANVAS_TITLE = 'ACE 명화'
@@ -124,6 +125,46 @@ function acePlan(): ClassTool {
   }
 }
 
+function raceRun(): ClassTool {
+  const lang = normalizeLang(document.documentElement.lang || 'ko')
+  const copy = raceRunStrings[lang]
+  const title = lang === 'ko' ? '흔들흔들 레이스런' : 'Shaking Run'
+  const videoId = '_Thb8HppruA'
+  return {
+    id: 'race-run',
+    title,
+    subtitle: copy.subtitle,
+    summary: copy.summary,
+    description: [copy.start, copy.play],
+    badge: copy.badge,
+    tags:
+      lang === 'ko'
+        ? ['흔들기', '수학 연산', '한글 타자', '개인전·팀전', '아이템전']
+        : ['QR', '1–6', '한글'],
+    appUrl: 'https://arthong1.github.io/shakingrun/',
+    videoUrl: `https://youtu.be/${videoId}`,
+    embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0`,
+    videoTitle: `${title} — ${copy.video}`,
+    videoLabel: copy.video,
+    icon: RaceFlagIcon,
+  }
+}
+
+function RaceFlagIcon(): ReactElement {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 21V4h16l-4 5 4 5H4"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M4 4h4v5H4zm4 5h4v5H8zm4-5h4v5h-4z" fill="currentColor" />
+    </svg>
+  )
+}
+
 function RabbitIcon(): ReactElement {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -210,7 +251,7 @@ export function ClassTools({
   onWork?: () => void
 }): ReactElement {
   const [described, setDescribed] = useState<ClassTool | null>(null)
-  const tools = variant === 'web' ? [...CLASS_TOOLS, acePlan()] : CLASS_TOOLS
+  const tools = variant === 'web' ? [...CLASS_TOOLS, acePlan(), raceRun()] : CLASS_TOOLS
 
   return (
     <div className={'sf sf-' + variant} data-testid="class-tools">
@@ -226,7 +267,7 @@ export function ClassTools({
             <h1>수업 시간에 바로 쓰는 도구</h1>
             <p>
               {variant === 'web'
-                ? '그림을 글로 표현하고, 우리 반 은하를 만들고, 친구와 수학 게임을 즐겨 보세요.'
+                ? '그림을 글로 표현하고 우리 반 은하를 만들어 보세요. 친구와 수학 게임이나 설원 레이스도 즐길 수 있어요.'
                 : '선생님이 열고 학생들이 QR·방 코드로 참여하는 수업 도구예요. 도구는 계속 늘어납니다.'}
             </p>
           </div>

@@ -168,10 +168,12 @@ export function HubTiles({
           title="똑딱수업"
           sub={
             web
-              ? '미술·자기소개·수학 게임으로 함께하는 수업이에요.'
+              ? '미술과 자기소개부터 수학 게임과 설원 레이스까지 함께 즐겨요.'
               : 'AI와 함께 관찰하고 표현하는 참여형 수업 도구예요.'
           }
-          list={web ? 'ACE 명화 · 반짝 은하 · ACE 플랜' : 'ACE 명화 · 반짝 은하'}
+          list={
+            web ? 'ACE 명화 · 반짝 은하 · ACE 플랜 · 흔들흔들 레이스런' : 'ACE 명화 · 반짝 은하'
+          }
           go="수업 도구 열기"
           onClick={() => onOpen('class')}
           testId={testIds.class}

@@ -63,6 +63,26 @@ it('offers the ACE Plan game, introduction and video only on the web', async () 
   expect(dialog?.querySelector(`a[href="${video}"]`)).toBeTruthy()
 })
 
+it('places Race Run fourth on the web with the teacher link and matching demo', async () => {
+  const game = 'https://arthong1.github.io/shakingrun/'
+  const video = 'https://youtu.be/_Thb8HppruA'
+  await act(async () => root.render(createElement(ClassTools, { variant: 'desktop' })))
+  expect(host.querySelector('[data-testid="class-tool-race-run"]')).toBeNull()
+  await act(async () => root.render(createElement(ClassTools, { variant: 'web' })))
+  const cards = host.querySelectorAll('article')
+  expect(cards[2]?.getAttribute('data-testid')).toBe('class-tool-ace-plan')
+  const card = cards[3]
+  expect(card?.getAttribute('aria-label')).toBe('흔들흔들 레이스런')
+  expect(card.querySelector('iframe')?.src).toContain('youtube.com/embed/_Thb8HppruA')
+  expect(card.querySelector(`a[href="${game}"]`)?.getAttribute('target')).toBe('_blank')
+  expect(card.querySelector(`a[href="${video}"]`)).toBeTruthy()
+  await click(card.querySelector('[data-testid="class-tool-race-run-desc"]'))
+  const dialog = host.querySelector('[role="dialog"]')
+  expect(dialog?.textContent).toContain('선생님 방 만들기')
+  expect(dialog?.querySelector(`a[href="${game}"]`)).toBeTruthy()
+  expect(dialog?.querySelector(`a[href="${video}"]`)).toBeTruthy()
+})
+
 describe('ClassTools — ACE 명화 card', () => {
   it('registers the ACE 명화 app and video URLs in FEATURE_LINKS', () => {
     expect(FEATURE_LINKS.aceCanvas).toBe(
